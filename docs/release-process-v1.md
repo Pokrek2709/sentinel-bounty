@@ -1,7 +1,7 @@
 # Release process v1 (round 98)
 
 How a release of the sentinel-bounty skill is cut, what the
-version numbers mean, and what v0.2.0 contains. For operators
+version numbers mean, and what v0.3.0 contains. For operators
 cutting a release and reviewers checking that a tag means what it
 says.
 
@@ -74,6 +74,111 @@ commit `c4c9060`). Round 98 retitles that section
 `Pre-release baseline — rounds 1–32` and records this note on
 it, without rewriting its content: the `1.0.0` label predates
 the tag line and must not be read as a release version.
+
+## Release notes — v0.3.0 (2026-11-29)
+
+The third tagged release, on the round-121 commit. It covers
+rounds 99–120 — the detector-breadth stretch and the two
+infrastructure rounds that closed it:
+
+- **Round 99** — CI hardening for the four-red-run saga: the
+  Windows-simulation preload is committed as
+  `scripts/fake-win32.cjs`, a `ci-guards.yml` workflow runs the
+  suite, the simulation, `verify-install`, and the changelog
+  rule on every push, and a pre-push gate (`npm run pre-push`)
+  runs the same four steps locally; `verify-install` grows
+  from 10 checks to 11. No capability change.
+- **Round 100** — the second AST detector,
+  `tainted-command-execution` (child_process sinks, first
+  argument judged, intra-procedural, no sanitizer or import
+  resolution yet).
+- **Round 101** — the shared taint engine
+  (`src/detection/taint-engine.js`): inter-procedural taint
+  (call graph, return values, recursion set, depth cap 8,
+  memoization) and sanitizer modeling (Number / parseInt /
+  parseFloat / Boolean cleanse); the two AST detectors become
+  thin wrappers.
+- **Round 102** — the Meta integration items are parked (user
+  decision 28 Nov 2026), not deleted, in
+  `docs/meta-integration-deferred-v1.md`; F0/F1/F2/F3/F8 reach
+  100% on local-scope criteria (criteria change, no new
+  capability). The 1.0 gate now rests on a first real fetch
+  only.
+- **Round 103** — `tainted-sql` (10 driver sinks), the first
+  detector built on the shared engine without touching it.
+- **Round 104** — `tainted-xss` (assignment sinks, method
+  sinks, per-sink judged-argument index), the first round to
+  extend the shared engine for a new sink shape.
+- **Round 105** — `tainted-ssti`, `tainted-path-traversal`,
+  and `tainted-ssrf`, plus the bare-name alias fix
+  (`aliasSinkOf`).
+- **Round 106** — import resolution (require/ESM) on the
+  shared engine, for all seven parser-based detectors at
+  once, with per-detector import tables.
+- **Round 107** — `tainted-ldap`, `tainted-xpath`, and
+  `tainted-open-redirect`, all thin wrappers with no engine
+  change.
+- **Round 108** — the second language: a hand-written
+  stdlib-only Solidity subset parser plus
+  `solidity-reentrancy`. F5 ~99% → 100%.
+- **Round 109** — `solidity-access-control` and
+  `solidity-unprotected-initializer` on the shared guard rule
+  (`sol-guards.js`); the parser records `visibility` and
+  parses `revert` statements.
+- **Round 110** — `solidity-rounding`, `solidity-tx-origin`,
+  and `solidity-weak-randomness`, sharing the
+  `renderExpression` evidence renderer; modifier bodies are
+  kept on the contract.
+- **Round 111** — `solidity-oracle-dependence` and
+  `solidity-signature-replay`, sharing name-based assignment
+  tracking (and the declarator-initial-value fix it
+  exposed).
+- **Round 112** — `solidity-unchecked-call` and
+  `solidity-cross-function-reentrancy`; the Solidity detector
+  set is complete (10).
+- **Round 113** — `tainted-xxe` and `tainted-redos`; the
+  engine gains the `dangerousOptions` gate and
+  `new`-expression sink checks.
+- **Round 114** — `tainted-prototype-pollution`, the last
+  JavaScript class on the map; four engine extensions
+  (`argIndexFrom`, `flagAssignmentKeys`,
+  `flagTaintedSpread`, `nullProtoTargetSafe`) and the
+  bare-sink collision rule overturned (alias wins over bare
+  sink).
+- **Round 115** — the third language: a hand-written
+  stdlib-only Python subset parser plus `tainted-pickle`
+  (CWE-502). Total detectors 29.
+- **Round 116** — the fourth language: a hand-written
+  stdlib-only PHP subset parser plus `tainted-include`
+  (CWE-98) and `tainted-unserialize` (CWE-502). Total
+  detectors 31.
+- **Round 117** — the AI verifier on the free NVIDIA NIM
+  model (`sentinel detect --ai-verify`, annotation-only,
+  default OFF, `POLICY_VERSION` unchanged).
+- **Round 118** — phase-tail closure for F2, F3, F7, and F8:
+  30 new tests, coverage 95.07% → 97.36% lines, and two real
+  bugs fixed (approval-gate validate-before-mutate,
+  `validateFinding` numeric title).
+- **Round 119** — Acorn 8.19.0 vendored behind the existing
+  parser interface, replacing the hand-written JavaScript
+  subset parser (the subset parser skipped 16 of the repo's
+  own 200 files; Acorn parses 200/200).
+- **Round 120** — performance and determinism: the
+  shared-parse multi-detector `all-js` (2.76x vs the 13
+  singles on the same code, 4.33x vs the pre-round singles,
+  findings byte-identical) and the fresh-object Acorn adapter
+  (overhead 128.5% → 28.1% over the raw parse); determinism
+  pinned by `tests/determinism.test.js`.
+- **Round 121** — this release's packaging (this document,
+  the CHANGELOG restructure, the version bump, the annotated
+  tag) and the clean-clone verification.
+
+What is still NOT in any release: a first real fetch (needs the
+user's word, a registered target, and a verified authorization
+reference). It is recorded as the remaining work, not as shipped.
+The former Meta integration items are parked (round 102, see
+`docs/meta-integration-deferred-v1.md`) and are not part of any
+release gate.
 
 ## Release notes — v0.2.0 (2026-11-28)
 

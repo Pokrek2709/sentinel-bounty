@@ -2,7 +2,7 @@
 
 Description: Safety-first controlled wrapper, persistent kill switch, scope manager, approval gate, request budget, rate-limit policy, and role-based bug-hunter/security-reviewer workflow for authorized security research.
 
-Status: **verified as a custom local Muse skill installation, not as an official Meta Muse integration.** The source file lives here; a custom-skill installation must place a copy named `SKILL.md` at the installed skill directory's root. This is not evidence of a supported Meta Muse skill manifest. Releases are cut on the v0.x tag line (current release v0.2.0, round 98); see `docs/release-process-v1.md`.
+Status: **verified as a custom local Muse skill installation, not as an official Meta Muse integration.** The source file lives here; a custom-skill installation must place a copy named `SKILL.md` at the installed skill directory's root. This is not evidence of a supported Meta Muse skill manifest. Releases are cut on the v0.x tag line (current release v0.3.0, round 121); see `docs/release-process-v1.md`.
 
 ## Purpose
 

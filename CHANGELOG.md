@@ -8,6 +8,30 @@ v0.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 121: v0.3.0 release packaging (2026-11-29)
+
+- Third tagged release: rounds 99-120 move out of `[Unreleased]`
+  into `## [0.3.0] — 2026-11-29`, newest first, verbatim (see
+  `docs/release-process-v1.md` for the release notes);
+  `package.json` version aligns to the release line
+  (`0.2.0` -> `0.3.0`); annotated tag `v0.3.0` on this commit.
+- Release verified from a clean clone (fresh `git clone`,
+  `npm test` green, `verify-install` 11/11) before the tag was
+  cut; the full suite (2001 tests: 1996 pass, 0 fail, 5 skip),
+  the win32 simulation, and `verify-install` are green on the
+  release commit.
+- No detector, engine, policy, or kill-switch change in this
+  round: detector total stays 31; `POLICY_VERSION` stays
+  1.0.0; F5 stays 100%; the remaining 1.0 gate is still a first
+  real fetch against a real registered target. The pre-existing
+  `tainted-redos` crash on 4 corpus records (found round 120)
+  is NOT fixed here - it waits for a detector-correctness
+  round, since fixing it changes findings.
+
+## [0.3.0] — 2026-11-29
+
+The third tagged release. It covers rounds 99–120.
+
 ### Round 120: performance and determinism pass — shared-parse `all-js`, fresh-object Acorn adapter, no finding changed (2026-11-29)
 
 - **Measured first, then optimized** (see `docs/performance-v1.md`
@@ -385,164 +409,6 @@ v0.x tag line (see `docs/release-process-v1.md`).
   §19. Total detectors now 29 (5 regex + 13
   parser-based JavaScript + 10 Solidity + 1 Python).
 
-### Round 111: Solidity oracle-dependence and signature-replay detectors (2026-11-29)
-
-- Two Solidity detectors on the same subset parser (round
-  110's §14 "next step"), each with its own CWE — the
-  Solidity detectors keep diverging in CWE, because the
-  flaws are different kinds:
-  - `solidity-oracle-dependence` (twenty-second real
-    detector, seventh Solidity detector): a single-source
-    price (`getReserves`, `getAmountsOut` /
-    `getAmountsIn`, `latestAnswer` / `latestRoundData`)
-    used in arithmetic with no TWAP, median, or staleness
-    check in the same function (CWE-829 Inclusion of
-    Functionality from Untrusted Control Sphere, severity
-    high — not CWE-20, which is too generic to say
-    anything about trusting the source), one finding per
-    price-call site. A TWAP / median call or a staleness
-    check on `updatedAt` in the same function is clean; a
-    price used only for display, only returned, or only
-    in a comparison is clean.
-  - `solidity-signature-replay` (twenty-third real
-    detector, eighth Solidity detector): a compared
-    `ecrecover` authorization whose signed message
-    carries no nonce, no deadline, and no EIP-712 domain
-    separator (CWE-294 Authentication Bypass by
-    Capture-replay, severity high — not CWE-347, because
-    the signature IS verified correctly and what is
-    missing is the message's uniqueness), one finding per
-    ecrecover site, in function and modifier bodies. ANY
-    ONE of a nonce, a deadline, or an EIP-712 binding in
-    the same body is clean; an uncompared ecrecover is
-    out of scope.
-- Shared this round, not duplicated: the name-based
-  assignment tracking both detectors use — and the parser
-  fact it exposed (a plain declaration's initial value
-  lives on the declarator, a tuple declaration's at
-  statement level; both shapes are read now). The first
-  test run caught the plain-declaration shape being
-  missed; the fix is pinned by the two "through a
-  variable" tests.
-
-### Round 112: Solidity unchecked-external-calls and cross-function-reentrancy detectors (2026-11-29)
-
-- Two Solidity detectors on the same subset parser (round
-  111's §15 "next step"), the last two Solidity classes
-  on the map before the round returns to JavaScript
-  (round 113: XXE + ReDoS). No parser growth — no new
-  node types, no new fields:
-  - `solidity-unchecked-call` (twenty-fourth real
-    detector, ninth Solidity detector): a low-level call
-    (`.call` / `.delegatecall` / `.staticcall` /
-    `.send`) whose return value is never checked in the
-    same function or modifier body (CWE-252 Unchecked
-    Return Value, severity high — not CWE-841, because
-    nothing is checked at all rather than ordered
-    wrongly), one finding per unchecked call site. A
-    check is direct (require / assert / if / while /
-    do-while / for-test / return) or assigned-then-checked
-    (name-based, anywhere later in the same body). A
-    tuple declaration binds only its first NAMED element
-    (the bool of `.call`'s `(bool, bytes)` return), so
-    checking only the bytes does not check the call.
-    `.transfer` is not a sink (it reverts on failure);
-    an unchecked ERC20 `transfer` is a separate class,
-    pinned out of scope.
-  - `solidity-cross-function-reentrancy` (twenty-fifth
-    real detector, tenth Solidity detector): the first
-    detector that analyzes ACROSS functions — function A
-    (external / public) performs an external call
-    (`.call` / `.transfer` / `.send`) and then READS a
-    state variable, while a different external / public
-    function B of the same contract WRITES it (CWE-841
-    Improper Enforcement of Behavioral Workflow,
-    severity high — the same CWE as single-function
-    reentrancy, because the ordering assumption is broken
-    by the interleaving), one finding per (call site,
-    variable, writing function) triple. The read rule is
-    position-based (a read after the sink, not inside
-    its subtree), so a read inside a branch after the
-    call counts. The guard rule is `A guarded AND B
-    guarded` — one `nonReentrant` alone is not enough,
-    analyzed not assumed, both one-sided cases pinned
-    as findings. Same-file base contracts count. A write
-    after the call in the same function is single-function
-    reentrancy territory, not this detector's;
-    `delegatecall` and `this.` calls are not sinks;
-    locals and parameters shadowing a state variable are
-    not reads of it.
-- Shared this round, not duplicated: nothing new — both
-  detectors reuse `walkExpression` / `renderExpression`
-  in `sol-guards.js` and the §15 tuple-declaration
-  reading (plain vs statement-level initial value).
-  All 53 new tests passed on the first run.
-- Tests: 1679 total (1674 pass, 0 fail, 5 skip) — 53 new
-  tests (`tests/solidity-unchecked-call.test.js`,
-  `tests/solidity-cross-function-reentrancy.test.js`);
-  verify-install 11/11.
-
-### Round 113: tainted-XXE and ReDoS detectors on the shared taint engine (2026-11-29)
-
-- Two JavaScript detectors on the shared taint engine (round
-  112's §16 "next step"), the return to JavaScript after the
-  Solidity set closed in round 112 — the first JavaScript
-  classes since round 107:
-  - `tainted-xxe` (twenty-sixth real detector, eleventh
-    parser-based detector): a tainted XML string reaching
-    an XML parser that resolves entities (CWE-611 Improper
-    Limitation of XML External Entity Reference, severity
-    high), one finding per sink call site. Sinks:
-    `libxmljs.parseXml` / `libxmljs.parseXmlString` (gated
-    on a `noent: true` options literal — the library
-    default does not substitute entities), xmldom
-    `parseFromString`, xml2js `parseString` /
-    `parseStringPromise`, sax `parser.write`. Only the
-    first argument (the XML string) is judged. `JSON.parse`
-    is not a sink; a bare `parseXml` is not a sink; a
-    three-part call is not resolved. xmldom / xml2js
-    findings need version-specific verification (they
-    expand internal entities by default; external-entity
-    fetching depends on the version).
-  - `tainted-redos` (twenty-seventh real detector, twelfth
-    parser-based detector): a tainted regex pattern
-    reaching regex construction or use (CWE-1333 Regular
-    Expression Denial of Service, severity medium —
-    availability only), one finding per sink call site.
-    Sinks: bare `RegExp` (`RegExp(tainted)` and `new
-    RegExp(tainted)`), and the method sinks `match` /
-    `search` / `replace` / `split` (first argument
-    judged). `match` / `search` coerce a string argument
-    to a RegExp; `replace` / `split` match a string
-    literally, so only a tainted RegExp object is a vector
-    there (pinned, `potential`). `regex.test` / `regex.exec`
-    are not sinks (the danger lives in the receiver
-    pattern); `matchAll` is out of scope. There is NO
-    regex-complexity analysis — a tainted pattern is
-    flagged because the attacker controls it, not because
-    it is proven catastrophic; a clean pattern is never
-    flagged, however catastrophic it looks.
-- Shared engine, extended twice (the second round to extend
-  it, after round 104): a config-driven `dangerousOptions`
-  gate on a sink entry (the finding fires only when the
-  named argument is an object literal carrying one of the
-  named properties with a strictly equal literal value —
-  used only by the libxmljs pair), and `new` expressions
-  sink-checked like calls (`new RegExp(tainted)` flags
-  exactly like `RegExp(tainted)`). Both extensions are
-  additive: detectors that declare neither behave exactly
-  as before. The subset parser's `new` target grammar is
-  fixed too: `new RegExp(d)` used to mis-parse as `new
-  (RegExp(d))` with empty arguments (`parsePostfix` now
-  takes `allowCalls`; the `new` case parses its callee
-  with calls disallowed).
-- Tests: 1765 total (1760 pass, 0 fail, 5 skip) — 86 new
-  tests (`tests/tainted-xxe.test.js`,
-  `tests/tainted-redos.test.js`, battery entries in
-  `tests/inter-procedural-taint.test.js`, libxmljs cases
-  in `tests/import-resolution.test.js`);
-  verify-install 11/11.
-
 ### Round 114: tainted-prototype-pollution detector on the shared taint engine (2026-11-29)
 
 - One JavaScript detector on the shared taint engine (round
@@ -615,6 +481,164 @@ v0.x tag line (see `docs/release-process-v1.md`).
   colliding-alias updates in `tests/tainted-ssrf.test.js`
   and `tests/import-resolution.test.js`);
   verify-install 11/11.
+
+### Round 113: tainted-XXE and ReDoS detectors on the shared taint engine (2026-11-29)
+
+- Two JavaScript detectors on the shared taint engine (round
+  112's §16 "next step"), the return to JavaScript after the
+  Solidity set closed in round 112 — the first JavaScript
+  classes since round 107:
+  - `tainted-xxe` (twenty-sixth real detector, eleventh
+    parser-based detector): a tainted XML string reaching
+    an XML parser that resolves entities (CWE-611 Improper
+    Limitation of XML External Entity Reference, severity
+    high), one finding per sink call site. Sinks:
+    `libxmljs.parseXml` / `libxmljs.parseXmlString` (gated
+    on a `noent: true` options literal — the library
+    default does not substitute entities), xmldom
+    `parseFromString`, xml2js `parseString` /
+    `parseStringPromise`, sax `parser.write`. Only the
+    first argument (the XML string) is judged. `JSON.parse`
+    is not a sink; a bare `parseXml` is not a sink; a
+    three-part call is not resolved. xmldom / xml2js
+    findings need version-specific verification (they
+    expand internal entities by default; external-entity
+    fetching depends on the version).
+  - `tainted-redos` (twenty-seventh real detector, twelfth
+    parser-based detector): a tainted regex pattern
+    reaching regex construction or use (CWE-1333 Regular
+    Expression Denial of Service, severity medium —
+    availability only), one finding per sink call site.
+    Sinks: bare `RegExp` (`RegExp(tainted)` and `new
+    RegExp(tainted)`), and the method sinks `match` /
+    `search` / `replace` / `split` (first argument
+    judged). `match` / `search` coerce a string argument
+    to a RegExp; `replace` / `split` match a string
+    literally, so only a tainted RegExp object is a vector
+    there (pinned, `potential`). `regex.test` / `regex.exec`
+    are not sinks (the danger lives in the receiver
+    pattern); `matchAll` is out of scope. There is NO
+    regex-complexity analysis — a tainted pattern is
+    flagged because the attacker controls it, not because
+    it is proven catastrophic; a clean pattern is never
+    flagged, however catastrophic it looks.
+- Shared engine, extended twice (the second round to extend
+  it, after round 104): a config-driven `dangerousOptions`
+  gate on a sink entry (the finding fires only when the
+  named argument is an object literal carrying one of the
+  named properties with a strictly equal literal value —
+  used only by the libxmljs pair), and `new` expressions
+  sink-checked like calls (`new RegExp(tainted)` flags
+  exactly like `RegExp(tainted)`). Both extensions are
+  additive: detectors that declare neither behave exactly
+  as before. The subset parser's `new` target grammar is
+  fixed too: `new RegExp(d)` used to mis-parse as `new
+  (RegExp(d))` with empty arguments (`parsePostfix` now
+  takes `allowCalls`; the `new` case parses its callee
+  with calls disallowed).
+- Tests: 1765 total (1760 pass, 0 fail, 5 skip) — 86 new
+  tests (`tests/tainted-xxe.test.js`,
+  `tests/tainted-redos.test.js`, battery entries in
+  `tests/inter-procedural-taint.test.js`, libxmljs cases
+  in `tests/import-resolution.test.js`);
+  verify-install 11/11.
+
+### Round 112: Solidity unchecked-external-calls and cross-function-reentrancy detectors (2026-11-29)
+
+- Two Solidity detectors on the same subset parser (round
+  111's §15 "next step"), the last two Solidity classes
+  on the map before the round returns to JavaScript
+  (round 113: XXE + ReDoS). No parser growth — no new
+  node types, no new fields:
+  - `solidity-unchecked-call` (twenty-fourth real
+    detector, ninth Solidity detector): a low-level call
+    (`.call` / `.delegatecall` / `.staticcall` /
+    `.send`) whose return value is never checked in the
+    same function or modifier body (CWE-252 Unchecked
+    Return Value, severity high — not CWE-841, because
+    nothing is checked at all rather than ordered
+    wrongly), one finding per unchecked call site. A
+    check is direct (require / assert / if / while /
+    do-while / for-test / return) or assigned-then-checked
+    (name-based, anywhere later in the same body). A
+    tuple declaration binds only its first NAMED element
+    (the bool of `.call`'s `(bool, bytes)` return), so
+    checking only the bytes does not check the call.
+    `.transfer` is not a sink (it reverts on failure);
+    an unchecked ERC20 `transfer` is a separate class,
+    pinned out of scope.
+  - `solidity-cross-function-reentrancy` (twenty-fifth
+    real detector, tenth Solidity detector): the first
+    detector that analyzes ACROSS functions — function A
+    (external / public) performs an external call
+    (`.call` / `.transfer` / `.send`) and then READS a
+    state variable, while a different external / public
+    function B of the same contract WRITES it (CWE-841
+    Improper Enforcement of Behavioral Workflow,
+    severity high — the same CWE as single-function
+    reentrancy, because the ordering assumption is broken
+    by the interleaving), one finding per (call site,
+    variable, writing function) triple. The read rule is
+    position-based (a read after the sink, not inside
+    its subtree), so a read inside a branch after the
+    call counts. The guard rule is `A guarded AND B
+    guarded` — one `nonReentrant` alone is not enough,
+    analyzed not assumed, both one-sided cases pinned
+    as findings. Same-file base contracts count. A write
+    after the call in the same function is single-function
+    reentrancy territory, not this detector's;
+    `delegatecall` and `this.` calls are not sinks;
+    locals and parameters shadowing a state variable are
+    not reads of it.
+- Shared this round, not duplicated: nothing new — both
+  detectors reuse `walkExpression` / `renderExpression`
+  in `sol-guards.js` and the §15 tuple-declaration
+  reading (plain vs statement-level initial value).
+  All 53 new tests passed on the first run.
+- Tests: 1679 total (1674 pass, 0 fail, 5 skip) — 53 new
+  tests (`tests/solidity-unchecked-call.test.js`,
+  `tests/solidity-cross-function-reentrancy.test.js`);
+  verify-install 11/11.
+
+### Round 111: Solidity oracle-dependence and signature-replay detectors (2026-11-29)
+
+- Two Solidity detectors on the same subset parser (round
+  110's §14 "next step"), each with its own CWE — the
+  Solidity detectors keep diverging in CWE, because the
+  flaws are different kinds:
+  - `solidity-oracle-dependence` (twenty-second real
+    detector, seventh Solidity detector): a single-source
+    price (`getReserves`, `getAmountsOut` /
+    `getAmountsIn`, `latestAnswer` / `latestRoundData`)
+    used in arithmetic with no TWAP, median, or staleness
+    check in the same function (CWE-829 Inclusion of
+    Functionality from Untrusted Control Sphere, severity
+    high — not CWE-20, which is too generic to say
+    anything about trusting the source), one finding per
+    price-call site. A TWAP / median call or a staleness
+    check on `updatedAt` in the same function is clean; a
+    price used only for display, only returned, or only
+    in a comparison is clean.
+  - `solidity-signature-replay` (twenty-third real
+    detector, eighth Solidity detector): a compared
+    `ecrecover` authorization whose signed message
+    carries no nonce, no deadline, and no EIP-712 domain
+    separator (CWE-294 Authentication Bypass by
+    Capture-replay, severity high — not CWE-347, because
+    the signature IS verified correctly and what is
+    missing is the message's uniqueness), one finding per
+    ecrecover site, in function and modifier bodies. ANY
+    ONE of a nonce, a deadline, or an EIP-712 binding in
+    the same body is clean; an uncompared ecrecover is
+    out of scope.
+- Shared this round, not duplicated: the name-based
+  assignment tracking both detectors use — and the parser
+  fact it exposed (a plain declaration's initial value
+  lives on the declarator, a tuple declaration's at
+  statement level; both shapes are read now). The first
+  test run caught the plain-declaration shape being
+  missed; the fix is pinned by the two "through a
+  variable" tests.
 
 ### Round 110: Solidity rounding, tx.origin and weak-randomness detectors (2026-11-29)
 
