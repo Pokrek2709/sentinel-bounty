@@ -113,6 +113,7 @@ const CONFIG = {
 const taintedXpathDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedXpathDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedXpathDetector = taintedXpathDetector;
 module.exports.SINKS = SINKS;
 module.exports.SINK_ROOTS = SINK_ROOTS;

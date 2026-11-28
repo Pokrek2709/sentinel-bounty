@@ -1846,11 +1846,12 @@ function aliasSinkOf(node, analyzer) {
   return null;
 }
 
-// Scan one content record into raw findings. Throws on a
-// record that cannot be scanned; the caller counts those in
-// `skipped`. Returns { rawFindings, truncated }.
-function scanRecord(config, record) {
-  const detectorName = config.detectorName;
+// Validate one content record for scanning (shared by the
+// single-detector path and the shared-parse multi-detector path,
+// round 120). Returns the record's source string, or null when the
+// record has none. Throws on a record that cannot be scanned; the
+// caller counts those in `skipped`.
+function validateRecordForScan(detectorName, record) {
   if (!isNonEmptyString(record.content)) {
     throw new Error(`${detectorName}: record has no non-empty string "content" to scan.`);
   }
@@ -1865,18 +1866,18 @@ function scanRecord(config, record) {
       throw new Error(`${detectorName}: record language is "${String(record.language)}", not JavaScript.`);
     }
   }
-  const source = isNonEmptyString(record.source) ? record.source : null;
+  return isNonEmptyString(record.source) ? record.source : null;
+}
 
-  let program;
-  try {
-    program = parseJavaScript(record.content);
-  } catch (error) {
-    if (error instanceof JSParseError) {
-      throw new Error(`${detectorName}: failed to parse content as JavaScript: ${error.message}`);
-    }
-    throw error;
-  }
-
+// Analyze an already-parsed program with one detector config.
+// The multi-detector path (round 120) parses a record once and
+// calls this once per config over the SAME program: the analyzer
+// never mutates the AST (it reads nodes and builds its own scope
+// and finding state), so sharing it is safe — pinned by the
+// determinism test, which requires the shared run to equal the
+// concatenation of the single-detector runs. Returns
+// { rawFindings, truncated }.
+function scanParsedRecord(config, record, program, source) {
   const analyzer = new TaintAnalyzer(config);
   analyzer.analyzeProgram(program);
   const rawFindings = analyzer.findings;
@@ -1900,6 +1901,26 @@ function scanRecord(config, record) {
     }
   }
   return { rawFindings, truncated };
+}
+
+// Scan one content record into raw findings. Throws on a
+// record that cannot be scanned; the caller counts those in
+// `skipped`. Returns { rawFindings, truncated }.
+function scanRecord(config, record) {
+  const detectorName = config.detectorName;
+  const source = validateRecordForScan(detectorName, record);
+
+  let program;
+  try {
+    program = parseJavaScript(record.content);
+  } catch (error) {
+    if (error instanceof JSParseError) {
+      throw new Error(`${detectorName}: failed to parse content as JavaScript: ${error.message}`);
+    }
+    throw error;
+  }
+
+  return scanParsedRecord(config, record, program, source);
 }
 
 // Build the detector envelope for one detector config:
@@ -1968,4 +1989,7 @@ module.exports = {
   findingIdFor,
   TaintAnalyzer,
   createTaintDetector,
+  scanRecord,
+  scanParsedRecord,
+  validateRecordForScan,
 };

@@ -106,6 +106,7 @@ const CONFIG = {
 const taintedDeserializeDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedDeserializeDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedDeserializeDetector = taintedDeserializeDetector;
 module.exports.SINKS = SINKS;
 module.exports.SINK_ROOTS = SINK_ROOTS;

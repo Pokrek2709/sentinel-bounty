@@ -128,6 +128,7 @@ const CONFIG = {
 const taintedPathTraversalDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedPathTraversalDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedPathTraversalDetector = taintedPathTraversalDetector;
 module.exports.SINKS = SINKS;
 module.exports.SINK_ROOTS = SINK_ROOTS;

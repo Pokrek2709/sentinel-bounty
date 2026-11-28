@@ -157,6 +157,7 @@ const CONFIG = {
 const taintedRedosDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedRedosDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedRedosDetector = taintedRedosDetector;
 module.exports.SINKS = SINKS;
 module.exports.METHOD_SINKS = METHOD_SINKS;

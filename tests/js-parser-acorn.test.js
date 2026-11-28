@@ -119,6 +119,31 @@ test('parser: regex and BigInt literal values are strings (hand-parser behavior)
   assert.equal(big.value, '10n', 'BigInt value is its source text');
 });
 
+test('parser: adapter output carries no loc/start/end (round 120 fresh objects)', () => {
+  // The round-120 adapter builds fresh objects instead of mutating
+  // Acorn's nodes, and drops loc/start/end rather than deleting
+  // them: no consumer reads them (the engine reads only
+  // line/column). Every node in the tree must be free of them,
+  // and the returned AST must share nothing with Acorn's output
+  // (mutating the returned tree must not affect a fresh parse).
+  const program = parseJavaScript('class C { x = 1; async m() { return /a/; } } const y = 10n;');
+  const seen = new Set();
+  (function walk(node) {
+    if (!node || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    assert.equal('loc' in node, false, `no loc on ${node.type}`);
+    assert.equal('start' in node, false, `no start on ${node.type}`);
+    assert.equal('end' in node, false, `no end on ${node.type}`);
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) value.forEach(walk);
+      else walk(value);
+    }
+  })(program);
+  const first = parseJavaScript('const a = 1;');
+  first.body[0].declarations[0].id.name = 'MUTATED';
+  assert.equal(parseJavaScript('const a = 1;').body[0].declarations[0].id.name, 'a');
+});
+
 // ------------------------------------------------------- safety properties
 
 test('parser: malformed input still throws a positioned JSParseError', () => {

@@ -117,6 +117,7 @@ const CONFIG = {
 const taintedLdapDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedLdapDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedLdapDetector = taintedLdapDetector;
 module.exports.SINKS = SINKS;
 module.exports.SINK_ROOTS = SINK_ROOTS;

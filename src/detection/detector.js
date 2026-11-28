@@ -95,6 +95,7 @@ const { taintedOpenRedirectDetector } = require('./tainted-open-redirect');
 const { taintedXxeDetector } = require('./tainted-xxe');
 const { taintedRedosDetector } = require('./tainted-redos');
 const { taintedPrototypePollutionDetector } = require('./tainted-prototype-pollution');
+const { allJsDetector } = require('./all-js');
 const taintedPickleDetector = require('./tainted-pickle');
 const taintedIncludeDetector = require('./tainted-include');
 const taintedUnserializeDetector = require('./tainted-unserialize');
@@ -355,6 +356,13 @@ function runDetector(detector, input, defaults) {
 //     real detector (round 114), the thirteenth
 //     parser-based one, source
 //     'tainted-prototype-pollution'.
+//   - 'all-js' -> the shared-parse multi-detector (round
+//     120), NOT a thirty-second detector: it runs the 13
+//     JavaScript parser-based detectors over ONE parse of
+//     each record and returns their findings concatenated
+//     in the canonical config order, source 'all-js'.
+//     The regex detectors and the Solidity/Python/PHP
+//     detectors are NOT part of it.
 //   - 'tainted-pickle' -> the twenty-ninth real detector
 //     (round 115), the FIRST PYTHON detector — it runs a
 //     separate taint analysis over the Python subset AST
@@ -400,6 +408,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'tainted-xxe') return { detector: taintedXxeDetector, source: 'tainted-xxe' };
   if (spec === 'tainted-redos') return { detector: taintedRedosDetector, source: 'tainted-redos' };
   if (spec === 'tainted-prototype-pollution') return { detector: taintedPrototypePollutionDetector, source: 'tainted-prototype-pollution' };
+  if (spec === 'all-js') return { detector: allJsDetector, source: 'all-js' };
   if (spec === 'tainted-pickle') return { detector: taintedPickleDetector, source: 'tainted-pickle' };
   if (spec === 'tainted-include') return { detector: taintedIncludeDetector, source: 'tainted-include' };
   if (spec === 'tainted-unserialize') return { detector: taintedUnserializeDetector, source: 'tainted-unserialize' };

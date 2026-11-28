@@ -124,6 +124,7 @@ const CONFIG = {
 const taintedSstiDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedSstiDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedSstiDetector = taintedSstiDetector;
 module.exports.SINKS = SINKS;
 module.exports.SINK_ROOTS = SINK_ROOTS;

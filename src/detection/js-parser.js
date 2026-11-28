@@ -16,6 +16,18 @@
 // the subset parser was replaced. The full evidence and the revert
 // path are in `docs/acorn-vendoring-decision-v1.md`.
 //
+// Round 120 measured the adapter itself: the round-119 adapter
+// mutated Acorn's nodes in place (`node.line = ...`, three `delete`s
+// per node) and its conversion cost 128% of the raw Acorn parse
+// (605.6 ms vs 265.0 ms per pass over the repo's 201 JavaScript
+// files). The adapter was rewritten to build FRESH objects instead
+// — same node shapes, same key sets (canonical comparison identical
+// on 201/201 files), no `delete`, no mutation of Acorn's output —
+// and conversion dropped to ~307 ms per pass (~2x). The fresh
+// objects also drop `loc`/`start`/`end` instead of deleting them:
+// no consumer reads them (the engine reads only `line`/`column`,
+// pinned by the adapter contract test).
+//
 // What the adapter does (the taint engine is untouched — it still
 // imports `{ parseJavaScript, JSParseError }` from this module):
 // - Parse as a module first, then as a script: records are snippets,
@@ -126,13 +138,20 @@ function convertProgram(ast) {
   return convertNode(ast);
 }
 
-// Convert one child value: arrays recurse element-wise; a
-// ChainExpression unwraps to its inner expression; a ClassBody
-// unwraps to its member array; any other node converts in place.
+// Convert one child value into a fresh value: arrays become fresh
+// arrays element-wise; a ChainExpression unwraps to its inner
+// expression; a ClassBody unwraps to its member array; any other
+// node converts into a fresh object; anything else passes through
+// unchanged. Fresh objects (round 120): the round-119 adapter
+// mutated Acorn's nodes in place and paid three `delete`s per node;
+// building fresh objects is ~2x faster and the returned AST shares
+// nothing with Acorn's (a caller may hold it without keeping
+// Acorn's `loc` objects alive).
 function convertChild(value) {
   if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i += 1) value[i] = convertChild(value[i]);
-    return value;
+    const out = new Array(value.length);
+    for (let i = 0; i < value.length; i += 1) out[i] = convertChild(value[i]);
+    return out;
   }
   if (value && typeof value === 'object' && typeof value.type === 'string') {
     if (value.type === 'ChainExpression') return convertChild(value.expression);
@@ -143,42 +162,40 @@ function convertChild(value) {
 }
 
 function convertNode(node) {
+  const out = {};
+  out.type = node.type === 'PropertyDefinition' ? 'ClassField' : node.type;
   if (node.loc) {
-    node.line = node.loc.start.line;
-    node.column = node.loc.start.column + 1;
-    delete node.loc;
+    out.line = node.loc.start.line;
+    out.column = node.loc.start.column + 1;
   }
-  delete node.start;
-  delete node.end;
+  for (const key of Object.keys(node)) {
+    if (key === 'type' || key === 'loc' || key === 'start' || key === 'end') continue;
+    if (node.type === 'PropertyDefinition' && key === 'value') continue;
+    out[key] = convertChild(node[key]);
+  }
   if (node.type === 'PropertyDefinition') {
     // The engine's class-field shape: `ClassField` with `init`.
-    node.type = 'ClassField';
-    node.init = node.value;
-    delete node.value;
+    out.init = convertChild(node.value);
   }
   if (node.type === 'MethodDefinition' && node.value && typeof node.value === 'object') {
     // The hand parser carried async/generator on the definition
     // itself; Acorn carries them on the function value.
-    node.async = node.value.async === true;
-    node.generator = node.value.generator === true;
+    out.async = node.value.async === true;
+    out.generator = node.value.generator === true;
   }
   if (node.type === 'Literal') {
     if (node.regex) {
       // The hand parser stored the source text as the value;
       // Acorn stores a RegExp object. Findings never carry literal
       // values, but the engine does read `value` for string checks.
-      node.value = node.raw;
+      out.value = node.raw;
     } else if (typeof node.value === 'bigint') {
       // The hand parser stored null; a string keeps the AST
       // JSON-serializable and preserves the literal text.
-      node.value = node.raw;
+      out.value = node.raw;
     }
   }
-  for (const key of Object.keys(node)) {
-    if (key === 'type' || key === 'line' || key === 'column') continue;
-    node[key] = convertChild(node[key]);
-  }
-  return node;
+  return out;
 }
 
 module.exports = { parseJavaScript, JSParseError };

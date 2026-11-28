@@ -1463,3 +1463,50 @@ engine, sanitizer, or import-resolution rule changed, and no
 class moved in or out of scope: the taint scope documented in
 §1–§22 stands unchanged. The next step is round 120
 (performance / determinism pass).
+
+## 24. Round-120 addendum (2026-11-29) — performance / determinism pass, no scope change
+
+No class moved in or out of scope, no detector, engine,
+sanitizer, or import-resolution rule changed, and no finding
+changed: on the repo corpus the round's own benchmark proves
+`all-js` findings byte-identical to the 13 single-detector runs
+(935 findings over 203 files — the 933 pre-round findings plus
+2 new path-traversal findings in the round's own 2 new files).
+What changed is speed and the proof of determinism, measured
+first and documented in `docs/performance-v1.md` with the
+reproducible benchmark `scripts/bench-detect.cjs`:
+
+- The Acorn adapter was rewritten to build FRESH objects instead
+  of mutating Acorn's nodes in place (three `delete`s per node).
+  Adapter overhead over the raw Acorn parse fell from 128.5% to
+  28.1% (605.6 ms → 323.2 ms per pass over the corpus); the
+  output shape is canonically identical (201/201 files), and no
+  node carries `loc`/`start`/`end` anymore (pinned by a test).
+- The shared-parse multi-detector `all-js`
+  (`sentinel detect --detector all-js`) parses each record once
+  and runs all 13 JavaScript parser-based detectors over the same
+  AST: 2,399.5 ms vs 6,623.4 ms for the 13 singles on the same
+  code (2.76x), 4.33x vs the pre-round singles (10,399.9 ms).
+  It is a pseudo-detector, not a thirty-second one — the regex
+  detectors and the Solidity/Python/PHP detectors are not part of
+  it. Each detector module now also exports its `CONFIG` so
+  `all-js` reuses the configs instead of duplicating them.
+- Determinism is now pinned by `tests/determinism.test.js`: two
+  `all-js` runs byte-identical, the JSON report rendered twice
+  with a fixed `generatedAt` byte-identical, and the same at the
+  CLI level (detect twice, report twice — byte-identical files).
+- Deliberately left alone: the `runDetector` defensive copy
+  (2.7% overhead, a safety property), CLI startup (~100 ms of
+  bare-Node cost on this VM), and report generation (unchanged
+  within noise).
+- Found, not fixed (pre-existing, confirmed on the pre-round
+  code): `tainted-redos` throws and skips 4 corpus records
+  because `bindPattern` reads `this.config.sinkRoots[rootName]`
+  without the `|| {}` guard the other three sites have, and
+  redos is the only JavaScript config without `sinkRoots`
+  (trigger: `const { ... } = raw;`). Fixing it would change
+  redos findings, which this round forbids — so `all-js` instead
+  isolates per-config failures (each config in its own try/catch,
+  pinned by a test) and the fix waits for a future
+  detector-correctness round. Full evidence in
+  `docs/performance-v1.md`.

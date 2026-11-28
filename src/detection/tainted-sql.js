@@ -120,6 +120,7 @@ const CONFIG = {
 const taintedSqlDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedSqlDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedSqlDetector = taintedSqlDetector;
 module.exports.SINKS = SINKS;
 module.exports.SINK_ROOTS = SINK_ROOTS;

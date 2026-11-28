@@ -253,6 +253,7 @@ const CONFIG = {
 const taintedPrototypePollutionDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedPrototypePollutionDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedPrototypePollutionDetector = taintedPrototypePollutionDetector;
 module.exports.SINKS = SINKS;
 module.exports.SINK_ROOTS = SINK_ROOTS;

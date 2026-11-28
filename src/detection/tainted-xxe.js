@@ -170,6 +170,7 @@ const CONFIG = {
 const taintedXxeDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedXxeDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedXxeDetector = taintedXxeDetector;
 module.exports.SINKS = SINKS;
 module.exports.SINK_ROOTS = SINK_ROOTS;

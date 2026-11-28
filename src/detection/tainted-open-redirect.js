@@ -113,6 +113,7 @@ const CONFIG = {
 const taintedOpenRedirectDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedOpenRedirectDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedOpenRedirectDetector = taintedOpenRedirectDetector;
 module.exports.SINKS = SINKS;
 module.exports.SINK_ROOTS = SINK_ROOTS;

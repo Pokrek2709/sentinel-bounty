@@ -142,6 +142,7 @@ const CONFIG = {
 const taintedSsrfDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedSsrfDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedSsrfDetector = taintedSsrfDetector;
 module.exports.SINKS = SINKS;
 module.exports.SINK_ROOTS = SINK_ROOTS;

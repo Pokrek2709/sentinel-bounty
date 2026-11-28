@@ -141,6 +141,7 @@ const CONFIG = {
 const taintedXssDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedXssDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedXssDetector = taintedXssDetector;
 module.exports.SINKS = SINKS;
 module.exports.SINK_ROOTS = SINK_ROOTS;

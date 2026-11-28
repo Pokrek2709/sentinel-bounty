@@ -8,6 +8,65 @@ v0.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 120: performance and determinism pass — shared-parse `all-js`, fresh-object Acorn adapter, no finding changed (2026-11-29)
+
+- **Measured first, then optimized** (see `docs/performance-v1.md`
+  and the reproducible benchmark `scripts/bench-detect.cjs`).
+  Baseline on the repo's own 201 JavaScript files: raw Acorn parse
+  265.0 ms per pass, the round-119 adapter 605.6 ms (adapter
+  overhead 128.5% over the parse), the 13 single detectors
+  10,399.9 ms, report JSON 73.9 ms.
+- **`all-js`: the shared-parse multi-detector**
+  (`src/detection/all-js.js`, `sentinel detect --detector all-js`).
+  Each of the 13 JavaScript parser-based detectors used to parse
+  every record before analyzing it; `all-js` validates and parses
+  each record ONCE and runs all 13 configs over the same AST
+  (safe: the analyzer never mutates the AST, each config still
+  gets a fresh `TaintAnalyzer`). 2,399.5 ms vs 6,623.4 ms for the
+  13 singles on the same code (2.76x), 4.33x vs the pre-round
+  singles. Findings are bucketed per config, so the output is
+  detector-major — exactly the concatenation of the 13 singles in
+  the canonical config order, byte-identical (pinned by
+  `tests/determinism.test.js`). NOT a thirty-second detector: the
+  regex detectors and the Solidity/Python/PHP detectors are not
+  part of it. A record that fails validation or parsing is skipped
+  once (not once per detector); a record on which one config
+  throws is still scanned by the others (per-config try/catch).
+  Each detector module now also exports its `CONFIG` so `all-js`
+  reuses the configs instead of duplicating them.
+- **Acorn adapter rewritten to build fresh objects**
+  (`src/detection/js-parser.js`): the round-119 adapter mutated
+  Acorn's nodes in place with three `delete`s per node. Three
+  variants measured — V0 605.2 ms, V1 (fresh objects) 306.7 ms,
+  V2 (in-place, keep `loc`/`start`/`end`) 298.4 ms; V1 chosen
+  (canonically identical to V0 on 201/201 files, no extra retained
+  data). Adapter overhead over the raw parse: 128.5% -> 28.1%
+  (323.2 ms vs 252.3 ms per pass). No node carries
+  `loc`/`start`/`end` anymore (pinned by a test).
+- **Determinism pinned** (`tests/determinism.test.js`): two
+  `all-js` runs byte-identical, the JSON report rendered twice
+  with a fixed `generatedAt` byte-identical, same at the CLI level
+  (detect twice, report twice — byte-identical files). Report
+  generation unchanged within noise (JSON 72.4 ms). Deliberately
+  left alone: the `runDetector` defensive copy (2.7% overhead, a
+  safety property) and CLI startup.
+- **Found, not fixed (pre-existing):** `tainted-redos` throws and
+  skips 4 corpus records (`tainted-include.js`,
+  `tainted-unserialize.js`, `public-fetch.js`,
+  `public-fetch-activation-drill.test.js`) because `bindPattern`
+  reads `this.config.sinkRoots[rootName]` without the `|| {}`
+  guard the other three sites have, and redos is the only
+  JavaScript config without `sinkRoots` (trigger: `const { ... }
+  = raw;`). Confirmed on the pre-round code. Fixing it would
+  change redos findings, which this round forbids — the fix waits
+  for a future detector-correctness round.
+- `src/detection/taint-engine.js`: `scanRecord` split into
+  `validateRecordForScan` + `scanParsedRecord` (exported for the
+  multi-detector); single-detector behavior unchanged.
+  `src/detection/detector.js` + `bin/sentinel.js`: `all-js` wired
+  into `getDetector` and the CLI usage line. `docs/README.md`,
+  `docs/parser-taint-scope-v1.md` (§24), and `SKILL.md` updated.
+
 ### Round 119: Acorn 8.19.0 vendored; the hand-written JavaScript subset parser is replaced (2026-11-29)
 
 - **Decision: VENDOR** (see `docs/acorn-vendoring-decision-v1.md`

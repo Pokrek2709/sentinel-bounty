@@ -118,6 +118,7 @@ const CONFIG = {
 const taintedCommandExecutionDetector = createTaintDetector(CONFIG);
 
 module.exports = taintedCommandExecutionDetector;
+module.exports.CONFIG = CONFIG;
 module.exports.taintedCommandExecutionDetector = taintedCommandExecutionDetector;
 module.exports.SINKS = SINKS;
 module.exports.SINK_ROOTS = SINK_ROOTS;
