@@ -161,7 +161,7 @@ test('detector: clean arguments, safe loaders, and prose are not findings', () =
     '/* yaml.load(userInput) */ const a = 1;',
     'function h(d) { yaml.load(); }',
     'let l = yaml.load; l = 5; l(x);',
-    'import pickle\npickle.loads(data)',
+    'function h(d) { const pickle = { loads(x) { return x; } }; return pickle.loads(d); }',
     'const notYaml = { load(x) { return x; } }; function h(d) { notYaml.load(d); }',
   ];
   for (const content of contents) {
@@ -169,6 +169,18 @@ test('detector: clean arguments, safe loaders, and prose are not findings', () =
     assert.equal(result.findings.length, 0, `no finding for: ${content}`);
     assert.equal(result.skipped, 0, `not skipped for: ${content}`);
   }
+});
+
+// Non-JavaScript content is skipped, not scanned (round 119): the
+// old subset parser over-accepted a bare `import pickle` (Python,
+// not JavaScript); Acorn correctly rejects it, so the record is
+// counted in `skipped` with a positioned parse error and never
+// silently scanned.
+test('detector: non-JavaScript content is skipped, not scanned', () => {
+  const result = run('import pickle\npickle.loads(data)');
+  assert.equal(result.findings.length, 0, 'no finding for non-JS content');
+  assert.equal(result.skipped, 1, 'non-JS content skipped');
+  assert.match(result.errors[0], /failed to parse content as JavaScript/);
 });
 
 test('detector: a sink in a comment and a sink in code are told apart', () => {

@@ -1432,3 +1432,34 @@ engine, parser, sanitizer, or import-resolution rule changed, and
 no class moved in or out of scope: the taint scope documented in
 §1–§21 stands unchanged. The next step is round 119 (Acorn
 vendoring decision).
+
+## 23. Round-119 addendum (2026-11-29) — Acorn vendored; the open item from §5 is closed
+
+The open item from §5 ("Acorn remains the upgrade path if the
+detector set grows beyond the subset grammar") is closed:
+round 119 vendored Acorn 8.19.0 (`vendor/acorn/acorn.js`, MIT,
+integrity-verified) behind the existing `parseJavaScript`
+interface, and the hand-written JavaScript subset parser is
+removed (revert path: `git show e6b98fd:src/detection/js-parser.js`).
+The evidence that closed it: on the repo's own 200 JavaScript
+files the subset parser skipped 16 (8% — nested template
+literals, object methods/getters/setters, bare `get`/`set`,
+shebang), Acorn parsed 200/200; on a 50-construct modern-JS
+corpus the subset parser managed 42/50, Acorn 50/50; Acorn was
+also ~10% faster per 200-file pass (278.9 ms vs 309.1 ms) and
+deterministic. The full decision, with sizes, license, migration
+cost (one production call site, engine untouched), and the
+re-vendor procedure, is `docs/acorn-vendoring-decision-v1.md`.
+
+Behavior changes from the swap, all measured by the suite: the
+round-101 `get`/`set` keyword pins are retired (a bare `get`
+from `http` now resolves to `http.get`, a bare `set` from
+`lodash` to `_.set` — true positives the old parser could never
+produce); a bare `import pickle` (Python, not JavaScript) is now
+correctly skipped instead of scanned; static blocks and dynamic
+`import()` now parse but are not walked by the engine (safe
+miss, previously the whole record was skipped). No detector,
+engine, sanitizer, or import-resolution rule changed, and no
+class moved in or out of scope: the taint scope documented in
+§1–§22 stands unchanged. The next step is round 120
+(performance / determinism pass).

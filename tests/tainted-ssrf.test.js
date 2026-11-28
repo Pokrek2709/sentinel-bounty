@@ -229,18 +229,22 @@ test('detector: documented resolution limits are pinned (no finding)', () => {
   }
 });
 
-// A bare identifier literally named `get` is a keyword to
-// the subset parser (round-101 limitation), so a record
-// calling `get(...)` directly does not parse at all — it
-// is skipped, not silently scanned. Destructuring a member
-// named `get` is therefore unusable in scanned code; the
-// other members (`request`, `post`) resolve.
+// A bare identifier literally named `get` was a keyword to the
+// subset parser (round-101 limitation), so a record calling
+// `get(...)` directly did not parse at all. Round 119 retires
+// that limitation: Acorn treats `get` as an ordinary identifier,
+// so the destructured `http.get` alias resolves and the call is
+// a finding — an alias-reached sink is reported even though the
+// argument is an unbound identifier rather than a tainted
+// parameter.
 
-test('detector: a record calling a bare `get` is skipped, not scanned (parser keyword)', () => {
+test('detector: a bare `get` destructured from http resolves to the http.get sink (round 119)', () => {
   const parsed = runRecord({ content: 'const { get } = http; get(userInput);' });
-  assert.equal(parsed.findings.length, 0);
-  assert.equal(parsed.skipped, 1);
-  assert.match(parsed.errors[0], /unexpected keyword get/);
+  assert.equal(parsed.findings.length, 1);
+  assert.equal(parsed.skipped, 0);
+  assert.equal(parsed.findings[0].evidence[0].sink, 'http.get');
+  assert.equal(parsed.findings[0].evidence[0].kind, 'aliased-call');
+  assert.equal(parsed.findings[0].evidence[0].alias.boundTo, 'http.get');
 });
 
 // ------------------------------------------------------------- envelope

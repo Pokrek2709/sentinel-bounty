@@ -381,28 +381,30 @@ test('import resolution: exotic import forms fall back to the structural skip an
   );
 });
 
-test('import resolution: a record calling a bare `get` is skipped, not scanned (parser keyword)', () => {
-  // The round-101 keyword limitation, unchanged by import
-  // resolution: `get` cannot be a bare identifier, so a
-  // record that calls it does not parse at all — including
-  // when `get` came from an import.
+test('import resolution: a bare `get` imported from http resolves to the http.get sink (round 119)', () => {
+  // The round-101 keyword limitation is retired by round 119:
+  // `get` is an ordinary identifier to Acorn, so a record that
+  // calls it parses, and import resolution sees it as the
+  // `http.get` alias. The tainted argument makes this a finding
+  // the old subset parser could never produce (it skipped the
+  // whole record).
   const result = run(ssrf, 'import { get } from "http"; function h(u) { get(u); }');
-  assert.equal(result.findings.length, 0, 'no findings for an unparsable record');
-  assert.equal(result.skipped, 1, 'record skipped');
+  assertOneFinding(result, 'http.get', 'aliased-call', 'bare get from http');
+  assert.equal(result.findings[0].evidence[0].alias.name, 'get');
+  assert.equal(result.findings[0].evidence[0].alias.boundTo, 'http.get');
 });
 
-test('import resolution: a record calling a bare `set` is skipped, not scanned (parser keyword, round 114)', () => {
-  // The same round-101 keyword limitation, for the other
-  // accessor keyword: `set` cannot be a bare identifier,
-  // so a record that calls a destructured `_.set` does
-  // not parse at all — the member form (`_.set(...)`)
-  // parses and resolves normally, only the bare
-  // destructured call is unscanable. The record is
-  // skipped with a parse error, never scanned silently.
+test('import resolution: a bare `set` destructured from lodash resolves to the _.set sink (round 119)', () => {
+  // The same round-101 keyword limitation, retired by round
+  // 119: `set` is an ordinary identifier to Acorn, so the
+  // destructured `_.set` call parses and resolves to the
+  // `_.set` merge sink. The tainted path makes this a finding
+  // the old subset parser could never produce (it skipped the
+  // whole record).
   const result = run(prototypePollution, 'const { set } = require("lodash"); function h(p) { set({}, p, 1); }');
-  assert.equal(result.findings.length, 0, 'no findings for an unparsable record');
-  assert.equal(result.skipped, 1, 'record skipped');
-  assert.match(result.errors[0], /unexpected keyword set/);
+  assertOneFinding(result, '_.set', 'aliased-call', 'bare set from lodash');
+  assert.equal(result.findings[0].evidence[0].alias.name, 'set');
+  assert.equal(result.findings[0].evidence[0].alias.boundTo, '_.set');
 });
 
 // ------------------------------------------------------- inter-procedural

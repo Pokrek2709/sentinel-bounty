@@ -517,6 +517,11 @@ test('rotate-token reports RESET_TOKEN_ROTATION_PERMISSION_DENIED as nobody, not
     const skillCopy = path.join(directory, 'skill-copy');
     await fs.cp(path.resolve(__dirname, '..', 'bin'), path.join(skillCopy, 'bin'), { recursive: true });
     await fs.cp(path.resolve(__dirname, '..', 'src'), path.join(skillCopy, 'src'), { recursive: true });
+    // Round 119: the JavaScript parser requires the vendored Acorn
+    // (`src/detection/js-parser.js` requires `../../vendor/acorn`),
+    // so the probe copy must include vendor/ too, or the copied CLI
+    // fails to load before it can report anything.
+    await fs.cp(path.resolve(__dirname, '..', 'vendor'), path.join(skillCopy, 'vendor'), { recursive: true });
     await execFileAsync('chmod', ['-R', 'a+rX', skillCopy]);
     const token = 'operator-token-for-local-lab-1234';
     const digestDir = path.join(directory, 'digest');

@@ -8,6 +8,63 @@ v0.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 119: Acorn 8.19.0 vendored; the hand-written JavaScript subset parser is replaced (2026-11-29)
+
+- **Decision: VENDOR** (see `docs/acorn-vendoring-decision-v1.md`
+  for the full evidence). On the repo's own 200 JavaScript files
+  the subset parser skipped 16 (8% — nested template literals,
+  object methods/getters/setters, bare `get`/`set`, shebang),
+  Acorn parsed 200/200; on a 50-construct modern-JS corpus the
+  subset parser managed 42/50, Acorn 50/50; Acorn was also ~10%
+  faster per 200-file pass (278.9 ms vs 309.1 ms) and
+  deterministic. The round-95 doc's "~100 KB" claim for Acorn
+  was wrong — the vendored `dist/acorn.js` is 246,643 bytes
+  (tarball 134,282 bytes, sha512 integrity verified, MIT license
+  vendored verbatim).
+- `vendor/acorn/acorn.js` (byte-identical to the tarball's
+  `dist/acorn.js`, sha256
+  `b95392d79457d0357555c5ed3e56302d074b92dff119bcf3b44179500b10e9df`)
+  + `vendor/acorn/LICENSE` + `vendor/acorn/README.md`
+  (provenance: version, tarball URL, sha512, sizes, re-vendor
+  procedure). No `npm install`, no `package.json` dependency —
+  vendoring source, not a dependency.
+- `src/detection/js-parser.js` is now a ~120-line adapter over
+  vendored Acorn behind the same `{ parseJavaScript,
+  JSParseError }` exports; the taint engine is untouched (one
+  production call site, `taint-engine.js:1872`), so all 13
+  JavaScript detectors, the inter-procedural battery, and import
+  resolution run through it unchanged. Adapter conversions:
+  1-based `line`/`column` on every node, `ChainExpression` and
+  `ClassBody` unwrapped, `PropertyDefinition` → `ClassField`
+  (`value` → `init`), `async`/`generator` copied up to
+  `MethodDefinition`, regex and BigInt literal values as source
+  text (string, JSON-serializable). Grammar fallback:
+  module-then-script (script attempt allows a top-level
+  `return`, as the old parser did); the further-parsed attempt's
+  error is reported on double failure. The hand-written parser
+  is removed, not kept as a fallback (revert path:
+  `git show e6b98fd:src/detection/js-parser.js`).
+- Behavior changes, all measured by the suite: the round-101
+  `get`/`set` keyword pins are retired — a bare `get`
+  destructured from `http` now resolves to `http.get`, a bare
+  `set` from `lodash` to `_.set` (true positives the old parser
+  could never produce); a bare `import pickle` (Python, not
+  JavaScript) is now correctly skipped instead of scanned; the
+  operator-CLI `nobody` probe now copies `vendor/` into its
+  scratch skill directory. New `tests/js-parser-acorn.test.js`
+  (10 tests) pins the adapter contract. Suite 1983 → 1994:
+  1989 pass, 0 fail, 5 skip.
+- New limitations, pinned: static blocks and dynamic `import()`
+  parse but are not walked by the engine (safe miss — previously
+  the whole record was skipped); `import.meta` parses as an
+  opaque member expression; an `export { a }` for an undeclared
+  name is correctly rejected; Acorn error text embeds a 0-based
+  `(line:column)` while `JSParseError` fields stay 1-based.
+- `docs/parser-taint-scope-v1.md` addendum §23 closes the §5
+  open item (Acorn as the upgrade path). `POLICY_VERSION`
+  unchanged; no detector, engine, sanitizer, or
+  import-resolution rule changed; no tag cut; no real fetch.
+
 ### Round 118: phase-tail closure for F2, F3, F7 and F8 (2026-11-29)
 
 - Full-coverage audit of the four phases' tail, then pins and
