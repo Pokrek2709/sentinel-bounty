@@ -41,6 +41,7 @@ const { readJsonFileBounded, MAX_FINDINGS } = require('../src/policy/input-limit
 const { runDrill } = require('../src/policy/incident-drill');
 const { closeAndRemoveLock } = require('../src/policy/lock-file');
 const { getDetector, runDetector } = require('../src/detection/detector');
+const { createAiVerifier, annotateFindings } = require('../src/verification/ai-verifier');
 const { POLICY_VERSION, enforceReportPolicies, getPolicySummary } = require('../src/analysis/policies');
 const { storePathFor, addScopeTarget, removeScopeTarget, findScopeTarget, listScopeTargets } = require('../src/scope/target-store');
 const {
@@ -127,7 +128,7 @@ function usage() {
     '  sentinel report stats <report.json> [--json]',
     '  sentinel report render <report.json> --format markdown|json|html|csv|summary|jsonl [--out <file>]',
     '  sentinel report-diff <old-report.json> <new-report.json> [--format markdown|json] [--out <diff.md>]',
-    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|tainted-pickle|tainted-include|tainted-unserialize|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>]',
+    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|tainted-pickle|tainted-include|tainted-unserialize|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
     '  sentinel verify-install [--state-dir <path>] [--skill-dir <path>] [--fix]',
     '',
     'The checker performs no network requests and does not invoke security tools.',
@@ -1735,7 +1736,19 @@ async function runDetect(args) {
   // file behind; a detector that throws or returns an invalid
   // result is recorded in the output envelope (`error` field),
   // never a crash. No network request, no scanner, no live target.
-  const options = parseOptions(args, ['--detector', '--input', '--out', '--session-id', '--target-id', '--asset-id']);
+  // `--ai-verify` (round 117) is the one exception to "no network
+  // request": it is opt-in only, and it annotates the deterministic
+  // findings with a free NIM model's opinion after the detector
+  // runs — the finding set and every verdict are unchanged, and a
+  // per-finding model failure degrades to a needs_evidence
+  // annotation with the error recorded, never a dropped finding.
+  // A missing NIM_API_KEY fails before any output is written, so
+  // --out can never leave a half-annotated file behind.
+  // --ai-verify is a boolean flag (same pattern as check-scope
+  // --explain and report --allow-mixed-targets): strip it before
+  // parseOptions, which only accepts valued options.
+  const aiVerify = args.includes('--ai-verify');
+  const options = parseOptions(args.filter((argument) => argument !== '--ai-verify'), ['--detector', '--input', '--out', '--session-id', '--target-id', '--asset-id']);
   if (!options.input) throw new Error('detect requires --input.');
   const resolved = getDetector(options.detector || 'stub', path.resolve(__dirname, '..'));
   const input = await readJsonFileBounded(path.resolve(options.input));
@@ -1745,9 +1758,16 @@ async function runDetect(args) {
     ...(options.assetId ? { asset_id: options.assetId } : {}),
   };
   const result = runDetector(resolved.detector, input, defaults);
+  let findings = result.findings;
+  if (aiVerify) {
+    const verifier = createAiVerifier({});
+    const annotations = await verifier.verifyFindings(findings);
+    findings = annotateFindings(findings, annotations, `nim:${verifier.model}`);
+    process.stderr.write(`AI verification: annotated ${findings.length} finding(s) with ${verifier.model} (advisory only; deterministic verdicts unchanged).\n`);
+  }
   const output = {
     detector: resolved.source,
-    findings: result.findings,
+    findings,
     skipped: result.skipped,
     errors: result.errors,
     ...(result.error ? { error: result.error } : {}),

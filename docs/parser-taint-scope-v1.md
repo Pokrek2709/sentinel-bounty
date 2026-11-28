@@ -1362,6 +1362,59 @@ documented in `docs/detection-tainted-include-v1.md` and
   JavaScript grammar outgrows the subset; a vendored
   full Python parser if the Python detector set
   outgrows the subset; a vendored full PHP parser if
-  the PHP detector set outgrows the subset. The next
-  step is round 117 (AI verifier on the free NIM
-  model, F6).
+  the PHP detector set outgrows the subset.
+
+## 21. Round-117 addendum (2026-11-29) — AI verifier on the free NIM model (F6)
+
+No parser or taint-scope change in this round: the AI
+verifier (`src/verification/ai-verifier.js`,
+documented in `docs/ai-verifier-v1.md`) only annotates
+findings the detectors already produced. It is the
+adapter round 50 foresaw — an async model call that
+cannot satisfy the synchronous verifier contract
+(`src/analysis/ai-verdict.js`, `docs/ai-verdict-v1.md`),
+so it pre-computes verdicts before the run instead of
+plugging into `sentinel report --verifier`.
+
+- **Invocation:** `sentinel detect --ai-verify` only
+  (opt-in; default off, output byte-identical without
+  the flag). The deterministic detector runs first;
+  the verifier then judges each finding with the free
+  NVIDIA NIM model (default
+  `minimaxai/minimax-m3.1-flash`; key from `NIM_API_KEY`,
+  never stored or logged) and attaches `ai_verdict` +
+  `ai_verdict_source` (`nim:<model>`). The finding set
+  and every rule verdict are unchanged — advisory only,
+  under the existing F6 decision (`AI_VERDICT_OVERRIDE
+  = false`, `POLICY_VERSION` 1.0.0, unchanged).
+- **Model reply:** exactly one JSON object
+  (`true-positive` / `false-positive` / `uncertain`,
+  confidence, one reason), mapped onto `valid` /
+  `false_positive` / `needs_evidence` and normalized
+  by `validateAiVerdictResult`. Strict on the verdict,
+  lenient on confidence (missing becomes 0.5) and the
+  reason.
+- **Free-tier discipline:** client-side spacing of
+  1500ms between call starts (40 req/min), 120s
+  timeout (enforced by the HTTPS request and by a
+  verifier-level race), at most 2 retries for
+  retryable failures only (transport, timeout, 429,
+  5xx — never 401/403, 404, or an unparseable reply).
+  A per-finding failure degrades to a `needs_evidence`
+  annotation carrying the error; a missing key fails
+  fast (`AI_VERIFY_NO_API_KEY`) before any output.
+- **Privacy:** only the finding's kind, CWE, severity,
+  title, description (capped 2000 chars), and evidence
+  (capped 4000 chars) are sent; findings never carry
+  literal secret values. The free tier may log inputs
+  — do not verify findings from code that must not be
+  disclosed to a third party.
+- **Deliberate exclusions, pinned by tests:** no live
+  calls in the test suite (stub client only); the
+  synchronous `--verifier` interface is untouched;
+  `sentinel report` does not gain `--ai-verify` (the
+  generator stays synchronous — annotated findings
+  from `detect --ai-verify` already render, because a
+  pre-existing `ai_verdict` survives report
+  generation). The next step is round 118
+  (phase-tail closure, F2/F3/F7/F8).

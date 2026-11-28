@@ -8,6 +8,59 @@ v0.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 117: AI verifier on the free NIM model (2026-11-29)
+
+- First AI-verifier round (Phase 6, F6): the async adapter
+  round 50 foresaw — `sentinel detect --ai-verify`
+  (`src/verification/ai-verifier.js`,
+  `docs/ai-verifier-v1.md`) pre-computes AI verdicts
+  before the run instead of plugging into the synchronous
+  `sentinel report --verifier` interface (which refuses
+  Promises). The deterministic detector runs first; the
+  free NVIDIA NIM model (default
+  `minimaxai/minimax-m3.1-flash`, the fast model —
+  `glm-5.3-flash` is slow on this tier and is never the
+  default) then judges each finding (true-positive /
+  false-positive / uncertain, confidence, one reason),
+  mapped onto `valid` / `false_positive` /
+  `needs_evidence` and attached as `ai_verdict` +
+  `ai_verdict_source` (`nim:<model>`). Advisory only:
+  the finding set and every rule verdict are unchanged,
+  and `POLICY_VERSION` stays 1.0.0 — no decision
+  changed.
+- Opt-in and fail-safe by design: without the flag the
+  output is byte-identical to the pre-round-117 output;
+  a missing `NIM_API_KEY` fails fast
+  (`AI_VERIFY_NO_API_KEY`) before any output is
+  written, so `--out` can never leave a half-annotated
+  file behind; a per-finding model failure degrades to
+  a `needs_evidence` annotation carrying the error,
+  never a dropped finding or a crash. The key is never
+  stored or logged — it travels only in the
+  `Authorization` header, and no error message ever
+  contains it.
+- Free-tier discipline: client-side spacing of 1500ms
+  between call starts (40 req/min), 120s timeout
+  (enforced by the HTTPS request and by a
+  verifier-level race), at most 2 retries for retryable
+  failures only (transport, timeout, 429, 5xx — never
+  401/403, 404, or an unparseable reply). Only the
+  finding's kind, CWE, severity, title, description
+  (capped 2000 chars), and evidence (capped 4000
+  chars) are sent; the free tier may log inputs, so
+  findings from code that must not be disclosed to a
+  third party must not be verified this way.
+- Tests are stub-client only (no live calls in the
+  suite): verdict mapping, JSON extraction from
+  surrounding prose, retry / no-retry classification,
+  verifier-level timeout, per-finding failure
+  isolation, free-tier spacing, the fail-fast no-key
+  CLI refusal, and the default-off CLI behavior.
+  A pre-existing `ai_verdict` survives `sentinel
+  report` generation without `--verifier` (verified
+  empirically), so annotated findings from `detect
+  --ai-verify` already render in all six formats.
+
 ### Round 116: PHP subset parser and tainted-include/unserialize detectors (2026-11-29)
 
 - Second language round after the JavaScript set closed
