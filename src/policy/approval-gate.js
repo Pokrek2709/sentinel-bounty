@@ -98,9 +98,13 @@ class ApprovalGate {
     if (!request) return { allowed: false, reason: 'APPROVAL_REQUEST_NOT_FOUND' };
     this.#expireIfNeeded(request);
     if (request.status !== 'PENDING') return { allowed: false, reason: `APPROVAL_${request.status}` };
+    // Validate the approver BEFORE mutating the request: a failed
+    // validation used to leave the request stuck in APPROVED with an
+    // approval id that was never registered (round 118).
+    const approvedBy = requireString(approver, 'approver', 200);
     request.status = 'APPROVED';
     request.approvalId = crypto.randomUUID();
-    request.approvedBy = requireString(approver, 'approver', 200);
+    request.approvedBy = approvedBy;
     request.approvedAt = this.#now();
     this.#approvals.set(request.approvalId, request);
     this.#recordEvent('APPROVED', request);
@@ -112,8 +116,11 @@ class ApprovalGate {
     if (!request) return { allowed: false, reason: 'APPROVAL_REQUEST_NOT_FOUND' };
     this.#expireIfNeeded(request);
     if (request.status !== 'PENDING') return { allowed: false, reason: `APPROVAL_${request.status}` };
+    // Same validate-before-mutate rule as approve(): a failed
+    // validation must leave the request PENDING (round 118).
+    const deniedBy = requireString(approver, 'approver', 200);
     request.status = 'DENIED';
-    request.approvedBy = requireString(approver, 'approver', 200);
+    request.approvedBy = deniedBy;
     this.#recordEvent('DENIED', request);
     return Object.freeze({ allowed: true, request: this.get(requestId) });
   }

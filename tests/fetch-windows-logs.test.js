@@ -17,7 +17,7 @@ const test = require('node:test');
 
 const { makeTempDir } = require('./helpers/temp-dir');
 const {
-  buildRunUrl, buildLogsUrl, archiveFolderName, classifyApiError, downloadAndExtract,
+  buildRunUrl, buildLogsUrl, archiveFolderName, classifyApiError, downloadAndExtract, parseArgs, main,
 } = require('../scripts/fetch-windows-logs.cjs');
 
 const REPO = 'Pokrek2709/sentinel-bounty';
@@ -109,4 +109,52 @@ test('log archiver: a rate-limited run fails with RATE_LIMITED, an unknown run w
     downloadAndExtract({ runId: '123', outDir, apiBase, repo: REPO }),
     (error) => error.code === 'RUN_NOT_FOUND',
   );
+});
+
+test('log archiver: main() pins the CLI surface exit codes (round 118, F8 tail)', async (t) => {
+  // Round 118: main() itself had no test — only the download path
+  // did. The argument-parsing branches are the cheapest part of the
+  // gate to pin.
+  const outDir = await makeTempDir(t, 'sentinel-logs-');
+  assert.equal(await main(['--help']), 0);
+  assert.equal(await main([]), 2);
+  assert.equal(await main(['--run-id']), 2);
+  assert.equal(await main(['--run-id', RUN_ID, '--bogus']), 2);
+  assert.deepEqual(parseArgs(['--run-id', RUN_ID, '--out-dir', outDir, '--force']), {
+    runId: RUN_ID, outDir, repo: REPO, apiBase: 'https://api.github.com', tokenEnv: 'GITHUB_TOKEN', force: true, help: false,
+  });
+});
+
+test('log archiver: an unreachable API base fails with NETWORK_ERROR (round 118, F8 tail)', async (t) => {
+  // Round 118: the fetch-failure branch of apiGetJson had no test —
+  // a closed local port stands in for the egress proxy being down.
+  const outDir = await makeTempDir(t, 'sentinel-logs-');
+  const code = await main(['--run-id', RUN_ID, '--out-dir', outDir, '--api-base', 'http://127.0.0.1:1']);
+  assert.equal(code, 1);
+});
+
+test('log archiver: a broken unzip fails with UNZIP_FAILED, a missing one with UNZIP_MISSING (round 118, F8 tail)', async (t) => {
+  // Round 118: the unzip-availability branches had no test — the
+  // archiver must name the failure instead of crashing on a raw
+  // exec error, and it must check before touching the API.
+  const outDir = await makeTempDir(t, 'sentinel-logs-');
+  const binDir = path.join(outDir, 'fake-bin');
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.writeFileSync(path.join(binDir, 'unzip'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const originalPath = process.env.PATH;
+  try {
+    process.env.PATH = `${binDir}${path.delimiter}${originalPath}`;
+    await assert.rejects(
+      downloadAndExtract({ runId: RUN_ID, outDir, apiBase: 'http://127.0.0.1:1', repo: REPO }),
+      (error) => error.code === 'UNZIP_FAILED',
+    );
+    process.env.PATH = path.join(outDir, 'empty-bin');
+    fs.mkdirSync(process.env.PATH, { recursive: true });
+    await assert.rejects(
+      downloadAndExtract({ runId: RUN_ID, outDir, apiBase: 'http://127.0.0.1:1', repo: REPO }),
+      (error) => error.code === 'UNZIP_MISSING',
+    );
+  } finally {
+    process.env.PATH = originalPath;
+  }
 });

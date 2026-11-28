@@ -264,3 +264,85 @@ test('CLI report --verifier stub writes the advisory line; a bad verifier path f
   );
   assert.equal(fs.existsSync(badOutput), false, 'a failed verifier load writes no file');
 });
+
+test('runVerifier pins the verifier and input-normalization branches (round 118, F7 tail)', () => {
+  // Round 118: the non-function verifier branch and the defensive-copy
+  // fallback of runVerifier had no test — a hostile verifier must
+  // never mutate the finding, and a non-JSON finding must not crash
+  // the run.
+  assert.throws(() => runVerifier('not a function', {}), /AI_VERDICT_INVALID_VERIFIER: verifier must be a function/);
+  assert.throws(() => runVerifier(null, {}), /AI_VERDICT_INVALID_VERIFIER/);
+
+  const finding = { title: 'lab finding', severity: 'high' };
+  const mutating = (input) => {
+    input.title = 'rewritten by the verifier';
+    input.injected = true;
+    return { verdict: 'valid', confidence: 0.9, reasons: ['lab'] };
+  };
+  assert.deepEqual(runVerifier(mutating, finding), { verdict: 'valid', confidence: 0.9, reasons: ['lab'] });
+  assert.deepEqual(finding, { title: 'lab finding', severity: 'high' });
+
+  // A circular finding cannot survive a JSON round-trip: the shallow
+  // copy fallback still runs the verifier.
+  const circular = { title: 'circular lab finding' };
+  circular.self = circular;
+  const seen = (input) => {
+    assert.equal(input.title, 'circular lab finding');
+    return { verdict: 'needs_evidence', confidence: 0, reasons: ['circular input'] };
+  };
+  assert.deepEqual(runVerifier(seen, circular), { verdict: 'needs_evidence', confidence: 0, reasons: ['circular input'] });
+});
+
+test('loadVerifier pins every named load failure and the name trim (round 118, F7 tail)', async (t) => {
+  // Round 118: the load-path failure branches of loadVerifier had no
+  // test — each refusal must carry its named code, and a module's
+  // `name` property must be trimmed before it becomes the source.
+  const directory = await makeTempDir(t, 'sentinel-ai-verdict-');
+  const skillRoot = path.join(directory, 'skill');
+  fs.mkdirSync(skillRoot, { recursive: true });
+  const writeModule = (name, source) => {
+    const filePath = path.join(skillRoot, name);
+    fs.writeFileSync(filePath, source, 'utf8');
+    return filePath;
+  };
+
+  assert.throws(() => loadVerifier('missing.js', skillRoot), /AI_VERDICT_NOT_FOUND/);
+  assert.throws(() => loadVerifier('../outside.js', skillRoot), /AI_VERDICT_PATH_OUTSIDE_SKILL/);
+  assert.throws(() => loadVerifier(path.join(directory, 'outside.js'), skillRoot), /AI_VERDICT_PATH_OUTSIDE_SKILL/);
+  fs.mkdirSync(path.join(skillRoot, 'a-directory'));
+  assert.throws(() => loadVerifier('a-directory', skillRoot), /AI_VERDICT_NOT_A_FILE/);
+
+  const realPath = writeModule('real.js', 'module.exports = () => ({ verdict: "valid", confidence: 1, reasons: ["real"] });\n');
+  const linkPath = path.join(skillRoot, 'link.js');
+  fs.symlinkSync(realPath, linkPath);
+  assert.throws(() => loadVerifier('link.js', skillRoot), /AI_VERDICT_SYMLINK_REFUSED/);
+
+  // A symlinked DIRECTORY inside the root is not caught by the lstat
+  // check (the file itself is regular) — the realpath escape check
+  // is what refuses it.
+  const outsideDir = path.join(directory, 'outside');
+  fs.mkdirSync(outsideDir, { recursive: true });
+  fs.writeFileSync(path.join(outsideDir, 'verifier.js'), 'module.exports = () => ({ verdict: "valid", confidence: 1, reasons: ["outside"] });\n', 'utf8');
+  fs.symlinkSync(outsideDir, path.join(skillRoot, 'linkdir'));
+  assert.throws(() => loadVerifier('linkdir/verifier.js', skillRoot), /AI_VERDICT_SYMLINK_REFUSED/);
+
+  writeModule('broken.js', 'throw new Error("boom at load");\n');
+  assert.throws(() => loadVerifier('broken.js', skillRoot), /AI_VERDICT_LOAD_FAILED/);
+
+  writeModule('not-a-verifier.js', 'module.exports = 42;\n');
+  assert.throws(() => loadVerifier('not-a-verifier.js', skillRoot), /AI_VERDICT_INVALID_MODULE/);
+
+  writeModule('named.js', 'module.exports = { name: "  My Lab Verifier  ", verify: () => ({ verdict: "confirmed", confidence: 0.8, reasons: ["named"] }) };\n');
+  const named = loadVerifier('named.js', skillRoot);
+  assert.equal(named.source, 'My Lab Verifier');
+  assert.equal(typeof named.verifier, 'function');
+
+  writeModule('object-verifier.js', 'module.exports = { verify: (input) => ({ verdict: "confirmed", confidence: 0.7, reasons: ["object"] }) };\n');
+  const objectForm = loadVerifier('object-verifier.js', skillRoot);
+  assert.equal(objectForm.source, 'object-verifier.js');
+  assert.equal(typeof objectForm.verifier, 'function');
+
+  assert.throws(() => getVerifier(42, skillRoot), /AI_VERDICT_INVALID_VERIFIER: verifier must be "stub", a function, or a module path string/);
+  assert.equal(getVerifier(null, skillRoot), null);
+  assert.equal(getVerifier(undefined, skillRoot), null);
+});

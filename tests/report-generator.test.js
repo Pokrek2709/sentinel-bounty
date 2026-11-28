@@ -287,3 +287,40 @@ test('CLI report requires exactly one of --finding and --findings', async () => 
     },
   );
 });
+
+test('validateFinding pins the fail-closed branches (round 118, F7 tail)', () => {
+  // Round 118: the non-object finding, wrong-typed required field,
+  // and invalid steps_to_reproduce branches of validateFinding had
+  // no test — the numeric-title hole (isMissing(123) is false) was
+  // fixed in this round and is pinned here.
+  const valid = critical();
+  assert.throws(() => validateFinding(42, 0), /Finding at index 0 is not an object/);
+  assert.throws(() => validateFinding('not a finding', 1), /Finding at index 1 is not an object/);
+  assert.throws(() => validateFinding([valid], 0), /is not an object/);
+
+  const numericTitle = critical();
+  numericTitle.title = 123;
+  assert.throws(() => validateFinding(numericTitle, 0), /invalid type for required field\(s\): title \(expected a string\)/);
+
+  const booleanDescription = critical();
+  booleanDescription.description = true;
+  assert.throws(() => validateFinding(booleanDescription, 0), /invalid type for required field\(s\): description/);
+
+  const badSteps = critical();
+  badSteps.steps_to_reproduce = ['open the login page', 42];
+  assert.throws(() => validateFinding(badSteps, 0), /invalid steps_to_reproduce: expected a non-empty array of strings/);
+
+  const emptyStep = critical();
+  emptyStep.steps_to_reproduce = ['open the login page', '   '];
+  assert.throws(() => validateFinding(emptyStep, 0), /invalid steps_to_reproduce/);
+
+  assert.equal(validateFinding(valid, 0), valid);
+});
+
+test('generateReport rejects an unparseable generated_at (round 118, F7 tail)', () => {
+  // Round 118: the generated_at guard in generateReport had no test.
+  assert.throws(
+    () => generateReport(findingsArray(), { programName: 'Lab Program', generatedAt: 'not-a-date' }),
+    /Invalid generated_at: not-a-date \(expected an ISO 8601 timestamp\)/,
+  );
+});

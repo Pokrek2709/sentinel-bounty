@@ -207,7 +207,7 @@ async function main(argv) {
   }
 }
 
-module.exports = { buildRunUrl, buildLogsUrl, archiveFolderName, classifyApiError, apiGetJson, downloadLogsZip, downloadAndExtract, DEFAULT_API_BASE, DEFAULT_REPO };
+module.exports = { buildRunUrl, buildLogsUrl, archiveFolderName, classifyApiError, apiGetJson, downloadLogsZip, downloadAndExtract, parseArgs, main, DEFAULT_API_BASE, DEFAULT_REPO };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((code) => { process.exitCode = code; });

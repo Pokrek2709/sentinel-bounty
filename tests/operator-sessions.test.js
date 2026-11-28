@@ -18,6 +18,7 @@ const { assertPrivateMode } = require('./helpers/private-mode');
 const { AuditLog } = require('../src/audit/audit-log');
 const { KillSwitch } = require('../src/policy/kill-switch');
 const {
+  OperatorSessionError,
   DEFAULT_TTL_MS,
   DEFAULT_LEASE_MS,
   storePathFor,
@@ -29,6 +30,7 @@ const {
   rotateOperatorSession,
   listOperatorSessions,
   getOperatorSession,
+  loadSessions,
   deriveSessionStatus,
 } = require('../src/policy/operator-sessions');
 const { addPublicTarget, storePathFor: publicTargetStorePathFor } = require('../src/scope/public-target-store');
@@ -513,4 +515,57 @@ test('CLI session commands refuse unknown ids and tokens with named codes', asyn
   const badTtl = await invokeCli(['session', 'start', '--ttl-seconds', '10'], stateDir);
   assert.notEqual(badTtl.code, 0);
   assert.match(badTtl.stdout, /OPERATOR_SESSION_INVALID/);
+});
+
+// --- Module: corrupt-store validation (round 118, F3 tail) ------------------
+
+test('session store validation pins the fail-closed branches (round 118, F3 tail)', async (t) => {
+  // Round 118: storePathFor, the label/session-id validators, and
+  // the per-field corrupt-entry checks in validateSessionEntry had
+  // no test — a hand-edited store must fail loudly, never silently
+  // change who holds a live session.
+  const directory = await makeTempDir(t, 'sentinel-opsess-');
+  const storePath = storePathFor(directory);
+
+  assert.throws(() => storePathFor(''), (error) => error instanceof OperatorSessionError && error.code === 'OPERATOR_SESSION_STORE_INVALID_PATH');
+  assert.throws(() => storePathFor(42), (error) => error instanceof OperatorSessionError && error.code === 'OPERATOR_SESSION_STORE_INVALID_PATH');
+
+  await assert.rejects(
+    startOperatorSession({ storePath, label: 'x'.repeat(201), now: NOW }),
+    (error) => error instanceof OperatorSessionError && error.code === 'OPERATOR_SESSION_INVALID',
+  );
+  await assert.rejects(
+    startOperatorSession({ storePath, label: 42, now: NOW }),
+    (error) => error instanceof OperatorSessionError && error.code === 'OPERATOR_SESSION_INVALID',
+  );
+  await assert.rejects(
+    getOperatorSession(storePath, 'not-a-session-id'),
+    (error) => error instanceof OperatorSessionError && error.code === 'OPERATOR_SESSION_INVALID',
+  );
+
+  const started = await startOperatorSession({ storePath, label: 'lab shift', now: NOW });
+  const readStore = async () => JSON.parse(await fs.readFile(storePath, 'utf8'));
+  const writeStore = async (store) => fs.writeFile(storePath, JSON.stringify(store), { mode: 0o600 });
+  const pristine = await readStore();
+  const corruptField = async (mutate, pattern) => {
+    const store = JSON.parse(JSON.stringify(pristine));
+    mutate(store.sessions[0]);
+    await writeStore(store);
+    try {
+      await assert.rejects(loadSessions(storePath, { now: NOW }), pattern);
+    } finally {
+      await writeStore(pristine);
+    }
+  };
+
+  await corruptField((entry) => { entry.token_hash = 42; }, /OPERATOR_SESSION_STORE_CORRUPT/);
+  await corruptField((entry) => { entry.lease_seconds = 0; }, /OPERATOR_SESSION_STORE_CORRUPT/);
+  await corruptField((entry) => { entry.status = 'sleeping'; }, /OPERATOR_SESSION_STORE_CORRUPT/);
+  await corruptField((entry) => { entry.heartbeat_count = -1; }, /OPERATOR_SESSION_STORE_CORRUPT/);
+  await corruptField((entry) => { delete entry.session_id; }, /OPERATOR_SESSION_STORE_CORRUPT/);
+
+  // The untouched store still loads, and the session is still valid.
+  const reloaded = await loadSessions(storePath, { now: NOW });
+  assert.equal(reloaded.sessions.length, 1);
+  assert.equal((await validateOperatorSession({ storePath, token: started.token, now: NOW })).sessionId, started.sessionId);
 });

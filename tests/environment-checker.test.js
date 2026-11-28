@@ -322,3 +322,26 @@ test('storage probe fails closed when the probe directory cannot be created', as
     await fs.rm(directory, { recursive: true, force: true });
   }
 });
+
+test('runEnvironmentCheck reports the tool-config fallback when the config is missing', async (t) => {
+  // Round 118 (F2 tail): loadToolNames itself was already pinned for
+  // the missing/malformed/wrong-shape fallbacks, but the
+  // runEnvironmentCheck status built on top of it — the not_verified
+  // toolConfiguration branch — had no test.
+  const directory = await makeTempDir(t, 'sentinel-env-');
+  try {
+    const report = await runEnvironmentCheck({
+      probeDirectory: directory,
+      environment: {},
+      commandRunner: async () => { const error = new Error('not found'); error.code = 'ENOENT'; throw error; },
+      now: new Date('2026-01-01T00:00:00.000Z'),
+      configPath: path.join(directory, 'no-such-file.json'),
+    });
+    assert.equal(report.capabilities.toolConfiguration.status, 'not_verified');
+    assert.equal(report.capabilities.toolConfiguration.detail.source, 'fallback');
+    assert.match(report.capabilities.toolConfiguration.detail.reason, /not found/);
+    assert.deepEqual(Object.keys(report.capabilities.tools), Object.keys(TOOL_DEFINITIONS));
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});

@@ -1418,3 +1418,17 @@ plugging into `sentinel report --verifier`.
   pre-existing `ai_verdict` survives report
   generation). The next step is round 118
   (phase-tail closure, F2/F3/F7/F8).
+
+## 22. Round-118 addendum (2026-11-29) — phase-tail closure, no scope change
+
+Round 118 closed the phase tail for F2/F3/F7/F8 (see
+`docs/phase-tail-audit-v1.md`): tests pinned to the fail-closed
+branches of the approval gate, the scope stores, the report
+generator, and the CI scripts — plus two real robustness fixes
+found by the new tests (validate-before-mutate in
+`ApprovalGate.approve()`/`deny()`, and a required-field type check
+in `validateFinding`). No detector class was added, no taint
+engine, parser, sanitizer, or import-resolution rule changed, and
+no class moved in or out of scope: the taint scope documented in
+§1–§21 stands unchanged. The next step is round 119 (Acorn
+vendoring decision).

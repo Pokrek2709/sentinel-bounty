@@ -6,7 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { promisify } = require('node:util');
 const { generateReport } = require('../src/report/generator');
-const { listTemplates, loadTemplate, renderTemplateReport } = require('../src/report/templates');
+const { listTemplates, loadTemplate, renderTemplateReport, validateTemplateShape } = require('../src/report/templates');
 
 const execFileAsync = promisify(execFile);
 const CLI = path.resolve(__dirname, '..', 'bin', 'sentinel.js');
@@ -312,4 +312,60 @@ test('CLI report with a finding lacking a proof of concept fails for the templat
       return true;
     },
   );
+});
+
+test('validateTemplateShape rejects every malformed shape with a named reason (round 118, F7 tail)', () => {
+  // Round 118: the validation-fail branches of validateTemplateShape
+  // had no test — a malformed template data file must fail loudly at
+  // load time with the exact reason, never render a broken report.
+  const validSection = () => ({ id: 'summary', heading: 'Summary', fields: ['title'], required: true, required_fields: ['title'] });
+  const valid = () => ({ name: 'lab', platform: 'Lab', sections: [validSection()] });
+  const mutate = (change) => {
+    const template = valid();
+    change(template);
+    return template;
+  };
+
+  assert.throws(() => validateTemplateShape(null, 'lab'), /expected a JSON object/);
+  assert.throws(() => validateTemplateShape([valid()], 'lab'), /expected a JSON object/);
+  assert.throws(() => validateTemplateShape(mutate((t) => { t.name = 'other'; }), 'lab'), /"name" is "other" but the file is "lab\.json"/);
+  assert.throws(() => validateTemplateShape(mutate((t) => { t.platform = '  '; }), 'lab'), /"platform" must be a non-empty string/);
+  assert.throws(() => validateTemplateShape(mutate((t) => { t.sections = []; }), 'lab'), /"sections" must be a non-empty array/);
+  assert.throws(() => validateTemplateShape(mutate((t) => { t.sections = ['summary']; }), 'lab'), /every section must be an object/);
+  assert.throws(() => validateTemplateShape(mutate((t) => { t.sections[0].id = ''; }), 'lab'), /every section needs a non-empty string "id"/);
+  assert.throws(() => validateTemplateShape(mutate((t) => { t.sections.push(validSection()); }), 'lab'), /duplicate section id "summary"/);
+  assert.throws(() => validateTemplateShape(mutate((t) => { t.sections[0].heading = 42; }), 'lab'), /needs a "heading" string or null/);
+  assert.throws(() => validateTemplateShape(mutate((t) => { t.sections[0].fields = []; }), 'lab'), /needs a non-empty "fields" array of strings/);
+  assert.throws(() => validateTemplateShape(mutate((t) => { t.sections[0].fields = ['title', '']; }), 'lab'), /needs a non-empty "fields" array of strings/);
+  assert.throws(() => validateTemplateShape(mutate((t) => { t.sections[0].required = 'yes'; }), 'lab'), /needs a boolean "required"/);
+  assert.throws(() => validateTemplateShape(mutate((t) => { t.sections[0].required_fields = 'title'; }), 'lab'), /needs a "required_fields" array of strings/);
+  assert.throws(() => validateTemplateShape(mutate((t) => { t.sections[0].required_fields = ['severity']; }), 'lab'), /lists required field "severity" which is not in its "fields"/);
+  assert.deepEqual(validateTemplateShape(valid(), 'lab'), valid());
+});
+
+test('CVSS temporal and environmental scores render their own lines (round 118, F7 tail)', () => {
+  // Round 118: the cvss_temporal_score / cvss_environmental_score
+  // render branches had no test — the shipped critical fixture
+  // carries neither score.
+  const finding = critical();
+  finding.cvss_temporal_score = 8.4;
+  finding.cvss_environmental_score = 9.1;
+  const rendered = renderTemplateReport(loadTemplate('immunefi'), finding, OPTIONS);
+  assert.match(rendered, /- \*\*CVSS temporal:\*\* 8\.4/);
+  assert.match(rendered, /- \*\*CVSS environmental:\*\* 9\.1/);
+});
+
+test('an unknown template field renders through the default case (round 118, F7 tail)', () => {
+  // Round 118: the renderField default case was uncovered — a
+  // template field with no dedicated case must still render its
+  // value instead of dropping it silently.
+  const template = {
+    name: 'lab',
+    platform: 'Lab',
+    sections: [{ id: 'custom', heading: 'Custom', fields: ['custom_field'], required: true, required_fields: ['custom_field'] }],
+  };
+  const finding = critical();
+  finding.custom_field = 'lab-only value';
+  const rendered = renderTemplateReport(template, finding, OPTIONS);
+  assert.match(rendered, /lab-only value/);
 });

@@ -109,7 +109,11 @@ header block), the `fields` that feed it, whether it is `required`, and
 its `required_fields`. `src/report/templates.js` loads the file at
 runtime, validates its shape, and renders fields by type (strings as
 paragraphs, `steps_to_reproduce` as a numbered list, `evidence` as
-request/response/notes blocks, `references` as a bulleted list). Adding
+request/response/notes blocks, `references` as a bulleted list). The
+shape validator, `validateTemplateShape`, is exported (round 118) so
+the tests can pin every rejection reason directly — a malformed
+template data file must fail loudly at load time with the exact
+reason, never render a broken report. Adding
 a platform is a data change — a new JSON file — not a code change.
 An unknown template name fails with the available list
 (`Unknown report template: "nosuch" (available: code4rena, hackerone, immunefi).`);

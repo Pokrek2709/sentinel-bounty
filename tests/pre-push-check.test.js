@@ -19,7 +19,7 @@ const { promisify } = require('node:util');
 const execFileAsync = promisify(execFile);
 const { makeTempDir } = require('./helpers/temp-dir');
 const {
-  touchesCode, commitNeedsChangelog, checkCommits, resolveRange, runChangelogCheck, main,
+  touchesCode, commitNeedsChangelog, checkCommits, resolveRange, runChangelogCheck, runStep, main,
 } = require('../scripts/pre-push-check.cjs');
 
 test('changelog rule: code commits need CHANGELOG.md in the same commit', () => {
@@ -130,4 +130,46 @@ test('pre-push main: --help exits 0, unknown flag exits 2', async () => {
 test('pre-push changelog rule: the real repo previous commit satisfies it', () => {
   const result = runChangelogCheck('HEAD~1..HEAD');
   assert.equal(result.ok, true, `previous commit fails the changelog rule: ${JSON.stringify(result.failures)}`);
+});
+
+test('main() pins the CLI surface: --help, unknown arg, --range without a value (round 118, F8 tail)', async (t) => {
+  // Round 118: main() itself had no test — only its changelog helpers
+  // did. The argument-parsing branches (usage exit codes) are the
+  // cheapest part of the gate to pin.
+  const dir = await makeRepo(t);
+  assert.equal(main(['--help'], { repoRoot: dir }), 0);
+  assert.equal(main(['--nope'], { repoRoot: dir }), 2);
+  assert.equal(main(['--range'], { repoRoot: dir }), 2);
+  assert.equal(main(['--range', 'HEAD~1..HEAD', '--changelog-only'], { repoRoot: dir }), 0);
+});
+
+test('main() --changelog-only: code-only commit fails, CHANGELOG commit passes (round 118, F8 tail)', async (t) => {
+  // Round 118: the changelog branch of main() — the return codes the
+  // git hook actually depends on — had no test.
+  const dir = await makeRepo(t);
+  await commitFile(dir, 'src/code.js', 'module.exports = 1;\n', 'code without changelog');
+  assert.equal(main(['--changelog-only'], { repoRoot: dir }), 1);
+  await commitFile(dir, 'src/code.js', 'module.exports = 2;\n', 'code with changelog');
+  await commitFile(dir, 'CHANGELOG.md', '# Changelog\n\n- Round 118 test entry.\n', 'changelog for the code commit');
+  // The last commit touches docs only, so the rule passes — and the
+  // previous code commit is now outside HEAD~1..HEAD.
+  assert.equal(main(['--changelog-only'], { repoRoot: dir }), 0);
+});
+
+test('main() fails the gate when a step cannot run; runStep pins start and exit failures (round 118, F8 tail)', async (t) => {
+  // Round 118: the step-failure return path of main() and the
+  // could-not-start branch of runStep had no test.
+  const dir = await makeRepo(t);
+  await commitFile(dir, 'CHANGELOG.md', '# Changelog\n\n- Round 118 test entry.\n', 'changelog commit');
+  // The scratch repo has no package.json: `npm test` cannot start its
+  // suite, so the full gate must fail closed with exit code 1.
+  assert.equal(main([], { repoRoot: dir }), 1);
+
+  assert.deepEqual(runStep('echo', process.execPath, ['-e', 'process.exit(0)'], {}, dir), { ok: true });
+  const failing = runStep('failing', process.execPath, ['-e', 'process.exit(3)'], {}, dir);
+  assert.equal(failing.ok, false);
+  assert.match(failing.reason, /failing exited 3/);
+  const unstartable = runStep('missing', 'sentinel-no-such-command', [], {}, dir);
+  assert.equal(unstartable.ok, false);
+  assert.match(unstartable.reason, /missing could not start/);
 });

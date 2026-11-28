@@ -56,6 +56,7 @@ const NO_SKILL_ANCHOR = {
   'report-docs-audit-v1.md': 'meta-doc about the docs cross-references; no SKILL.md paragraph describes the audit',
   // Dated snapshot, not operator reference.
   'implementation-status.md': 'phase-by-phase status snapshot as of 2026-11-21, not operator reference',
+  'phase-tail-audit-v1.md': 'round-118 audit of the F2/F3/F7/F8 phase tail, not operator reference',
   // Sharing doc; linked from the repo README, its proper place.
   'github-prototype-readiness.md': 'sharing-readiness doc; linked from the repo README',
   // User-supplied lab evidence / PoC procedure; two capability docs are

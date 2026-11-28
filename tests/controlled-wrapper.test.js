@@ -223,3 +223,43 @@ test('a throwing terminate() in the kill poller never escapes and the run still 
     await fs.rm(directory, { recursive: true, force: true });
   }
 });
+
+test('a denied or mismatched approval blocks execution before spawning (round 118, F3 tail)', async () => {
+  // Round 118: the approval-denied branch of execute() was uncovered
+  // — a stale or forged approval id must fail closed, and the
+  // governor reservation it consumed must be released.
+  let spawned = false;
+  const context = setup({ spawnProcess: () => { spawned = true; return fakeProcess(); } });
+  const base = { targetId: 'local-lab', requestUrl: 'https://example.test/', action: 'safe_scanning', toolName: 'node_version', estimatedRequests: 1, scopeFingerprint: context.fingerprint };
+
+  const unknown = await context.wrapper.execute({ ...base, approvalId: 'no-such-approval' });
+  assert.deepEqual(unknown, { allowed: false, reason: 'APPROVAL_NOT_FOUND' });
+
+  const mismatched = await context.wrapper.execute({ ...base, approvalId: context.approvalId, estimatedRequests: 2 });
+  assert.deepEqual(mismatched, { allowed: false, reason: 'APPROVAL_BINDING_MISMATCH' });
+
+  assert.equal(spawned, false);
+  // The two refused attempts released their reservations: the real
+  // approval still executes cleanly afterwards.
+  const executed = await context.wrapper.execute({ ...base, approvalId: context.approvalId });
+  assert.equal(executed.reason, 'EXECUTED');
+});
+
+test('worker registration refused while the kill switch is armed (round 118, F3 tail)', async () => {
+  // Round 118: the registerWorker-refused branch of execute() was
+  // uncovered — a plain armed switch returns at the top guard
+  // (assertNotTriggered), so this pins the registration branch with
+  // a stub switch that passes the guard but refuses registration:
+  // the run must be refused without spawning anything.
+  let spawned = false;
+  const refusingSwitch = {
+    assertNotTriggered: async () => ({ allowed: true }),
+    registerWorker: async () => ({ registered: false, reason: 'KILL_SWITCH_ACTIVE' }),
+  };
+  const context = setup({ killSwitch: refusingSwitch, spawnProcess: () => { spawned = true; return fakeProcess(); } });
+  const result = await context.wrapper.execute({ targetId: 'local-lab', requestUrl: 'https://example.test/', action: 'safe_scanning', toolName: 'node_version', approvalId: context.approvalId, estimatedRequests: 1, scopeFingerprint: context.fingerprint });
+  assert.equal(result.allowed, false);
+  assert.equal(result.reason, 'KILL_SWITCH_ACTIVE');
+  assert.equal(result.cancellation, 'KILL_SWITCH_ACTIVE');
+  assert.equal(spawned, false);
+});

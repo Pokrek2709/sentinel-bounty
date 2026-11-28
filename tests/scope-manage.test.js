@@ -19,9 +19,11 @@ const { assertPrivateMode } = require('./helpers/private-mode');
 const {
   ScopeStoreError,
   loadScopeTargets,
+  saveScopeTargets,
   addScopeTarget,
   removeScopeTarget,
   findScopeTarget,
+  storePathFor,
 } = require('../src/scope/target-store');
 
 const execFileAsync = promisify(execFile);
@@ -281,4 +283,72 @@ test('store module: missing file is empty, bad schema and bad entries fail loudl
   assert.equal((await removeScopeTarget(storePath, 'local-lab')).removed, true);
   await assert.rejects(removeScopeTarget(storePath, 'local-lab'), (error) => error instanceof ScopeStoreError && error.code === 'SCOPE_TARGET_NOT_FOUND');
   await assert.rejects(addScopeTarget(storePath, target({ allowed_domains: [] })), (error) => error instanceof ScopeStoreError && error.code === 'SCOPE_TARGET_INVALID');
+});
+
+test('store module: fail-closed store shapes are pinned (round 118, F3 tail)', async (t) => {
+  // Round 118: the corrupt-shape branches of the scope store had no
+  // test — a damaged store must fail loudly with a named code, never
+  // silently change scope.
+  const directory = await makeTempDir(t, 'sentinel-scope-');
+  const storePath = path.join(directory, 'scope-targets.json');
+
+  assert.throws(() => storePathFor(''), (error) => error instanceof ScopeStoreError && error.code === 'SCOPE_STORE_INVALID_PATH');
+  assert.throws(() => storePathFor(42), (error) => error instanceof ScopeStoreError && error.code === 'SCOPE_STORE_INVALID_PATH');
+
+  await fs.writeFile(storePath, JSON.stringify([1, 2]), { mode: 0o600 });
+  await assert.rejects(loadScopeTargets(storePath), (error) => error instanceof ScopeStoreError && error.code === 'SCOPE_STORE_CORRUPT');
+
+  await fs.writeFile(storePath, JSON.stringify({ schema_version: 1 }), { mode: 0o600 });
+  await assert.rejects(loadScopeTargets(storePath), (error) => error instanceof ScopeStoreError && error.code === 'SCOPE_STORE_CORRUPT');
+
+  await fs.writeFile(storePath, 'not json at all', { mode: 0o600 });
+  await assert.rejects(loadScopeTargets(storePath), (error) => error instanceof ScopeStoreError && error.code === 'SCOPE_STORE_CORRUPT');
+
+  await fs.rm(storePath);
+  await fs.mkdir(storePath);
+  await assert.rejects(loadScopeTargets(storePath), (error) => error instanceof ScopeStoreError && error.code === 'SCOPE_STORE_CORRUPT');
+});
+
+test('store module: writing through a symlink is refused (round 118, F3 tail)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-scope-');
+  const realPath = path.join(directory, 'real-targets.json');
+  const linkPath = path.join(directory, 'scope-targets.json');
+  await fs.symlink(realPath, linkPath);
+  await assert.rejects(
+    saveScopeTargets(linkPath, { schema_version: 1, targets: [] }),
+    (error) => error instanceof ScopeStoreError && error.code === 'SCOPE_STORE_SYMLINK_REFUSED',
+  );
+  await assert.rejects(
+    addScopeTarget(linkPath, target()),
+    (error) => error instanceof ScopeStoreError && error.code === 'SCOPE_STORE_SYMLINK_REFUSED',
+  );
+});
+
+test('store module: a fresh lock fails closed, a stale lock is recovered (round 118, F3 tail)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-scope-');
+  const storePath = path.join(directory, 'scope-targets.json');
+  const lockPath = `${storePath}.lock`;
+
+  // Fresh lock: the operation waits out the lock timeout, then fails
+  // with SCOPE_STORE_LOCKED instead of writing through another writer.
+  const lockHandle = await fs.open(lockPath, 'wx', 0o600);
+  try {
+    await assert.rejects(
+      addScopeTarget(storePath, target()),
+      (error) => error instanceof ScopeStoreError && error.code === 'SCOPE_STORE_LOCKED',
+    );
+  } finally {
+    await lockHandle.close();
+    await fs.rm(lockPath, { force: true });
+  }
+
+  // Stale lock (mtime older than the stale threshold): the lock is
+  // removed and the operation proceeds, so a crashed writer cannot
+  // block the store forever.
+  const staleHandle = await fs.open(lockPath, 'wx', 0o600);
+  await staleHandle.close();
+  const staleTime = new Date(Date.now() - 61_000);
+  await fs.utimes(lockPath, staleTime, staleTime);
+  assert.equal((await addScopeTarget(storePath, target())).added, true);
+  assert.equal((await findScopeTarget(storePath, 'local-lab')).target_id, 'local-lab');
 });

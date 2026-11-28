@@ -65,3 +65,33 @@ test('rejects oversized, malformed, or long-lived approval requests', () => {
   assert.throws(() => request(gate, { estimatedRequests: 10_001 }), /estimatedRequests/);
   assert.throws(() => request(gate, { ttlMs: 600_001 }), /ttlMs/);
 });
+
+test('deny() refuses the request and records it in history (round 118, F3 tail)', () => {
+  // Round 118: deny() had no test at all — the whole method was
+  // uncovered, including its NOT_FOUND and already-decided branches.
+  const gate = new ApprovalGate({ clock: () => 0 });
+  assert.deepEqual(gate.deny('no-such-request', { approver: 'researcher@example.test' }), { allowed: false, reason: 'APPROVAL_REQUEST_NOT_FOUND' });
+
+  const pending = request(gate);
+  const denied = gate.deny(pending.requestId, { approver: 'researcher@example.test' });
+  assert.equal(denied.allowed, true);
+  assert.equal(denied.request.status, 'DENIED');
+  assert.equal(denied.request.approvedBy, 'researcher@example.test');
+  assert.deepEqual(gate.deny(pending.requestId, { approver: 'researcher@example.test' }), { allowed: false, reason: 'APPROVAL_DENIED' });
+
+  // A denied request can never be authorized: no approval id exists.
+  assert.deepEqual(gate.authorize('never-minted', pending.binding), { allowed: false, reason: 'APPROVAL_NOT_FOUND' });
+
+  const events = gate.history().map((event) => event.event);
+  assert.deepEqual(events, ['REQUESTED', 'DENIED']);
+});
+
+test('approver must be a non-empty string no longer than 200 characters (round 118, F3 tail)', () => {
+  const gate = new ApprovalGate({ clock: () => 0 });
+  const pending = request(gate);
+  assert.throws(() => gate.approve(pending.requestId, {}), /approver must be a non-empty string/);
+  assert.throws(() => gate.approve(pending.requestId, { approver: '' }), /approver must be a non-empty string/);
+  assert.throws(() => gate.approve(pending.requestId, { approver: 'x'.repeat(201) }), /approver must be a non-empty string/);
+  assert.throws(() => gate.deny(pending.requestId, { approver: 'x'.repeat(201) }), /approver must be a non-empty string/);
+  assert.equal(gate.get(pending.requestId).status, 'PENDING');
+});

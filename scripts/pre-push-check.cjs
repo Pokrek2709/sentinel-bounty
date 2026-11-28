@@ -216,7 +216,7 @@ function main(argv, { repoRoot = process.env.SENTINEL_PRE_PUSH_REPO_ROOT || REPO
   return 0;
 }
 
-module.exports = { touchesCode, commitNeedsChangelog, checkCommits, resolveRange, commitsInRange, runChangelogCheck, main };
+module.exports = { touchesCode, commitNeedsChangelog, checkCommits, resolveRange, commitsInRange, runChangelogCheck, runStep, main };
 
 if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));

@@ -8,6 +8,51 @@ v0.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 118: phase-tail closure for F2, F3, F7 and F8 (2026-11-29)
+
+- Full-coverage audit of the four phases' tail, then pins and
+  fixes (see `docs/phase-tail-audit-v1.md` for the gap table):
+  the 35 phase modules move from 95.07% lines / 86.85% branch /
+  95.35% functions to 97.36% / 90.09% / 96.92%. 30 new tests
+  (suite 1953 → 1983: 1978 pass, 0 fail, 5 skip).
+- F3: `ApprovalGate.deny()`, `history()`, and the approver
+  validation are now tested — and the tests found a real bug:
+  `approve()` set the request to `APPROVED` and minted an
+  approval id *before* validating the approver, so a failed
+  approval left the request permanently stuck in `APPROVED`
+  with an unregistered id; `deny()` had the same shape. Both
+  now validate before mutating; a failed validation leaves the
+  request `PENDING`. Public-target-store entry validation,
+  corrupt shapes, symlink refusal, and fresh/stale locks are
+  pinned (mirroring the scope-store pins); operator-session
+  store validation, request-governor constructor validation,
+  and the controlled-wrapper approval-denied and
+  registration-refused branches are pinned.
+- F7: `validateFinding` now checks that every required field
+  except `steps_to_reproduce` is a string — a numeric `title`
+  used to pass validation because `isMissing(123)` is false.
+  Dead `formatValue` removed from the report templates;
+  `validateTemplateShape` exported and all 14 rejection
+  reasons pinned; CVSS temporal/environmental rendering, the
+  `renderField` default case, semantic-dedup meaningless
+  evidence, AI-verdict load failures (including the
+  symlinked-directory realpath escape), the CVSS MPR
+  scope-changed table, and target-registry registration
+  validation pinned.
+- F8: `pre-push-check` exports `main()` and `runStep`, and its
+  exit codes are pinned against scratch repos;
+  `fetch-windows-logs` pins its CLI exit codes,
+  `NETWORK_ERROR` against a closed port, and
+  `UNZIP_FAILED` / `UNZIP_MISSING` via a fake `unzip`.
+- Gates that remain (documented, not forced): the first real
+  fetch (F4), the HackerOne/Bugcrowd templates against the live
+  platform forms (F7), the green-run log archive re-fetch
+  (still GitHub API HTTP 403 on the shared egress IP), the
+  Muse attestation and skill-invocation verification (F2),
+  and the Meta-side ceiling (parked, round 102). No detector
+  added; detector total stays 31; `POLICY_VERSION` stays
+  1.0.0.
+
 ### Round 117: AI verifier on the free NIM model (2026-11-29)
 
 - First AI-verifier round (Phase 6, F6): the async adapter

@@ -68,3 +68,17 @@ test('rejects unsafe concurrency and budget configurations', () => {
   assert.throws(() => new RequestGovernor({ concurrency: 3 }), /may not exceed 2/);
   assert.throws(() => new RequestGovernor({ requestBudget: 10_001 }), /may not exceed 10000/);
 });
+
+test('constructor rejects invalid limits and a non-function clock (round 118, F3 tail)', () => {
+  // Round 118: assertPositiveFinite had no test — the constructor
+  // validation branches were uncovered.
+  for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, '2']) {
+    assert.throws(() => new RequestGovernor({ requestsPerSecond: bad }), /requestsPerSecond must be a positive finite number/);
+  }
+  assert.throws(() => new RequestGovernor({ concurrency: 0 }), /concurrency must be a positive integer/);
+  assert.throws(() => new RequestGovernor({ concurrency: 1.5 }), /concurrency must be a positive integer/);
+  assert.throws(() => new RequestGovernor({ concurrency: 3 }), /concurrency may not exceed 2/);
+  assert.throws(() => new RequestGovernor({ requestBudget: 0 }), /requestBudget must be a positive integer/);
+  assert.throws(() => new RequestGovernor({ requestBudget: 10_001 }), /requestBudget may not exceed 10000/);
+  assert.throws(() => new RequestGovernor({ clock: 'now' }), /clock must be a function/);
+});

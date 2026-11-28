@@ -208,6 +208,15 @@ function validateFinding(finding, index) {
   if (missing.length > 0) {
     throw new Error(`${label} is missing required field(s): ${missing.join(', ')}.`);
   }
+  // Required fields are strings in the schema (except
+  // steps_to_reproduce, an array validated below): a present-but-wrong
+  // typed value (a numeric title, a boolean description) is not
+  // "missing" to isMissing, so the type is checked here instead of
+  // letting it render through String(value) downstream.
+  const wrongType = loadRequiredFields().filter((field) => field !== 'steps_to_reproduce' && typeof finding[field] !== 'string');
+  if (wrongType.length > 0) {
+    throw new Error(`${label} has invalid type for required field(s): ${wrongType.join(', ')} (expected a string).`);
+  }
   if (!SEVERITY_ORDER.includes(finding.severity)) {
     throw new Error(`${label} has invalid severity: ${String(finding.severity)}.`);
   }

@@ -374,3 +374,17 @@ test('generator: template renders derived temporal/environmental scores', () => 
   assert.match(markdown, /- \*\*CVSS temporal:\*\* 6\.7/);
   assert.match(markdown, /- \*\*CVSS environmental:\*\* 5\.1/);
 });
+
+test('MPR uses the scope-changed table when MS is C, the unchanged table otherwise (round 118, F7 tail)', () => {
+  // Round 118: the MPR branch of modifiedMetricValue had no test —
+  // the same MPR value must score differently under MS:C and MS:U,
+  // because the two tables differ (changed 0.50/0.68/0.85 vs
+  // unchanged 0.62/0.68/0.85 for PR:H/L/N — the PR:H entry differs).
+  const base = 'CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H';
+  const withMprChanged = scoreCvssVector(`${base}/E:F/RL:O/RC:C/CR:H/IR:H/AR:H/MAV:N/MAC:L/MPR:H/MUI:N/MS:C/MC:H/MI:H/MA:H`);
+  const withMprUnchanged = scoreCvssVector(`${base}/E:F/RL:O/RC:C/CR:H/IR:H/AR:H/MAV:N/MAC:L/MPR:H/MUI:N/MS:U/MC:H/MI:H/MA:H`);
+  assert.notEqual(withMprChanged.environmentalScore, withMprUnchanged.environmentalScore);
+  // MPR:X falls back to the base PR value instead of the MPR tables.
+  const mprX = scoreCvssVector(`${base}/E:F/RL:O/RC:C/CR:H/IR:H/AR:H/MAV:N/MAC:L/MPR:X/MUI:N/MS:C/MC:H/MI:H/MA:H`);
+  assert.equal(mprX.environmentalScore, withMprChanged.environmentalScore);
+});

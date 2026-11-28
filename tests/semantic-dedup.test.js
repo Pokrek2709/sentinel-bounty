@@ -222,3 +222,34 @@ test('exact dedup still runs first and is unchanged by the semantic pass', () =>
     ['F-R31-DUP-A', 'F-R31-CONFIRMED-FULL'],
   );
 });
+
+test('non-object and meaningless evidence entries never count as shared (round 118, F7 tail)', () => {
+  // Round 118: the canonicalEvidenceEntry non-object branch and the
+  // hasNonEmptyStringLeaf primitive branch had no test — a stray
+  // number in the evidence array must never merge two findings, and
+  // an entry whose only content is a number must not count as
+  // meaningful evidence either.
+  const [first, second] = mergeablePair();
+  const numericEvidence = clone(second);
+  numericEvidence.evidence = [42, 'a stray string'];
+  assert.equal(semanticallyDuplicates(first, numericEvidence), false);
+
+  const bothNumeric = clone(first);
+  bothNumeric.finding_id = 'F-SEM-C';
+  bothNumeric.evidence = [42];
+  const otherNumeric = clone(second);
+  otherNumeric.finding_id = 'F-SEM-D';
+  otherNumeric.evidence = [42];
+  assert.equal(semanticallyDuplicates(bothNumeric, otherNumeric), false);
+
+  const numericLeafOnly = clone(second);
+  numericLeafOnly.evidence = [{ request: '', response: '', notes: '', trace_id: 7 }];
+  assert.equal(semanticallyDuplicates(first, numericLeafOnly), false);
+
+  // The same shape with a real string leaf IS meaningful and merges.
+  const stringLeaf = clone(second);
+  stringLeaf.evidence = [{ request: '', response: '', notes: '', trace_id: 'trace-7' }];
+  const firstWithSameLeaf = clone(first);
+  firstWithSameLeaf.evidence = [{ request: '', response: '', notes: '', trace_id: 'trace-7' }];
+  assert.equal(semanticallyDuplicates(firstWithSameLeaf, stringLeaf), true);
+});

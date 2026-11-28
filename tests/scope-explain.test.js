@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { promisify } = require('node:util');
-const { TargetRegistry, evaluateTargetRequestWithTrail, normalizeTarget, renderScopeExplanationText } = require('../src/scope/target-registry');
+const { TargetRegistry, evaluateTargetRequestWithTrail, normalizeTarget, normalizeUrl, renderScopeExplanationText } = require('../src/scope/target-registry');
 const { makeTempDir } = require('./helpers/temp-dir');
 
 const execFileAsync = promisify(execFile);
@@ -229,4 +229,31 @@ test('CLI corrupt or missing target file fails cleanly with a named error and no
       return true;
     },
   );
+});
+
+test('target registration pins the fail-closed validation branches (round 118, F7 tail)', () => {
+  // Round 118: the non-canonical hostname, rate_limit, and
+  // unsupported-method branches of normalizeTarget had no test — a
+  // target file that smuggles in an uppercase host, a zero rate, or
+  // a method the policy does not know must fail at registration,
+  // never silently widen scope.
+  assert.throws(() => new TargetRegistry().register(target({ allowed_domains: ['user@example.test'] })), /is not a canonical DNS hostname/);
+  assert.throws(() => new TargetRegistry().register(target({ allowed_domains: ['example.test:8080'] })), /is not a canonical DNS hostname/);
+  assert.throws(() => new TargetRegistry().register(target({ rate_limit: { requests_per_second: 0 } })), /rate_limit\.requests_per_second must be a positive number/);
+  assert.throws(() => new TargetRegistry().register(target({ rate_limit: { requests_per_second: 2, concurrency: 3 } })), /rate_limit\.concurrency must be an integer from 1 to 2/);
+  assert.throws(() => new TargetRegistry().register(target({ rate_limit: 'fast' })), /rate_limit must be an object/);
+  assert.throws(() => new TargetRegistry().register(target({ allowed_methods: ['safe_scanning', 'nmap'] })), /allowed_methods contains an unsupported method/);
+
+  assert.equal(normalizeTarget(target({ rate_limit: { requests_per_second: 5, concurrency: 1 } })).rateLimit.requests_per_second, 5);
+});
+
+test('malformed percent encoding fails the request URL loudly (round 118, F7 tail)', () => {
+  // Round 118: the decodeURIComponent catch in normalizeRequestPath
+  // had no test — a URL whose path cannot be decoded must fail
+  // loudly, and through evaluate() it must surface as INVALID_URL,
+  // never as an in-scope decision.
+  assert.throws(() => normalizeUrl('https://example.test/%zz', 'request URL'), /Invalid request URL: path contains malformed percent encoding/);
+  const registry = new TargetRegistry();
+  registry.register(target());
+  assert.equal(registry.evaluate('local-lab', 'https://example.test/%zz').reason, 'INVALID_URL');
 });

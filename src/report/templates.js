@@ -112,12 +112,6 @@ function loadTemplate(name) {
   return template;
 }
 
-function formatValue(value, fallback = 'Not provided') {
-  if (value === undefined || value === null) return fallback;
-  if (typeof value === 'string') return value.trim() === '' ? fallback : value;
-  return String(value);
-}
-
 // Render one finding field into lines. Returns null when the field has
 // no source data (the caller omits it); rendering is by field type, so
 // the template data never has to describe how a field looks.
@@ -235,4 +229,4 @@ function renderTemplateReport(template, finding, context = {}) {
   return `${lines.join('\n').trimEnd()}\n`;
 }
 
-module.exports = { listTemplates, loadTemplate, renderTemplateReport };
+module.exports = { listTemplates, loadTemplate, renderTemplateReport, validateTemplateShape };

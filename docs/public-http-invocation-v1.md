@@ -109,6 +109,24 @@ with different `--timeout-ms` / `--max-body-bytes` values. The
 binding is about WHAT is fetched (target + URL + scope), not how
 long the wait is.
 
+### Binding a fetch to an operator session (round 98)
+
+`sentinel fetch --session-token <token>` binds a fetch to a live
+operator session (`docs/operator-sessions-v1.md`). The session
+check runs after the fetch context resolves (step 2 above) and
+BEFORE the approval step (step 6), so a dead session refuses the
+fetch without spending a one-time approval token — the same rule
+as any pre-approval refusal. On success the binding is audited as
+`PUBLIC_FETCH_SESSION_BOUND` (session id, target, URL — metadata
+only) and the session id rides the fetch result; on failure the
+refusal is audited as `PUBLIC_FETCH_SESSION_INVALID` with the
+reason, never the token. A fetch without `--session-token` behaves
+exactly as before: sessions are an opt-in layer, not a new
+requirement. Minting an approval with `--session-token` validates
+the session the same way before any token exists. The minted token
+itself is NOT recorded against the session — the fetch-time check
+is the gate and runs on every fetch.
+
 ## What the fetch never does
 
 - No standing or permanent approval; no auto-run; the skill

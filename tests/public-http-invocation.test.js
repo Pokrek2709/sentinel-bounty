@@ -23,6 +23,10 @@ const { assertPrivateMode } = require('./helpers/private-mode');
 const { AuditLog } = require('../src/audit/audit-log');
 const { KillSwitch } = require('../src/policy/kill-switch');
 const {
+  PublicTargetStoreError,
+  validatePublicTargetEntry,
+  loadPublicTargets,
+  savePublicTargets,
   addPublicTarget,
   removePublicTarget,
   findPublicTarget,
@@ -506,4 +510,89 @@ test('CLI: fetch --mint-approval mints a token after the preview, and only once'
   // Presenting the token is exercised at module level with stub
   // transport/resolver; the CLI spawn path never runs it against a
   // real host in this round.
+});
+
+test('public-target store: entry validation pins the fail-closed branches (round 118, F3 tail)', async () => {
+  // Round 118: the request-budget, non-object-entry, and
+  // target_id-must-equal-host branches of validatePublicTargetEntry
+  // had no test.
+  const entry = {
+    host: 'example.com',
+    scope: '/api',
+    purpose: 'Authorized audit program lab',
+    authorization_reference: 'REF-PUBLIC-1',
+  };
+  assert.throws(() => validatePublicTargetEntry(null), /target entry must be an object/);
+  assert.throws(() => validatePublicTargetEntry([entry]), /target entry must be an object/);
+  assert.throws(() => validatePublicTargetEntry({ ...entry, target_id: 'other.com' }), /target_id must equal the host/);
+  assert.equal(validatePublicTargetEntry({ ...entry, target_id: 'example.com' }).target_id, 'example.com');
+  for (const badBudget of [0, 10_001, 1.5, '100']) {
+    assert.throws(() => validatePublicTargetEntry({ ...entry, request_budget: badBudget }), /request_budget must be an integer from 1 to/);
+  }
+  assert.equal(validatePublicTargetEntry({ ...entry, request_budget: 5 }).request_budget, 5);
+  assert.throws(() => publicTargetStorePathFor(''), (error) => error instanceof PublicTargetStoreError && error.code === 'PUBLIC_TARGET_STORE_INVALID_PATH');
+});
+
+test('public-target store: corrupt shapes and symlink writes fail closed (round 118, F3 tail)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-pubtarget-');
+  const stateDir = path.join(directory, 'state');
+  const storePath = publicTargetStorePathFor(stateDir);
+
+  await fs.mkdir(stateDir, { recursive: true });
+  await fs.writeFile(storePath, JSON.stringify([1]), { mode: 0o600 });
+  await assert.rejects(loadPublicTargets(storePath), (error) => error instanceof PublicTargetStoreError && error.code === 'PUBLIC_TARGET_STORE_CORRUPT');
+  await fs.writeFile(storePath, JSON.stringify({ schema_version: 99, targets: [] }), { mode: 0o600 });
+  await assert.rejects(loadPublicTargets(storePath), (error) => error instanceof PublicTargetStoreError && error.code === 'PUBLIC_TARGET_STORE_UNSUPPORTED_SCHEMA');
+  await fs.writeFile(storePath, JSON.stringify({ schema_version: 1 }), { mode: 0o600 });
+  await assert.rejects(loadPublicTargets(storePath), (error) => error instanceof PublicTargetStoreError && error.code === 'PUBLIC_TARGET_STORE_CORRUPT');
+  await fs.writeFile(storePath, 'not json', { mode: 0o600 });
+  await assert.rejects(loadPublicTargets(storePath), (error) => error instanceof PublicTargetStoreError && error.code === 'PUBLIC_TARGET_STORE_CORRUPT');
+  await fs.rm(storePath);
+  await fs.mkdir(storePath);
+  await assert.rejects(loadPublicTargets(storePath), (error) => error instanceof PublicTargetStoreError && error.code === 'PUBLIC_TARGET_STORE_CORRUPT');
+  await fs.rm(storePath, { recursive: true, force: true });
+
+  const realPath = path.join(directory, 'real-targets.json');
+  const linkPath = path.join(directory, 'public-targets.json');
+  await fs.symlink(realPath, linkPath);
+  await assert.rejects(
+    loadPublicTargets(linkPath),
+    (error) => error instanceof PublicTargetStoreError && error.code === 'PUBLIC_TARGET_STORE_SYMLINK_REFUSED',
+  );
+  await assert.rejects(
+    savePublicTargets(linkPath, { schema_version: 1, targets: [] }),
+    (error) => error instanceof PublicTargetStoreError && error.code === 'PUBLIC_TARGET_STORE_SYMLINK_REFUSED',
+  );
+});
+
+test('public-target store: a fresh lock fails closed, a stale lock is recovered (round 118, F3 tail)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-pubtarget-');
+  const stateDir = path.join(directory, 'state');
+  const storePath = publicTargetStorePathFor(stateDir);
+  const lockPath = `${storePath}.lock`;
+  const entry = {
+    host: 'example.com',
+    scope: '/api',
+    purpose: 'Authorized audit program lab',
+    authorization_reference: 'REF-PUBLIC-1',
+  };
+
+  await fs.mkdir(stateDir, { recursive: true });
+  const lockHandle = await fs.open(lockPath, 'wx', 0o600);
+  try {
+    await assert.rejects(
+      addPublicTarget(storePath, entry),
+      (error) => error instanceof PublicTargetStoreError && error.code === 'PUBLIC_TARGET_STORE_LOCKED',
+    );
+  } finally {
+    await lockHandle.close();
+    await fs.rm(lockPath, { force: true });
+  }
+
+  const staleHandle = await fs.open(lockPath, 'wx', 0o600);
+  await staleHandle.close();
+  const staleTime = new Date(Date.now() - 61_000);
+  await fs.utimes(lockPath, staleTime, staleTime);
+  assert.equal((await addPublicTarget(storePath, entry)).added, true);
+  assert.equal((await findPublicTarget(storePath, 'example.com')).host, 'example.com');
 });

@@ -49,7 +49,12 @@ simulation, `verify-install`. It fails fast on the first failing
 step. Flags: `--changelog-only`, `--skip-tests`, `--skip-win32`,
 `--skip-verify`, `--range <a>..<b>`, `--ci` (implies
 `--changelog-only`; a git range that cannot be resolved is fatal
-instead of a warning), `--help`.
+instead of a warning), `--help`. `main()` and `runStep` are exported
+(round 118) so the tests can pin the gate's own exit codes against
+scratch repos — `--changelog-only` returning 1 on a code-only
+commit and 0 on a CHANGELOG commit, and the full gate failing when
+a step cannot run — instead of trusting the gate only through
+`npm run pre-push`.
 
 The gate is deliberately NOT installed as a git hook by this round:
 a hook the operator cannot see or disable would be a silent gate.
@@ -129,7 +134,10 @@ Extraction shells out to `unzip`, which must be installed.
 - `tests/fetch-windows-logs.test.js` — URL/folder conventions,
   rate-limit classification, and download+extract against a local
   stub API serving the committed fixture zip
-  (`tests/fixtures/logs-sample.zip`).
+  (`tests/fixtures/logs-sample.zip`); round 118 adds the `main()`
+  exit codes (`--help` 0, missing `--run-id` 2, unknown flag 2),
+  `NETWORK_ERROR` against a closed local port, and `UNZIP_FAILED` /
+  `UNZIP_MISSING` via a fake `unzip` in `PATH`.
 - `tests/verify-install-ci-guards.test.js` — the ci-guards check:
   vacuous pass, consistent pass, and each inconsistency failing.
 - `tests/detector-interface.test.js` — the CLI help names every
