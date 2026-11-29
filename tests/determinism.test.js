@@ -14,20 +14,23 @@
 //   - A record that fails validation or parsing is skipped ONCE by
 //     `all-js` (not once per detector); a record on which ONE
 //     config throws is still scanned by the other configs.
-// The last case uses the pre-existing tainted-redos crash
-// (`const { sink } = raw;` — bindPattern reads
+// The last case used to rely on the pre-existing tainted-redos
+// crash (`const { sink } = raw;` — bindPattern read
 // `config.sinkRoots` without a guard and redos defines none; see
-// docs/performance-v1.md): redos is the only JavaScript config
-// without sinkRoots, so it crashes while the other twelve scan
-// the same record normally. The crash itself is NOT fixed here —
-// fixing it would change redos findings, and round 120 promises
-// findings stay identical.
+// docs/performance-v1.md): redos was the only JavaScript config
+// without sinkRoots, so it crashed while the other twelve scanned
+// the same record normally. Round 122 fixed the crash with the
+// `|| {}` guard, so the record is now fully scanned (pinned
+// below); the isolation property is now pinned with a synthetic
+// throwing config instead, and the crash shape is pinned in the
+// equivalence records.
 'use strict';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getDetector, runDetector } = require('../src/detection/detector');
-const { ALL_JS_DETECTOR_NAMES } = require('../src/detection/all-js');
+const { ALL_JS_DETECTOR_NAMES, createMultiTaintDetector } = require('../src/detection/all-js');
+const { CONFIG: traversalConfig } = require('../src/detection/tainted-path-traversal');
 const { generateReport } = require('../src/report/generator');
 
 const IDS = { session_id: 's1', target_id: 't1', asset_id: 'a1' };
@@ -45,6 +48,10 @@ const RECORDS = [
   { content: 'const _ = require("lodash"); function m(o, v) { _.set(o, "a.b", v); }', language: 'javascript' },
   { content: 'const x = 1 + 2;', language: 'javascript' },
   { content: 'const fs = require("fs"); const read = fs.readFileSync; function n(p) { read(p); }', language: 'javascript' },
+  // Round 122: the shape that used to crash tainted-redos (bare-name
+  // destructuring root, no sinkRoots in the redos config). Redos now
+  // scans it (0 findings); path-traversal still flags its sink.
+  { content: 'const fs = require("fs"); const { sink } = raw; function f(p) { fs.readFileSync(p); }', language: 'javascript' },
 ];
 
 function runSingles(records) {
@@ -130,20 +137,46 @@ test('all-js skips a record that fails validation or parsing exactly once', () =
   assert.match(unparsable.errors[0], /^all-js: failed to parse content as JavaScript/);
 });
 
-test('all-js still reports the other detectors when one config throws on a record', () => {
-  // `const { sink } = raw;` crashes tainted-redos (pre-existing:
-  // bindPattern reads config.sinkRoots without a guard and redos
-  // defines none) while the other twelve configs scan normally.
+test('all-js fully scans a record that used to crash tainted-redos (round 122)', () => {
+  // `const { sink } = raw;` crashed tainted-redos before round 122
+  // (bindPattern read config.sinkRoots without a guard and redos
+  // defines none) while the other twelve configs scanned normally.
+  // The `|| {}` guard fixed it: the record is now fully scanned,
+  // no config skips it, no error is recorded.
   const { detector } = getDetector('all-js');
   const code = 'const fs = require("fs"); const { sink } = raw; function f(p) { fs.readFileSync(p); }';
   const result = runDetector(detector, { content: code, language: 'javascript' }, IDS);
   assert.equal(result.findings.length, 1);
   assert.equal(result.findings[0].vulnerability_type, 'path traversal');
-  assert.equal(result.skipped, 1);
-  assert.deepEqual(result.errors, ["Cannot read properties of undefined (reading 'raw')"]);
-  // The single-detector run agrees: redos skips it, path-traversal flags it.
+  assert.equal(result.skipped, 0);
+  assert.deepEqual(result.errors, []);
+  // The single-detector runs agree: redos scans it cleanly now.
   const redos = getDetector('tainted-redos').detector({ content: code, language: 'javascript' }, IDS);
-  assert.equal(redos.skipped, 1);
+  assert.equal(redos.skipped, 0);
+  assert.deepEqual(redos.errors, []);
+  assert.equal(redos.findings.length, 0);
   const traversal = getDetector('tainted-path-traversal').detector({ content: code, language: 'javascript' }, IDS);
   assert.equal(traversal.findings.length, 1);
+});
+
+test('all-js still reports the other detectors when one config throws on a record', () => {
+  // The per-config isolation property, now pinned with a synthetic
+  // throwing config (the real redos crash that used to exercise it
+  // was fixed in round 122). The throwing config is a Proxy that
+  // throws on any config property read except detectorName, so the
+  // failure happens inside the per-config try in all-js no matter
+  // which engine site reads the config first.
+  const throwingConfig = new Proxy({ detectorName: 'throwing-test' }, {
+    get(target, prop) {
+      if (prop === 'detectorName') return target.detectorName;
+      throw new Error('synthetic config failure');
+    },
+  });
+  const detector = createMultiTaintDetector([traversalConfig, throwingConfig], 'all-js-test');
+  const code = 'const fs = require("fs"); function f(p) { fs.readFileSync(p); }';
+  const result = runDetector(detector, { content: code, language: 'javascript' }, IDS);
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].vulnerability_type, 'path traversal');
+  assert.equal(result.skipped, 1);
+  assert.deepEqual(result.errors, ['synthetic config failure']);
 });

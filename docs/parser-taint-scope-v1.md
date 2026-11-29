@@ -1510,3 +1510,11 @@ reproducible benchmark `scripts/bench-detect.cjs`:
   pinned by a test) and the fix waits for a future
   detector-correctness round. Full evidence in
   `docs/performance-v1.md`.
+- Round 122 addendum: the fix landed — the one-line `|| {}`
+  guard in `bindPattern`; redos skips 0 of the 4 records now,
+  findings +2 on the corpus (both `assert.match` false
+  positives in the drill test, judged and documented, no engine
+  adjustment). The per-config isolation in `all-js` stays as a
+  safety net and is now pinned with a synthetic throwing config
+  in `tests/determinism.test.js`. Full evidence in
+  `docs/performance-v1.md`, "Fixed in round 122".

@@ -1217,7 +1217,12 @@ class TaintAnalyzer {
             rootName = moduleRoots[moduleName] || null;
           }
         }
-        const sinkProps = rootName ? this.config.sinkRoots[rootName] : null;
+        // Round 122: guard the sinkRoots lookup — tainted-redos is
+        // the only JavaScript config without sinkRoots, so an
+        // unguarded read crashed on every bare-name destructuring
+        // root (`const { sink } = raw;`). The other three sinkRoots
+        // sites already guard with `|| {}`.
+        const sinkProps = rootName ? (this.config.sinkRoots || {})[rootName] : null;
         for (const prop of pattern.properties || []) {
           if (prop.type === 'RestElement') {
             this.bindPattern(prop.argument, null, initTaint);

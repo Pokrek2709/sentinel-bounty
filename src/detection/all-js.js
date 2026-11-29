@@ -22,8 +22,10 @@
 // Semantics that differ from the concatenation, by design:
 // - A record that fails validation or parsing is skipped ONCE
 //   (skipped 1, one error naming `all-js`), not once per detector.
-// - A record on which ONE config throws (a detector bug, e.g.
-//   tainted-redos on 4 repo-corpus records — pre-existing) is
+// - A record on which ONE config throws (a detector bug — this
+//   used to be tainted-redos on 4 repo-corpus records, fixed in
+//   round 122; the isolation is now a safety net, pinned with a
+//   synthetic throwing config in tests/determinism.test.js) is
 //   still scanned by the other 12 configs; it counts once in
 //   `skipped` (records not FULLY scanned) and the failing
 //   config's error is recorded. In a single-detector run that
@@ -122,13 +124,14 @@ function createMultiTaintDetector(configs, detectorName) {
           }
           throw error;
         }
-        // One config failing on a record (tainted-redos crashes on
-        // 4 records of the repo corpus — pre-existing, see
-        // docs/performance-v1.md) must not eat the other configs'
-        // findings for that record, so each config runs in its own
-        // try. `skipped` counts records that were not FULLY scanned:
-        // a validation/parse failure, or at least one config
-        // failure — once per record, not once per config.
+        // One config failing on a record (a detector bug — before
+        // round 122 this was tainted-redos crashing on 4 records
+        // of the repo corpus, see docs/performance-v1.md) must not
+        // eat the other configs' findings for that record, so each
+        // config runs in its own try. `skipped` counts records that
+        // were not FULLY scanned: a validation/parse failure, or at
+        // least one config failure — once per record, not once per
+        // config.
         let recordIncomplete = false;
         for (let i = 0; i < configs.length; i += 1) {
           const config = configs[i];

@@ -8,6 +8,41 @@ v0.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 122: tainted-redos crash fix — detector-correctness round (2026-11-29)
+
+- Fixed the pre-existing `tainted-redos` crash found in round
+  120 (and deliberately deferred there): `TaintAnalyzer.bindPattern`
+  read `this.config.sinkRoots[rootName]` without a guard, and
+  redos is the only JavaScript config without `sinkRoots`, so a
+  bare-name destructuring (`const { sink } = raw;`) threw and
+  the record counted as skipped. One-line guard
+  (`(this.config.sinkRoots || {})[rootName]`, the same guard
+  the other three `sinkRoots` sites already had) in
+  `src/detection/taint-engine.js`.
+- Finding delta reviewed in this round (see
+  `docs/performance-v1.md`, "Fixed in round 122"): redos now
+  scans all 4 formerly-crashing corpus records (singles skipped
+  4 -> 0); corpus findings **935 -> 937**, all of the delta in
+  redos (269 -> 271), every other detector unchanged.
+  The 2 new findings are both `assert.match(...)` calls in
+  `tests/public-fetch-activation-drill.test.js`, judged **false
+  positives** (the tainted value is the haystack string, the
+  regex is a literal second argument) — no engine adjustment,
+  since carving out `assert.match` would be a second semantic
+  change (receiver modeling) beyond the crash fix.
+- Equivalence `all-js` == singles still holds (singles skipped
+  0); determinism still byte-identical (new sha256
+  `a419a7702376dc7f`, changed because the findings changed).
+  Suite 2001 -> 2004 tests (1999 pass, 0 fail, 5 skip):
+  2 new redos regression tests + 1 new determinism isolation
+  test; the old crash-pinning determinism test now pins the fix
+  (record fully scanned) and the per-config isolation property
+  is pinned with a synthetic throwing config instead.
+  `verify-install` 11/11.
+- No SKILL.md change: the redos sink semantics are unchanged;
+  the fix only removes the crash. F5 stays 100%; detector
+  total stays 31.
+
 ### Round 121: v0.3.0 release packaging (2026-11-29)
 
 - Third tagged release: rounds 99-120 move out of `[Unreleased]`

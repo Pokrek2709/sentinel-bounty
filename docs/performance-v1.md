@@ -238,6 +238,48 @@ detectors' findings for the same record (pinned by
 and a candidate for a future detector-correctness round, where
 its finding delta can be reviewed on its own.
 
+## Fixed in round 122: the tainted-redos crash is gone
+
+Round 122 applied the one-line guard (`(this.config.sinkRoots ||
+{})[rootName]` in `bindPattern`, `src/detection/taint-engine.js`)
+and reviewed the finding delta itself, as this section required:
+
+- Redos no longer skips any of the 4 records (singles skipped
+  4 → 0; `all-js` skipped 4 → 0 on those records; the minimal
+  repro `const { sink } = raw;` scans cleanly).
+- The delta is exactly **+2 findings**, both in
+  `tests/public-fetch-activation-drill.test.js`, both
+  `assert.match(...)` calls (lines 512 and 532) — judged
+  **false positives**: the tainted value is the haystack string
+  (a temp-dir path derived from the test context `t`), while
+  the regex is a literal second argument
+  (`/Public fetch preview/`, `/example\.com/`), so there is no
+  attacker-controlled pattern and no ReDoS vector. The
+  method-sink-by-name rule flags any `.match(...)` with a tainted
+  first argument by design, and `assert.match(string, regex)`
+  puts the string first — the detector doc already states that
+  a tainted pattern that is in fact harmless is a false
+  positive the operator must dismiss.
+- **No engine adjustment was made for the 2 findings.**
+  Carving out `assert.match` would be a second, separate
+  semantic change (receiver modeling) beyond the crash fix, and
+  the engine deliberately matches method sinks by name alone.
+  The fix's purpose is crash-freedom, not FP elimination.
+- Corpus totals (204 files, `bench-detect.cjs --equivalence`,
+  medians of 3): findings **935 → 937**, all of the delta in
+  redos (269 → 271); every other detector unchanged
+  (path-traversal 448, prototype-pollution 204,
+  command-execution 11, ssrf 3, the rest 0). Equivalence
+  `all-js` == singles still holds (singles skipped 0);
+  determinism still byte-identical (new sha256
+  `a419a7702376dc7f`, changed because the findings changed).
+- Regression pins: `tests/tainted-redos.test.js` (bare-name
+  destructuring shapes + the 4 corpus files fully scanned +
+  the 2 `assert.match` findings) and
+  `tests/determinism.test.js` (the crash record is now fully
+  scanned; the per-config isolation property is pinned with a
+  synthetic throwing config instead of the real crash).
+
 ## Files
 
 - `scripts/bench-detect.cjs` — the committed benchmark

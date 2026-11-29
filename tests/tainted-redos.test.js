@@ -21,6 +21,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { getDetector } = require('../src/detection/detector');
 const detect = require('../src/detection/tainted-redos');
 const { parseJavaScript } = require('../src/detection/js-parser');
@@ -324,4 +326,65 @@ test('detector: resolves through getDetector as tainted-redos', () => {
   const resolved = getDetector('tainted-redos', process.cwd());
   assert.equal(resolved.source, 'tainted-redos');
   assert.equal(typeof resolved.detector, 'function');
+});
+
+// ---------------------------------------------------------------- round 122
+// regression: the tainted-redos crash (found round 120, fixed round 122).
+//
+// `TaintAnalyzer.bindPattern` read `config.sinkRoots[rootName]`
+// without a guard, and redos is the only JavaScript config without
+// `sinkRoots` — so any destructuring whose init is a bare
+// identifier (`const { sink } = raw;`) threw `Cannot read
+// properties of undefined (reading '<name>')` and the record
+// counted as skipped. The fix is the `|| {}` guard in
+// `bindPattern` (the same guard the other three `sinkRoots` sites
+// already had).
+
+test('regression (round 122): bare-name destructuring no longer crashes redos', () => {
+  const shapes = [
+    'const { sink } = raw;',
+    'const { sink, kind, ...rest } = raw;',
+    'const { deps } = something;',
+    'const { a: { b } } = raw;',
+  ];
+  for (const content of shapes) {
+    const result = run(content);
+    assert.equal(result.skipped, 0, `must not skip: ${content}`);
+    assert.deepEqual(result.errors, [], `must not error: ${content}`);
+    assert.equal(result.findings.length, 0, `no sink in: ${content}`);
+  }
+  // Findings resume past the destructuring: the sink after it is seen.
+  const withSink = run('const { sink } = raw; function f(p) { new RegExp(p); }');
+  assert.equal(withSink.skipped, 0);
+  assert.deepEqual(withSink.errors, []);
+  assert.equal(withSink.findings.length, 1);
+  assert.equal(withSink.findings[0].evidence[0].sink, 'RegExp');
+});
+
+test('regression (round 122): the 4 corpus records that used to crash are fully scanned', () => {
+  const files = [
+    'src/detection/tainted-include.js',
+    'src/detection/tainted-unserialize.js',
+    'src/http/public-fetch.js',
+    'tests/public-fetch-activation-drill.test.js',
+  ];
+  for (const file of files) {
+    const content = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    const result = run(content);
+    assert.equal(result.skipped, 0, `${file} must no longer be skipped by redos`);
+    assert.deepEqual(result.errors, [], `${file} must produce no redos error`);
+  }
+  // The finding delta, pinned: exactly 2 new findings, both
+  // `assert.match(...)` in the drill test — false positives of the
+  // documented method-name rule (the tainted value is the haystack
+  // string, the regex is a literal second argument), so no engine
+  // adjustment. See docs/performance-v1.md, "Fixed in round 122".
+  const drill = fs.readFileSync(
+    path.join(__dirname, '..', 'tests/public-fetch-activation-drill.test.js'), 'utf8');
+  const result = run(drill);
+  assert.equal(result.findings.length, 2);
+  for (const finding of result.findings) {
+    assert.equal(finding.evidence[0].sink, 'match');
+    assert.equal(finding.evidence[0].call, 'assert.match');
+  }
 });
