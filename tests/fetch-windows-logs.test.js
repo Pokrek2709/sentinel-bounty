@@ -137,10 +137,25 @@ test('log archiver: a broken unzip fails with UNZIP_FAILED, a missing one with U
   // Round 118: the unzip-availability branches had no test — the
   // archiver must name the failure instead of crashing on a raw
   // exec error, and it must check before touching the API.
+  // Round 123: write BOTH fakes, because the three environments
+  // disagree about which name is executable. Real Windows
+  // CreateProcess/PATHEXT never executes an extensionless file,
+  // so the old extensionless `unzip` shell script was skipped and
+  // the real Git-for-Windows unzip.exe passed the check instead
+  // (the code then reached the unreachable API and failed with
+  // NETWORK_ERROR, not UNZIP_FAILED) — real Windows needs
+  // `unzip.cmd`. But the win32 simulation (scripts/fake-win32.cjs)
+  // only fakes process.platform on a Linux kernel, so its spawn
+  // still resolves the extensionless shell script and cannot see
+  // a .cmd file — the simulation needs `unzip`. Writing both
+  // covers Linux, the simulation, and real Windows; each
+  // environment picks its own executable form and ignores the
+  // other.
   const outDir = await makeTempDir(t, 'sentinel-logs-');
   const binDir = path.join(outDir, 'fake-bin');
   fs.mkdirSync(binDir, { recursive: true });
   fs.writeFileSync(path.join(binDir, 'unzip'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(binDir, 'unzip.cmd'), '@echo off\r\nexit /b 1\r\n', { mode: 0o755 });
   const originalPath = process.env.PATH;
   try {
     process.env.PATH = `${binDir}${path.delimiter}${originalPath}`;

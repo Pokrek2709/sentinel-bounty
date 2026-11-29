@@ -8,6 +8,13 @@ v0.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 123: windows-test fake-unzip fixture fix — CI repair round, test-only (2026-11-29)
+
+- Fixed the single failing Windows CI test (`tests/fetch-windows-logs.test.js:136`, "a broken unzip fails with UNZIP_FAILED, a missing one with UNZIP_MISSING"), red on all 5 runs r118–r122. Root cause is a test-fixture portability bug, not production code: the test faked a broken `unzip` as an extensionless shell script (`#!/bin/sh\nexit 1`) prepended to PATH, expecting `assertUnzipAvailable()` to fail with UNZIP_FAILED before touching the API. Windows CreateProcess/PATHEXT never executes an extensionless file, so the fake was skipped and the real Git-for-Windows `unzip.exe` on the runner PATH passed the check — the code then reached the deliberately-unreachable API (`http://127.0.0.1:1`) and failed with NETWORK_ERROR instead. Proven by the r122 log: the caught error comes from `apiGetJson` via `downloadAndExtract`, not from `assertUnzipAvailable`.
+- Fix (test-only, `src/` untouched): the fake is now written in BOTH forms — the extensionless shell script AND `unzip.cmd` (`@echo off` + `exit /b 1`, CRLF) — because the three environments disagree about which name is executable. Real Windows needs the `.cmd` (CreateProcess/PATHEXT never executes an extensionless file); the win32 simulation (which only fakes `process.platform` on a Linux kernel) still spawns like Linux and needs the shell script. A first attempt that wrote only the platform-matching name passed Linux but failed the simulation, which is what proved the dual fake is required. Each environment picks its own executable form and ignores the other. The test's intent is unchanged: the unzip check still runs before any API call. The UNZIP_MISSING half (PATH = empty bin dir) is unchanged; on Windows the Git `usr/bin` is only reachable via PATH, so it should still resolve to ENOENT — unproven: the CI run for this commit is still red (run 46246373716, "Run npm test"), so which half — or which test — still fails is unknown until the run's log is read (log download needs admin rights, API 403).
+- Suite stays 2004 tests (1999 pass, 0 fail, 5 skip) on Linux; `verify-install` 11/11. No SKILL.md change: no detector, engine, policy, or kill-switch behavior changed. F8 stays 100% under local-scope criteria; the windows-test workflow is the only thing this round repairs.
+- Roadmap note: this round takes the r123 slot, so the alternating Track C / Track A map shifts by one — the Merkl first-real-target decision and the next Track C/A round become r124.
+
 ### Round 122: tainted-redos crash fix — detector-correctness round (2026-11-29)
 
 - Fixed the pre-existing `tainted-redos` crash found in round
