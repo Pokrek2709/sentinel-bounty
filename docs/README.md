@@ -40,6 +40,11 @@ Every document in `docs/`, with one line each. Start with [adapt-to-agent](adapt
 - [public-fetch-activation-drill-v1](public-fetch-activation-drill-v1.md) — Public-fetch activation drill (round 94: end-to-end activation chain register → preview → mint → fetch, refusal matrix and what each refusal spends, kill-switch drill — trigger-before-fetch, reset recovery, trip between consume and adapter run, in-flight abort via direct cancel and via the cross-instance poller — and the CLI cross-boundary drill; stub-only, lab state only); for operators replaying the activation chain and reviewers of the kill-switch drill.
 - [operator-sessions-v1](operator-sessions-v1.md) — Local operator sessions v1 (round 98): bounded token, heartbeat, lease, rotation, kill-switch interaction, and the `sentinel fetch --session-token` binding; hash-only storage, no Meta service involved; for operators starting, keeping alive, and ending a work session, and reviewers of the session layer.
 
+## Track C — real-target audit
+
+- [egress-cgnat-fetch-block-v1](egress-cgnat-fetch-block-v1.md) — First-real-fetch environmental block (round 126): the VM's DNS maps every hostname to CGNAT egress-proxy addresses and the adapter refuses CGNAT by design, so no host can pass the DNS gate from this VM; full evidence, the decision needed, and what was deliberately not done; for operators and reviewers of the first-real-fetch gate.
+- [track-c-report-standard-v1](track-c-report-standard-v1.md) — Track C submission-report standard (round 126, user-set): English, strict security-report structure, every claim evidenced, no filler/hype/emoji; the binding standard for every finding submitted to a bounty program and for the Track C audit section of the round report; for operators writing a submission.
+
 ## Finding pipeline (phases 5–7, fixtures only)
 
 - [detection-stub-v1](detection-stub-v1.md) — Fixture-only detector stub that reshapes local JSON fixtures into normalized findings (no real scanner); for implementers of the finding pipeline.
