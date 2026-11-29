@@ -156,6 +156,18 @@ test('log archiver: a broken unzip fails with UNZIP_FAILED, a missing one with U
   fs.mkdirSync(binDir, { recursive: true });
   fs.writeFileSync(path.join(binDir, 'unzip'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   fs.writeFileSync(path.join(binDir, 'unzip.cmd'), '@echo off\r\nexit /b 1\r\n', { mode: 0o755 });
+  // Round 125: ALSO write `unzip.exe` — deliberately non-PE text
+  // (the same shell script). The r124 log (run 46248116260) proved
+  // the real-Windows resolver resolves ONLY the `.exe` form: with
+  // PATH = binDir alone it found NEITHER the bare script NOR the
+  // `.cmd` and returned ENOENT (UNZIP_MISSING, not UNZIP_FAILED).
+  // A `unzip.exe` file is the one form the resolver sees, and
+  // CreateProcess rejects non-PE content with BAD_EXE_FORMAT —
+  // which maps to UNZIP_FAILED, exactly the branch this half pins.
+  // On Linux, execvp still matches the bare `unzip` first, so the
+  // `.exe` fake is ignored there; the simulation likewise. Do NOT
+  // delete any of the three fakes — each environment picks its own.
+  fs.writeFileSync(path.join(binDir, 'unzip.exe'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const originalPath = process.env.PATH;
   try {
     // Round 124: PATH is binDir ALONE — do NOT append originalPath.
@@ -165,8 +177,13 @@ test('log archiver: a broken unzip fails with UNZIP_FAILED, a missing one with U
     // Git-for-Windows usr/bin and the fake loses outright: the check
     // passes and the code reaches the unreachable API (NETWORK_ERROR
     // instead of UNZIP_FAILED). With binDir alone the resolver can
-    // only find the fake — the `.cmd` runs and exits 1, or the bare
-    // script fails as BAD_EXE_FORMAT — both map to UNZIP_FAILED.
+    // only find the fake.
+    // Round 125: the r124 log (run 46248116260) refined that — with
+    // binDir alone the resolver found NEITHER the bare script NOR
+    // the `.cmd` (ENOENT → UNZIP_MISSING, not UNZIP_FAILED), so the
+    // fake `unzip.exe` above is what the resolver actually sees;
+    // CreateProcess rejects its non-PE content as BAD_EXE_FORMAT,
+    // which maps to UNZIP_FAILED.
     // Narrowing PATH is safe: cmd.exe is found via COMSPEC/System32,
     // not PATH, and fetch needs no PATH. The UNZIP_MISSING half
     // below already uses an empty bin dir alone.
