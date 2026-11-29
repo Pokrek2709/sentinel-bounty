@@ -158,7 +158,19 @@ test('log archiver: a broken unzip fails with UNZIP_FAILED, a missing one with U
   fs.writeFileSync(path.join(binDir, 'unzip.cmd'), '@echo off\r\nexit /b 1\r\n', { mode: 0o755 });
   const originalPath = process.env.PATH;
   try {
-    process.env.PATH = `${binDir}${path.delimiter}${originalPath}`;
+    // Round 124: PATH is binDir ALONE — do NOT append originalPath.
+    // The r123 log (run 46246545036) proved the Windows resolver
+    // prefers a real `unzip.exe` anywhere in PATH over the fake
+    // `.cmd` in an earlier dir, so appending originalPath re-admits
+    // Git-for-Windows usr/bin and the fake loses outright: the check
+    // passes and the code reaches the unreachable API (NETWORK_ERROR
+    // instead of UNZIP_FAILED). With binDir alone the resolver can
+    // only find the fake — the `.cmd` runs and exits 1, or the bare
+    // script fails as BAD_EXE_FORMAT — both map to UNZIP_FAILED.
+    // Narrowing PATH is safe: cmd.exe is found via COMSPEC/System32,
+    // not PATH, and fetch needs no PATH. The UNZIP_MISSING half
+    // below already uses an empty bin dir alone.
+    process.env.PATH = binDir;
     await assert.rejects(
       downloadAndExtract({ runId: RUN_ID, outDir, apiBase: 'http://127.0.0.1:1', repo: REPO }),
       (error) => error.code === 'UNZIP_FAILED',
