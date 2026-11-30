@@ -621,6 +621,14 @@ class Parser {
       if (this.peek().type === 'name' && !RESERVED.has(this.peek().value)) this.next();
       this.expect('=>', "'=>' in mapping");
       const value = this.parseType();
+      // Named mapping VALUE (Solidity >=0.8.18):
+      // `mapping(address account => bool value)`. The
+      // value name is a plain identifier, like the key
+      // name. (Round 134: Symbiotic's VaultV2
+      // `mapping(address account => bool value)` failed
+      // here — the key-name support from round 131 did
+      // not cover the value name.)
+      if (this.peek().type === 'name' && !RESERVED.has(this.peek().value)) this.next();
       this.expect(')', "')' after mapping");
       text = `mapping(${key.text} => ${value.text})`;
     } else if (this.at('function')) {
@@ -1321,18 +1329,62 @@ class Parser {
     }
     if (token.type === 'punct' && token.value === '(') {
       const start = this.next();
+      // An empty tuple `()` — e.g. `abi.encodeCall(fn,
+      // ())`. (Round 134: Symbiotic's UniversalDelegator
+      // failed here.)
+      if (this.at(')')) {
+        this.next();
+        return { type: 'TupleExpression', elements: [], line: start.line, column: start.column };
+      }
       // A parenthesized expression, or a tuple when a
       // comma follows the first element. Tuple elements
       // may be elided (`, ,`) — an elision is a null
       // element. (Round 131: Aave's
       // `(vars.a, , , vars.d) = ...getFlags()` tuple
       // assignments failed here.)
-      const first = this.at(',') ? null : this.parseExpression();
+      //
+      // A tuple element may also be a declaration:
+      // `(, bytes memory returnDataInternal) = ...`
+      // declares the second element. After the element
+      // expression (a bare type name), a data-location
+      // qualifier plus a name — or a bare name — marks
+      // a declarator; as an expression `uint256 a` is
+      // invalid, so consuming it cannot misparse a real
+      // expression tuple. (Round 134: Symbiotic's
+      // UniversalDelegator failed here.)
+      const element = () => {
+        const expr = this.parseExpression();
+        if (expr.type === 'Identifier') {
+          // A bare name followed by a data-location
+          // qualifier plus a name, or by a bare name, is
+          // a declarator (`bytes memory x`, `uint256 a`)
+          // — as an expression `uint256 a` is invalid,
+          // so consuming it cannot misparse a real
+          // expression tuple.
+          let isDeclarator = false;
+          if (TYPE_QUALIFIERS.has(this.peek().value)) {
+            const after = this.tokens[this.pos + 1];
+            isDeclarator = !!after && after.type === 'name' && !RESERVED.has(after.value);
+          } else if (this.peek().type === 'name' && !RESERVED.has(this.peek().value)) {
+            isDeclarator = true;
+          }
+          if (isDeclarator) {
+            if (TYPE_QUALIFIERS.has(this.peek().value)) this.next();
+            const name = this.next();
+            return {
+              type: 'VariableDeclarator', name: name.value, typeText: expr.name,
+              line: expr.line, column: expr.column,
+            };
+          }
+        }
+        return expr;
+      };
+      const first = this.at(',') ? null : element();
       if (this.at(',')) {
         const elements = [first];
         while (this.match(',')) {
           if (this.at(')') || this.at(',')) { elements.push(null); continue; }
-          elements.push(this.parseExpression());
+          elements.push(element());
         }
         this.expect(')', "')' after tuple");
         return { type: 'TupleExpression', elements, line: start.line, column: start.column };
@@ -1362,6 +1414,24 @@ class Parser {
       }
       this.expect('}', "'}' after struct literal");
       return { type: 'ObjectExpression', properties, line: start.line, column: start.column };
+    }
+    if (token.type === 'punct' && token.value === '[') {
+      // An array literal: `[a, b, c]`, as in
+      // `return idx > 0 ? self._values[idx] :
+      // [uint256(0), 0];`. Only reachable in primary
+      // position (a `[` after a primary is an index
+      // access, handled by parsePostfix). Elements are
+      // full expressions; an empty literal `[]` is
+      // allowed. (Round 134: Symbiotic's CheckpointsV2
+      // failed here.)
+      const start = this.next();
+      const elements = [];
+      while (!this.at(']') && !this.atEof()) {
+        elements.push(this.parseExpression());
+        if (!this.match(',')) break;
+      }
+      this.expect(']', "']' after array literal");
+      return { type: 'ArrayExpression', elements, line: start.line, column: start.column };
     }
     this.error(`unexpected token ${JSON.stringify(token.value) || token.type} in expression`, token);
     return null;

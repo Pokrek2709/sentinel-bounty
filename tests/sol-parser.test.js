@@ -478,3 +478,70 @@ test('parser: named mapping keys parse (round 131)', () => {
   assert.equal(contract.stateVars[0].typeText, 'mapping(address => mapping(address => bool))');
   assert.equal(contract.stateVars[1].typeText, 'mapping(address => uint256)');
 });
+
+test('parser: named mapping values parse (round 134)', () => {
+  const ast = parse(`
+    contract C {
+      mapping(address account => bool value) public isDepositorWhitelisted;
+      mapping(uint16 index => address adapter) public indexToAdapter;
+      mapping(address vault => mapping(address adapter => bool status)) public isWhitelisted;
+      mapping(address => uint256) internal plain;
+    }
+  `);
+  const contract = ast.body[0];
+  assert.equal(contract.stateVars[0].typeText, 'mapping(address => bool)');
+  assert.equal(contract.stateVars[1].typeText, 'mapping(uint16 => address)');
+  assert.equal(contract.stateVars[2].typeText, 'mapping(address => mapping(address => bool))');
+  assert.equal(contract.stateVars[3].typeText, 'mapping(address => uint256)');
+});
+
+test('parser: array literal in expression parses (round 134)', () => {
+  const ast = parse(`
+    contract C {
+      function f(uint256 idx) public returns (uint256[] memory) {
+        uint256[] storage s;
+        return idx > 0 ? s[idx] : [uint256(0), 0];
+      }
+    }
+  `);
+  const body = ast.body[0].functions[0].body.body;
+  const ret = body[1].argument;
+  assert.equal(ret.type, 'ConditionalExpression');
+  assert.equal(ret.alternate.type, 'ArrayExpression');
+  assert.equal(ret.alternate.elements.length, 2);
+});
+
+test('parser: tuple declaration parses (round 134)', () => {
+  const ast = parse(`
+    contract C {
+      function f() public {
+        (, bytes memory returnDataInternal) = address(this).call("");
+        (uint256 a, bool b) = (1, true);
+      }
+    }
+  `);
+  const body = ast.body[0].functions[0].body.body;
+  // A tuple declaration is a VariableDeclarationStatement
+  // (see tryParseTupleDecl), not an assignment expression.
+  assert.equal(body[0].type, 'VariableDeclarationStatement');
+  assert.equal(body[0].declarations[0].name, null);
+  assert.equal(body[0].declarations[1].name, 'returnDataInternal');
+  assert.equal(body[1].declarations[0].name, 'a');
+  assert.equal(body[1].declarations[1].name, 'b');
+});
+
+test('parser: empty tuple parses (round 134)', () => {
+  const ast = parse(`
+    contract C {
+      function f() public {
+        (bool s, bytes memory d) = abi.decode(new bytes(0), (bool, bytes));
+        bytes memory e = abi.encodeCall(this.g, ());
+      }
+      function g() public {}
+    }
+  `);
+  const body = ast.body[0].functions[0].body.body;
+  const call = body[1].declarations[0].initialValue;
+  assert.equal(call.arguments[1].type, 'TupleExpression');
+  assert.equal(call.arguments[1].elements.length, 0);
+});

@@ -118,6 +118,47 @@ failed every Solidity detector at its two `try ... permit` sites,
 and the whole file lost coverage — the same failure mode as the
 assembly case in round 127/128.
 
+## Named mapping values, array literals, tuple declarations, empty tuples (round 134)
+
+Four more constructs, all found one sweep at a time against
+real Symbiotic Core V2 code (tag `v2.0.0`):
+
+- **Named mapping values.** Round 131 added named mapping
+  KEYS (`mapping(address user => uint256)`); the VALUE name was
+  not consumed, so `mapping(address account => bool value)`
+  failed. `parseType` now consumes an optional value name after
+  the value type. Affected files: VaultV2:85,
+  UniversalDelegator:61, LiquidLaneAdapter:56, ThreeFAdapter:48,
+  BaseDelegator:59, AdapterRegistry:15.
+- **Array literals in expressions.** `[uint256(0), 0]` as a
+  ternary branch (CheckpointsV2:382) failed: `[` was not an
+  expression opener. `parsePrimary` now has a `[` branch that
+  returns an `ArrayExpression`.
+- **Tuple declaration elements.** `(, bytes memory
+  returnDataInternal) = address(this).call(...)`
+  (UniversalDelegator:101) failed in the expression parser:
+  a tuple element that is a declaration (type + location
+  qualifier + name, or a bare name) is now consumed as a
+  `VariableDeclarator` node by a `parseTupleElement` helper in
+  the `(` branch of `parsePrimary`. (Statement-level tuple
+  declarations already parse via `tryParseTupleDecl` into a
+  `VariableDeclarationStatement`; the expression-level gap is
+  what blocked this line.)
+- **Empty tuple.** `abi.encodeCall(fn, ())`
+  (UniversalDelegator:102) failed: `(` immediately followed by
+  `)` ran `parseExpression` on the closing paren. `()` now
+  parses as an empty `TupleExpression`.
+
+Why parse instead of fail: before round 134, six of the
+fifteen Symbiotic files lost all detector coverage to the
+named-value gap (60 skipped invocations), CheckpointsV2 lost
+all ten to the array-literal gap, and UniversalDelegator lost
+all ten to the tuple gaps — the same silent-coverage-loss
+failure mode as rounds 127/128/131, and one that also hid a
+real finding once (see the methodology defect in
+`docs/symbiotic-core-v2-audit-r134.md`: findings without
+session/target/asset ids were counted as "skipped").
+
 ## Safety properties
 
 - Comments (line, block, and NatSpec `///` / `/** */`) are stripped
