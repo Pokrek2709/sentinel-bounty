@@ -105,7 +105,15 @@ The parser is only the front end. The tainted-pickle detector's
 own limits — methods not resolved through the call graph,
 `pickle.Unpickler` and `dill` out of scope, `os.environ` not a
 source, no constant propagation for literal keys — are documented
-in `docs/detection-tainted-pickle-v1.md`, not here.
+in `docs/detection-tainted-pickle-v1.md`, not here. A second
+Python detector, `tainted-py-command-execution` (CWE-78, round
+130), shares the same analyzer (`src/detection/py-taint.js`,
+extracted from the pickle detector in round 130) and its limits
+— Python `eval` / `exec` out of scope, `exec*` / `spawn*` judge
+the program path only, the `subprocess` shell gate, and the
+narrower sanitizer set (`shlex.quote` cleans; `str` / `repr` /
+`json.loads` / `.decode()` do not) — are documented in
+`docs/detection-tainted-py-command-execution-v1.md`.
 
 ## Next step
 

@@ -1518,3 +1518,56 @@ reproducible benchmark `scripts/bench-detect.cjs`:
   safety net and is now pinned with a synthetic throwing config
   in `tests/determinism.test.js`. Full evidence in
   `docs/performance-v1.md`, "Fixed in round 122".
+
+## 21. Round-130 addendum (2026-11-30) — the second Python detector
+
+- **Shared Python taint engine (`src/detection/py-taint.js`):**
+  the analyzer previously embedded in `tainted-pickle.js` is now a
+  config-driven engine (`{ sinks, checkSink, sanitizerCalls,
+  sanitizerMethods, optionsGate }`, `sinkCheckerFromTable`) on the
+  PHP `php-taint.js` pattern (round 116). `tainted-pickle.js` is
+  now a thin wrapper (its sinks + SafeLoader gate + sanitizer +
+  finding envelope). Behavior-neutral for pickle — its 71 tests
+  pass unchanged — except the analyzer now returns raw hits and
+  the envelope builds findings, the shape the PHP analyzers
+  already used. The exported `analyzePython` returns raw hits
+  (not full findings); no other consumer exists.
+- **Tainted Python command execution
+  (`tainted-py-command-execution`, CWE-78, severity high):**
+  tainted data reaching `os.system` / `os.popen` (argument 0),
+  the `os.exec*` family (argument 0, the program path), the
+  `os.spawn*` family (argument 1, the program path), `subprocess
+  .call` / `check_call` / `check_output` / `run` / `Popen`
+  (argument 0, only with a truthy `shell` keyword), or
+  `subprocess.getoutput` / `getstatusoutput` (argument 0, always
+  a shell). Sources, taint flow, and import resolution are the
+  pickle model's. The `subprocess` shell gate flags a truthy
+  constant or a variable, and cleans only on no keyword or a
+  falsy constant; it interprets constants by kind because the
+  subset parser stores constant values as strings. Sanitizers
+  are narrower than pickle's: `shlex.quote` / `shlex.join` +
+  scalar `int` / `float` / `bool` / `len` / `hash` /
+  `int.from_bytes` cleanse; `str` / `repr` / `json.loads` /
+  `json.load` / `.decode()` / `.hex()` do not. Python
+  `eval` / `exec` (CWE-94), `pty.spawn`, the removed
+  `commands` module, and `os.startfile` are out of scope;
+  a tainted argv element with a clean `exec*` / `spawn*`
+  path is data, not a program. Documented in
+  `docs/detection-tainted-py-command-execution-v1.md`.
+- **Deliberate exclusions, pinned by tests:** Python
+  `eval` / `exec`, `pty.spawn`, `commands`, `os.startfile`,
+  a tainted argv element with a clean program path, a
+  `subprocess` call with a `shell` variable (flagged, not
+  cleaned), `os.environ` as a source, a bare `system()` /
+  `run()` with no import binding, a constant argument to a
+  direct sink call, a sanitized argument, a class
+  definition in the record (record skipped), a method call
+  as the inter-procedural hop, a recursive call propagating
+  taint, an object-attribute write followed by a read.
+- **Still open from §5:** Acorn (vendored) if the JavaScript
+  grammar outgrows the subset; a vendored full Python parser
+  if the Python detector set outgrows the subset; the next
+  Python class is `eval` / `exec` taint (CWE-94). Total
+  detectors 32 (5 regex + 13 JavaScript + 10 Solidity + 2
+  Python + 2 PHP); `all-js` remains a pseudo-detector, not a
+  thirty-third one.

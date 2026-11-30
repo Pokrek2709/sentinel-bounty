@@ -99,6 +99,7 @@ const { allJsDetector } = require('./all-js');
 const taintedPickleDetector = require('./tainted-pickle');
 const taintedIncludeDetector = require('./tainted-include');
 const taintedUnserializeDetector = require('./tainted-unserialize');
+const taintedPyCommandExecutionDetector = require('./tainted-py-command-execution');
 const solidityReentrancyDetector = require('./solidity-reentrancy');
 const solidityAccessControlDetector = require('./solidity-access-control');
 const solidityUnprotectedInitializerDetector = require('./solidity-unprotected-initializer');
@@ -357,7 +358,7 @@ function runDetector(detector, input, defaults) {
 //     parser-based one, source
 //     'tainted-prototype-pollution'.
 //   - 'all-js' -> the shared-parse multi-detector (round
-//     120), NOT a thirty-second detector: it runs the 13
+//     120), NOT a thirty-third detector: it runs the 13
 //     JavaScript parser-based detectors over ONE parse of
 //     each record and returns their findings concatenated
 //     in the canonical config order, source 'all-js'.
@@ -384,6 +385,15 @@ function runDetector(detector, input, defaults) {
 //     taint engine, flagging tainted data reaching
 //     unserialize() (CWE-502), source
 //     'tainted-unserialize'.
+//   - 'tainted-py-command-execution' -> the thirty-second
+//     real detector (round 130), the SECOND PYTHON
+//     detector — it runs a separate taint analysis over
+//     the Python subset AST (py-parser.js), NOT the
+//     JavaScript taint engine, sharing the config-driven
+//     analyzer extracted from tainted-pickle into
+//     py-taint.js in this round, flagging tainted data
+//     reaching command-execution sinks (CWE-78), source
+//     'tainted-py-command-execution'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -412,6 +422,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'tainted-pickle') return { detector: taintedPickleDetector, source: 'tainted-pickle' };
   if (spec === 'tainted-include') return { detector: taintedIncludeDetector, source: 'tainted-include' };
   if (spec === 'tainted-unserialize') return { detector: taintedUnserializeDetector, source: 'tainted-unserialize' };
+  if (spec === 'tainted-py-command-execution') return { detector: taintedPyCommandExecutionDetector, source: 'tainted-py-command-execution' };
   if (spec === 'solidity-reentrancy') return { detector: solidityReentrancyDetector, source: 'solidity-reentrancy' };
   if (spec === 'solidity-access-control') return { detector: solidityAccessControlDetector, source: 'solidity-access-control' };
   if (spec === 'solidity-unprotected-initializer') return { detector: solidityUnprotectedInitializerDetector, source: 'solidity-unprotected-initializer' };
