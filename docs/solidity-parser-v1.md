@@ -62,8 +62,6 @@ Anything outside the subset fails with a `SolParseError` carrying
 line and column — the caller counts that record in `skipped`, it never
 falls back to scanning text with a regex. Pinned by tests:
 
-- `try` / `catch`.
-- Struct-constructor arguments (`Foo({a: 1})`).
 - Unbalanced braces, unterminated strings and block comments,
   unexpected characters.
 
@@ -89,9 +87,36 @@ invisible to every detector — a contract that moves state only
 through inline assembly has no automated coverage for those writes.
 The `AssemblyStatement` node carries no children, so every
 detector's statement walker treats it as a no-op; no detector
-re-parses assembly text with a regex. `try` / `catch` still fails
-loudly (above): unlike assembly, a try body is ordinary Solidity
-whose calls and writes a detector would silently miss if skipped.
+re-parses assembly text with a regex.
+
+## try / catch (round 131)
+
+A `try <external call> [returns (...)] { body } catch [...] { }`
+statement parses to a `TryStatement` node: the tried expression and
+the try body are parsed (and therefore analyzed); catch-clause
+bodies are skipped, not analyzed — a documented miss in the same
+treatment class as assembly. A catch clause may be bare
+(`catch {}`), named (`catch Error(string memory reason) {}`), or
+parenthesized (`catch (bytes memory) {}`).
+
+Two parser changes were needed to make this work, and both are
+pinned by tests:
+
+- Call-options disambiguation: a `{` after a callee in expression
+  position used to be unconditionally treated as call options
+  (`callee{value: 1}(args)`). A try body puts a block right after
+  the tried call (`try token.permit(...) {} catch {}`), so the
+  parser now only treats the `{...}` as call options when a `(`
+  follows its closing brace (`looksLikeCallOptions` lookahead).
+  A genuine `try callee{value: 1}() {} catch {}` still parses as
+  call options.
+- The tried expression is parsed with the same expression parser
+  as any other call; a `returns (...)` clause is consumed after it.
+
+Why parse instead of fail: before round 131, Aave v3's `Pool.sol`
+failed every Solidity detector at its two `try ... permit` sites,
+and the whole file lost coverage — the same failure mode as the
+assembly case in round 127/128.
 
 ## Safety properties
 

@@ -300,11 +300,16 @@ test('parser: inline assembly with dialect, flags, nested braces, and a brace in
   assert.equal(body[0].type, 'AssemblyStatement');
 });
 
-test('parser: try/catch fails loudly with SolParseError', () => {
-  assert.throws(
-    () => parse('contract C { function f() external { try this.g() {} catch {} } }'),
-    (error) => error instanceof SolParseError && /try\/catch/.test(error.message),
-  );
+test('parser: try/catch with call options on the tried call (round 131)', () => {
+  // The `{` after the tried call is call options ONLY when
+  // a `(` follows its closing brace; the try body `{ }`
+  // after the call is NOT options. Both forms must parse.
+  const ast = parse('contract C { function f() external { try this.g{value: 1}() {} catch {} } }');
+  const statement = ast.body[0].functions[0].body.body[0];
+  assert.equal(statement.type, 'TryStatement');
+  assert.equal(statement.expression.type, 'CallExpression');
+  assert.ok(statement.expression.options);
+  assert.equal(statement.expression.options[0].key, 'value');
 });
 
 test('parser: unbalanced braces fail loudly', () => {
@@ -356,4 +361,120 @@ test('parser: modifier definitions are kept on the contract (round 110)', () => 
   // not an absent field.
   const bare = parse('contract D { function g() external {} }');
   assert.deepEqual(bare.body[0].modifiers, []);
+});
+
+test('parser: abstract contract parses like a contract (round 131)', () => {
+  const ast = parse(`
+    abstract contract Pool is VersionedInitializable, IPool {
+      uint256 public x;
+      function f() external virtual {}
+    }
+  `);
+  const contract = ast.body[0];
+  assert.equal(contract.type, 'ContractDefinition');
+  assert.equal(contract.name, 'Pool');
+  assert.equal(contract.functions.length, 1);
+  assert.equal(contract.functions[0].name, 'f');
+});
+
+test('parser: member-access types in mappings and parameters (round 131)', () => {
+  const ast = parse(`
+    contract C {
+      mapping(address => DataTypes.ReserveData) internal reserves;
+      function f(DataTypes.ReserveCache memory cache, DataTypes.ReserveData storage reserve) external {
+        uint256 y = cache.a;
+      }
+    }
+  `);
+  const contract = ast.body[0];
+  assert.equal(contract.stateVars[0].typeText, 'mapping(address => DataTypes.ReserveData)');
+  assert.deepEqual(
+    contract.functions[0].params.map((p) => p.type),
+    ['DataTypes.ReserveCache', 'DataTypes.ReserveData'],
+  );
+});
+
+test('parser: try/catch parses, try body kept, catch bodies skipped (round 131)', () => {
+  const ast = parse(`
+    contract C {
+      function f() external {
+        try token.permit(msg.sender, address(this), 1, 0, 0, 0, 0) {
+          uint256 ok = 1;
+        } catch {}
+        try other.call(abi.encode(1)) returns (bool success) {
+        } catch Error(string memory reason) {
+          total = 2;
+        } catch (bytes memory data) {
+          total = 3;
+        }
+      }
+    }
+  `);
+  const body = ast.body[0].functions[0].body.body;
+  assert.equal(body.length, 2);
+  assert.equal(body[0].type, 'TryStatement');
+  assert.equal(body[0].expression.type, 'CallExpression');
+  assert.equal(body[0].body.body.length, 1);
+  assert.equal(body[1].type, 'TryStatement');
+  assert.equal(body[1].body.body.length, 0);
+  // The catch bodies are skipped, not analyzed: the
+  // `total = 2` / `total = 3` writes inside them are
+  // not in the AST — a documented miss, same class as
+  // the assembly skip (round 128).
+  assert.equal(JSON.stringify(ast).includes('total = 2'), false);
+});
+
+test('parser: struct-constructor literals as call arguments (round 131)', () => {
+  const ast = parse(`
+    contract C {
+      function f() external {
+        DataTypes.ExecuteSupplyParams({
+          user: msg.sender,
+          amount: 1
+        });
+      }
+    }
+  `);
+  const statement = ast.body[0].functions[0].body.body[0];
+  assert.equal(statement.type, 'ExpressionStatement');
+  assert.equal(statement.expression.type, 'CallExpression');
+  const arg = statement.expression.arguments[0];
+  assert.equal(arg.type, 'ObjectExpression');
+  assert.deepEqual(arg.properties.map((p) => p.key), ['user', 'amount']);
+});
+
+test('parser: tuple assignments with elided elements (round 131)', () => {
+  const ast = parse(`
+    contract C {
+      function f() external {
+        (a, , , d) = getFlags();
+        (, b) = getOther();
+      }
+    }
+  `);
+  const body = ast.body[0].functions[0].body.body;
+  assert.equal(body.length, 2);
+  const first = body[0].expression.left;
+  assert.equal(first.type, 'TupleExpression');
+  assert.equal(first.elements.length, 4);
+  assert.equal(first.elements[0].name, 'a');
+  assert.equal(first.elements[1], null);
+  assert.equal(first.elements[2], null);
+  assert.equal(first.elements[3].name, 'd');
+  const second = body[1].expression.left;
+  assert.equal(second.type, 'TupleExpression');
+  assert.equal(second.elements[0], null);
+  assert.equal(second.elements[1].name, 'b');
+});
+
+test('parser: named mapping keys parse (round 131)', () => {
+  const ast = parse(`
+    contract C {
+      mapping(address user => mapping(address permittedPositionManager => bool)) internal positionManager;
+      mapping(address => uint256) internal plain;
+    }
+  `);
+  const contract = ast.body[0];
+  assert.equal(contract.stateVars[0].typeText, 'mapping(address => mapping(address => bool))');
+  assert.equal(contract.stateVars[1].typeText, 'mapping(address => uint256)');
 });

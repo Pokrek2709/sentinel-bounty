@@ -49,11 +49,15 @@
 //   docs/solidity-parser-v1.md). Skipping keeps the rest
 //   of the file analyzable: round 127's Merkl audit lost
 //   ALL Solidity coverage of DistributionCreator.sol to a
-//   single benign `mstore` block. try/catch is still NOT
-//   in the subset: a contract using it fails the parse
-//   loudly instead of being scanned approximately (a
-//   partial or wrong answer presented as a parse is worse
-//   than no answer).
+//   single benign `mstore` block. try/catch IS in the
+//   subset since round 131: the tried expression and the
+//   try body are parsed, catch-clause bodies are skipped
+//   (same treatment class as assembly); `abstract`
+//   contracts and member-access types
+//   (`DataTypes.ReserveData`) also parse since round 131.
+//   Without those three, every Aave v3 file failed to
+//   parse and the round-131 audit had zero Solidity
+//   coverage.
 'use strict';
 
 class SolParseError extends Error {
@@ -411,6 +415,16 @@ class Parser {
           this.skipToSemicolon();
           return { type: 'UsingDirective', line: start.line, column: start.column };
         }
+        case 'abstract': {
+          // `abstract contract Pool is ...` — the
+          // `abstract` keyword carries no analyzable
+          // meaning for the detectors; consume it and
+          // parse the contract that follows. (Round 131:
+          // without this, Aave's Pool.sol failed to
+          // parse at its declaration line.)
+          this.next(); // 'abstract'
+          return this.parseContract();
+        }
         case 'contract':
         case 'library':
         case 'interface':
@@ -598,6 +612,13 @@ class Parser {
       this.next();
       this.expect('(', "'(' after mapping");
       const key = this.parseType();
+      // Named mapping keys (Solidity >=0.8.18):
+      // `mapping(address user => uint256)`. The key
+      // name is a plain identifier and carries no
+      // analyzable meaning. (Round 131: Aave's
+      // PoolStorage `_positionManager` mapping failed
+      // to parse without this.)
+      if (this.peek().type === 'name' && !RESERVED.has(this.peek().value)) this.next();
       this.expect('=>', "'=>' in mapping");
       const value = this.parseType();
       this.expect(')', "')' after mapping");
@@ -628,6 +649,19 @@ class Parser {
       if (text === 'address' && this.at('payable')) {
         this.next();
         text = 'address payable';
+      }
+      // Member-access types: `DataTypes.ReserveData`,
+      // `IERC20.Metadata` — a dotted chain of names.
+      // The analysis needs the name, not the
+      // qualification path, so the chain is consumed as
+      // one type text. (Round 131: without this, every
+      // Aave file failed to parse at `mapping(address
+      // => DataTypes.ReserveData)` and at parameters
+      // typed `DataTypes.*`.)
+      while (this.at('.')) {
+        this.next();
+        if (this.peek().type !== 'name') this.error('expected a type name after "."', this.peek());
+        text += '.' + this.next().value;
       }
     }
     // Array suffixes: `T[]`, `T[3]`.
@@ -772,6 +806,35 @@ class Parser {
             return { type: 'UncheckedBlock', body, line: start.line, column: start.column };
           }
           break;
+        }
+        case 'try': {
+          // `try <external call> [returns (...)] { body }
+          // catch [Error(...)] { } catch (...) { }` —
+          // the tried expression and the try body are
+          // parsed (and therefore analyzed); catch-clause
+          // bodies are skipped, not analyzed (documented
+          // miss, same treatment class as the assembly
+          // skip in round 128). A catch clause may be
+          // bare (`catch {}`), named (`catch
+          // Error(string memory reason) {}`), or
+          // parenthesized (`catch (bytes memory) {}`).
+          // (Round 131: without this, Aave's Pool.sol
+          // failed to parse at its two `try ... permit`
+          // sites.)
+          const start = this.next(); // 'try'
+          const expression = this.parseExpression();
+          if (this.at('returns')) {
+            this.next();
+            this.parseParams();
+          }
+          const body = this.parseBlock();
+          while (this.at('catch')) {
+            this.next(); // 'catch'
+            if (this.peek().type === 'name' && !RESERVED.has(this.peek().value)) this.next();
+            if (this.at('(')) this.skipParens();
+            this.skipBracedBlock();
+          }
+          return { type: 'TryStatement', expression, body, line: start.line, column: start.column };
         }
         case 'if': {
           const start = this.next();
@@ -1127,10 +1190,13 @@ class Parser {
         };
         continue;
       }
-      if (token.type === 'punct' && token.value === '{') {
+      if (token.type === 'punct' && token.value === '{' && this.looksLikeCallOptions()) {
         // Call options: `callee{value: 1 ether}(args)`.
         // Solidity has no object literals, so `{` after a
-        // callee in expression position is unambiguous.
+        // callee in expression position is call options
+        // ONLY when a `(` follows the closing brace —
+        // otherwise it is the body of a `try` statement
+        // (round 131), which the caller parses as a block.
         const options = this.parseCallOptions();
         this.expect('(', "'(' after call options");
         const args = this.parseArgumentsRest();
@@ -1171,6 +1237,27 @@ class Parser {
     return options;
   }
 
+  // Lookahead: is the `{` at the current position a call-options
+  // block, i.e. a balanced `{ ... }` followed by `(`? (Round 131:
+  // `try callee(args) { body }` puts a block right after the
+  // tried call; without this check the try body was swallowed
+  // as call options and the parse failed.)
+  looksLikeCallOptions() {
+    let depth = 0;
+    for (let i = this.pos; i < this.tokens.length; i += 1) {
+      const token = this.tokens[i];
+      if (token.value === '{') depth += 1;
+      else if (token.value === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          const next = this.tokens[i + 1];
+          return next !== undefined && next.value === '(';
+        }
+      }
+    }
+    return false;
+  }
+
   parseArguments() {
     this.expect('(', "'(' before arguments");
     return this.parseArgumentsRest();
@@ -1180,12 +1267,11 @@ class Parser {
   parseArgumentsRest() {
     const args = [];
     while (!this.at(')') && !this.atEof()) {
-      if (this.at('{')) {
-        // A struct-constructor-style named argument
-        // (`Foo({a: 1})`) is not supported: fail loudly
-        // instead of mis-parsing it as a call option.
-        this.error('struct-constructor arguments are not supported by the subset parser', this.peek());
-      }
+      // A `{` argument is a struct-constructor literal
+      // (`Foo({a: 1})`), parsed by parsePrimary as an
+      // ObjectExpression — NOT call options (those only
+      // follow a callee, and parsePostfix decides that
+      // with the looksLikeCallOptions lookahead).
       args.push(this.parseAssignment());
       if (!this.match(',')) break;
     }
@@ -1236,19 +1322,46 @@ class Parser {
     if (token.type === 'punct' && token.value === '(') {
       const start = this.next();
       // A parenthesized expression, or a tuple when a
-      // comma follows the first element.
-      const first = this.parseExpression();
+      // comma follows the first element. Tuple elements
+      // may be elided (`, ,`) — an elision is a null
+      // element. (Round 131: Aave's
+      // `(vars.a, , , vars.d) = ...getFlags()` tuple
+      // assignments failed here.)
+      const first = this.at(',') ? null : this.parseExpression();
       if (this.at(',')) {
         const elements = [first];
         while (this.match(',')) {
-          if (this.at(')')) { elements.push(null); break; }
+          if (this.at(')') || this.at(',')) { elements.push(null); continue; }
           elements.push(this.parseExpression());
         }
         this.expect(')', "')' after tuple");
         return { type: 'TupleExpression', elements, line: start.line, column: start.column };
       }
+      if (first === null) this.error('empty parenthesized expression', start);
       this.expect(')', "')' after parenthesized expression");
       return first;
+    }
+    if (token.type === 'punct' && token.value === '{') {
+      // A struct-constructor literal: `{ key: value,
+      // ... }`, as in `DataTypes.X({ user: msg.sender,
+      // ... })`. Only reachable in expression position
+      // (a `{` in statement position is a block, handled
+      // by parseStatement); call options are handled by
+      // parsePostfix, which runs after the primary.
+      // (Round 131: every Aave file failed at a struct
+      // constructor argument before this.)
+      const start = this.next();
+      const properties = [];
+      while (!this.at('}') && !this.atEof()) {
+        if (this.peek().type !== 'name') this.error('expected a field name in struct literal', this.peek());
+        const key = this.next();
+        this.expect(':', "':' in struct literal");
+        const value = this.parseExpression();
+        properties.push({ key: key.value, value, line: key.line, column: key.column });
+        if (!this.match(',')) break;
+      }
+      this.expect('}', "'}' after struct literal");
+      return { type: 'ObjectExpression', properties, line: start.line, column: start.column };
     }
     this.error(`unexpected token ${JSON.stringify(token.value) || token.type} in expression`, token);
     return null;
