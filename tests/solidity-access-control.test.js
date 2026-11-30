@@ -416,3 +416,99 @@ test('access-control: a non-object input throws DETECTOR_INVALID_INPUT (round 10
   assert.throws(() => detect('contract C {}'), /DETECTOR_INVALID_INPUT/);
   assert.throws(() => detect([]), /DETECTOR_INVALID_INPUT/);
 });
+
+// --- round 128: delegated guards (Merkl Distributor, round 127) ------------
+
+test('access-control: onlyGovernor / onlyGuardian functions are not flagged (round 128)', () => {
+  const result = run(contract(`
+  function setFee(uint256 fee) external onlyGovernor {
+    totalSupply = fee;
+  }
+  function setGuardian(address who) external onlyGuardian {
+    owner = who;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a function guarded by a delegating modifier is not flagged (round 128)', () => {
+  const result = run(`contract C {
+  mapping(address => uint256) public balances;
+  uint256 public totalSupply;
+  address public owner;
+  address public accessControlManager;
+
+  modifier onlyTrusted() {
+    _onlyGovernor();
+    _;
+  }
+
+  function _onlyGovernor() internal view {
+    if (!accessControlManager.isGovernor(msg.sender)) revert NotGovernor();
+  }
+
+  function setOwner(address next) external onlyTrusted {
+    owner = next;
+  }
+}`);
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a function calling an auth helper on every path is not flagged (round 128)', () => {
+  const result = run(`contract C {
+  mapping(address => uint256) public balances;
+  uint256 public totalSupply;
+  address public owner;
+  address public accessControlManager;
+
+  function _onlyGovernor() internal view {
+    if (!accessControlManager.isGovernor(msg.sender)) revert NotGovernor();
+  }
+  function _onlyGuardian() internal view {
+    if (!accessControlManager.isGovernorOrGuardian(msg.sender)) revert NotGovernorOrGuardian();
+  }
+
+  function toggle(address token) external {
+    if (token == address(0)) _onlyGovernor();
+    else _onlyGuardian();
+    totalSupply = 1;
+  }
+}`);
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a function calling an auth helper on one branch only IS flagged (round 128)', () => {
+  const f = finding(`contract C {
+  mapping(address => uint256) public balances;
+  uint256 public totalSupply;
+  address public owner;
+  address public accessControlManager;
+
+  function _onlyGovernor() internal view {
+    if (!accessControlManager.isGovernor(msg.sender)) revert NotGovernor();
+  }
+
+  function toggle(address token) external {
+    if (token == address(0)) _onlyGovernor();
+    totalSupply = 1;
+  }
+}`);
+  assert.equal(f.evidence[0].operation.variable, 'totalSupply');
+});
+
+test('access-control: an if-revert on a negated role call is not flagged (round 128)', () => {
+  const result = run(contract(`
+  function setOwner(address next) external {
+    if (!accessControlManager.isGovernor(msg.sender)) revert NotGovernor();
+    owner = next;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: an assembly block does not hide a surrounding unguarded write (round 128)', () => {
+  const f = finding(contract(`
+  function setOwner(address next) external {
+    assembly { mstore(0, 1) }
+    owner = next;
+  }`));
+  assert.equal(f.evidence[0].operation.variable, 'owner');
+});

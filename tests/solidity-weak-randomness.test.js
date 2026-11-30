@@ -228,14 +228,24 @@ test('weak-randomness: empty content is skipped (round 110)', () => {
   assert.equal(result.findings.length, 0);
 });
 
-test('weak-randomness: unparseable content (assembly) is skipped, never scanned approximately (round 110)', () => {
+test('weak-randomness: assembly block is skipped, surrounding block-entropy use is still flagged (round 128)', () => {
+  const f = finding(contract(`
+  function draw() external returns (uint256) {
+    assembly { mstore(0, 1) }
+    return block.timestamp % 100;
+  }`));
+  assert.equal(f.discovery_tool, 'solidity-weak-randomness');
+});
+
+test('weak-randomness: block entropy only inside assembly is not analyzed (round 128)', () => {
   const result = detect({
     content: 'contract C { function f() external { assembly { mstore(0, 1) } } }',
     language: 'solidity',
     ...IDS,
   });
-  assert.equal(result.skipped, 1);
+  assert.equal(result.skipped, 0);
   assert.equal(result.findings.length, 0);
+  assert.deepEqual(result.errors, []);
 });
 
 test('weak-randomness: content over the cap is skipped (round 110)', () => {

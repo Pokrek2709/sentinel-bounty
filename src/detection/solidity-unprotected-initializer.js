@@ -118,6 +118,7 @@ function makeFinding({ functionName, contractName, line, column, modifiers }) {
 function analyzeSolidity(source) {
   const program = parseSolidity(source);
   const contracts = program.body.filter((node) => node.type === 'ContractDefinition');
+  const byName = new Map(contracts.map((contract) => [contract.name, contract]));
   const findings = [];
   for (const contract of contracts) {
     for (const fn of contract.functions || []) {
@@ -126,7 +127,11 @@ function analyzeSolidity(source) {
       if (!fn.body) continue;
       if (!EXTERNAL_VISIBILITY.has(fn.visibility)) continue;
       if ((fn.modifiers || []).some((m) => INITIALIZER_MODIFIERS.has(m))) continue;
-      const guard = hasAccessControl(fn);
+      // The guard check gets the contract context (round
+      // 128): a modifier whose body is itself guarded, or
+      // a call to a known-guarded internal auth helper,
+      // counts as a guard.
+      const guard = hasAccessControl(fn, { contract, byName });
       if (guard.guarded) continue;
       findings.push(makeFinding({
         functionName: fn.name,

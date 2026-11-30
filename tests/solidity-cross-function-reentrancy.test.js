@@ -356,14 +356,32 @@ test('cross-reentrancy: empty content is skipped (round 112)', () => {
   assert.equal(result.findings.length, 0);
 });
 
-test('cross-reentrancy: unparseable content (assembly) is skipped, never scanned approximately (round 112)', () => {
+test('cross-reentrancy: assembly block is skipped, surrounding call-then-read is still flagged (round 128)', () => {
+  const f = finding(contract(`
+  function settle() external {
+    assembly { mstore(0, 1) }
+    uint256 amount = pending[msg.sender];
+    (bool ok,) = msg.sender.call{value: amount}("");
+    require(ok);
+    if (pending[msg.sender] > 0) {
+      totalSettled += pending[msg.sender];
+    }
+  }
+  function adjust(address user, uint256 amount) external {
+    pending[user] = amount;
+  }`));
+  assert.equal(f.discovery_tool, 'solidity-cross-function-reentrancy');
+});
+
+test('cross-reentrancy: call/read shape only inside assembly is not analyzed (round 128)', () => {
   const result = detect({
     content: 'contract C { function f() external { assembly { mstore(0, 1) } } }',
     language: 'solidity',
     ...IDS,
   });
-  assert.equal(result.skipped, 1);
+  assert.equal(result.skipped, 0);
   assert.equal(result.findings.length, 0);
+  assert.deepEqual(result.errors, []);
 });
 
 test('cross-reentrancy: content over the cap is skipped (round 112)', () => {

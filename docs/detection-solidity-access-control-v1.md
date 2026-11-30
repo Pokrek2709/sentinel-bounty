@@ -87,19 +87,44 @@ One rule, shared with the unprotected-initializer detector
 (`src/detection/sol-guards.js`, `hasAccessControl`):
 
 - A modifier from the allow-list: `onlyOwner`, `onlyAdmin`,
-  `onlyRole`, `onlyGovernance`, `onlyMinter`, `onlyPauser`,
-  `onlyOperator`, `onlyManager`, `onlyAuthorized`, `onlyWhitelisted`,
-  `onlySelf`, `authorized`, `requiresAuth`. An explicit allow-list,
-  not a prefix rule: `only*` would also match `onlyAfter` /
-  `onlyDuring` (time locks, not authorization).
+  `onlyRole`, `onlyGovernance`, `onlyGovernor`, `onlyGuardian`
+  (round 128 — Merkl's `onlyGovernor`), `onlyMinter`,
+  `onlyPauser`, `onlyOperator`, `onlyManager`,
+  `onlyAuthorized`, `onlyWhitelisted`, `onlySelf`, `authorized`,
+  `requiresAuth`. An explicit allow-list, not a prefix rule:
+  `only*` would also match `onlyAfter` / `onlyDuring` (time
+  locks, not authorization).
+- A modifier whose own body is guarded (round 128 — delegation;
+  see `docs/solidity-delegated-access-control-v1.md`): the
+  modifier definition must be in the contract (or a same-file
+  base) and its body must carry a direct guard, or call a
+  known-guarded internal auth helper on every path (e.g.
+  `onlyGovernor` calling `_onlyGovernor()`).
 - `require(msg.sender == <x>)` (or `<x> == msg.sender`) anywhere in
   the body.
 - `require(<role-call>(..., msg.sender))` — `hasRole`, `hasRoleOr`,
-  `isAdmin`, `isAuthorized`, `isWhitelisted` (a member call such as
+  `isAdmin`, `isAuthorized`, `isWhitelisted`, `isGovernor`,
+  `isGovernorOrGuardian` (round 128 — Merkl's access-control
+  manager; a member call such as
   `accessControl.hasRole(...)` counts).
 - `if (msg.sender != <x>) revert(...)` (or the revert in the else
   branch). The `==` form (`if (msg.sender == owner) revert(...)`)
   reverts on the authorized party itself, so it is NOT a guard.
+- `if (!<role-call>(..., msg.sender)) revert(...)` (round 128 —
+  a negated role call; the revert must sit in the consequent,
+  because a revert in the alternate would mean the role holder
+  reverts). A negated role call ANDed with other conditions still
+  counts — the check is syntactic, as with every guard here (the
+  role is necessary only when those conditions hold).
+- A call to a known-guarded internal auth helper on every path
+  in the body (round 128): `_onlyGovernor()` as a statement, or
+  in both branches of an if/else (`if (...) _onlyGovernor();
+  else _onlyGuardian();`). A call in one branch only, or inside
+  a for/while body (which may run zero times), does not count;
+  a do-while body does (it runs at least once). "Known-guarded"
+  means an internal function in the same contract (or same-file
+  base) whose own body is directly guarded — one level only, so
+  the resolution is acyclic.
 
 Deliberately NOT guards (pinned by tests):
 
@@ -152,6 +177,33 @@ Clean (require):
 function setOwner(address next) external {
     require(msg.sender == owner, "not owner");
     owner = next;
+}
+```
+
+Clean (delegated modifier — round 128, Merkl Distributor):
+
+```solidity
+modifier onlyGovernor() {
+    _onlyGovernor();
+    _;
+}
+
+function _onlyGovernor() internal view {
+    if (!accessControlManager.isGovernor(msg.sender)) revert NotGovernor();
+}
+
+function setFee(uint256 fee) external onlyGovernor {
+    totalSupply = fee;
+}
+```
+
+Clean (in-body auth-helper call on every path — round 128):
+
+```solidity
+function toggle(address token) external {
+    if (token == address(0)) _onlyGovernor();
+    else _onlyGuardian();
+    totalSupply = 1;
 }
 ```
 

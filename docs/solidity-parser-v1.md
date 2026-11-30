@@ -62,11 +62,36 @@ Anything outside the subset fails with a `SolParseError` carrying
 line and column — the caller counts that record in `skipped`, it never
 falls back to scanning text with a regex. Pinned by tests:
 
-- Inline assembly (`assembly { ... }`).
 - `try` / `catch`.
 - Struct-constructor arguments (`Foo({a: 1})`).
 - Unbalanced braces, unterminated strings and block comments,
   unexpected characters.
+
+## Inline assembly — skipped, not parsed (round 128)
+
+An `assembly { ... }` statement parses to an `AssemblyStatement`
+node whose Yul contents are never analyzed. The block is skipped at
+token level with balanced braces — strings are single tokens, so a
+`}` inside a string cannot close the block early, and nested Yul
+blocks (`function f() { ... }`) nest correctly. The optional dialect
+string (`assembly "evm"`) and flags (`("memory-safe")`) are consumed
+first.
+
+Why skip instead of fail: round 127's Merkl audit lost ALL Solidity
+coverage of `DistributionCreator.sol` to a single benign `mstore`
+block (line 708, truncating a memory array to its length) — every
+one of the 10 Solidity detectors skipped the whole file. A partial
+answer about the analyzable 99% of a file is worth more than no
+answer, as long as the unanalyzed part is named honestly.
+
+Documented miss: a state write via `sstore` inside assembly is
+invisible to every detector — a contract that moves state only
+through inline assembly has no automated coverage for those writes.
+The `AssemblyStatement` node carries no children, so every
+detector's statement walker treats it as a no-op; no detector
+re-parses assembly text with a regex. `try` / `catch` still fails
+loudly (above): unlike assembly, a try body is ordinary Solidity
+whose calls and writes a detector would silently miss if skipped.
 
 ## Safety properties
 

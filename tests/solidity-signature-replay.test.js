@@ -147,14 +147,25 @@ test('signature: empty content is skipped (round 111)', () => {
   assert.equal(result.findings.length, 0);
 });
 
-test('signature: unparseable content (assembly) is skipped, never scanned approximately (round 111)', () => {
+test('signature: assembly block is skipped, surrounding unprotected ecrecover is still flagged (round 128)', () => {
+  const f = finding(contract(`
+  function withdraw(address to, uint256 amount, uint8 v, bytes32 r, bytes32 s) external {
+    assembly { mstore(0, 1) }
+    bytes32 hash = keccak256(abi.encodePacked(to, amount));
+    require(ecrecover(hash, v, r, s) == to);
+  }`));
+  assert.equal(f.discovery_tool, 'solidity-signature-replay');
+});
+
+test('signature: ecrecover shape only inside assembly is not analyzed (round 128)', () => {
   const result = detect({
     content: 'contract C { function f() external { assembly { mstore(0, 1) } } }',
     language: 'solidity',
     ...IDS,
   });
-  assert.equal(result.skipped, 1);
+  assert.equal(result.skipped, 0);
   assert.equal(result.findings.length, 0);
+  assert.deepEqual(result.errors, []);
 });
 
 test('signature: content over the cap is skipped (round 111)', () => {

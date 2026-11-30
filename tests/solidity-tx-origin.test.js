@@ -188,14 +188,25 @@ test('tx-origin: empty content is skipped (round 110)', () => {
   assert.equal(result.findings.length, 0);
 });
 
-test('tx-origin: unparseable content (assembly) is skipped, never scanned approximately (round 110)', () => {
+test('tx-origin: assembly block is skipped, surrounding tx.origin comparison is still flagged (round 128)', () => {
+  const f = finding(contract(`
+  function withdraw() external {
+    assembly { mstore(0, 1) }
+    require(tx.origin == owner, "not owner");
+    total = 0;
+  }`));
+  assert.equal(f.discovery_tool, 'solidity-tx-origin');
+});
+
+test('tx-origin: tx.origin only inside assembly is not analyzed (round 128)', () => {
   const result = detect({
     content: 'contract C { function f() external { assembly { mstore(0, 1) } } }',
     language: 'solidity',
     ...IDS,
   });
-  assert.equal(result.skipped, 1);
+  assert.equal(result.skipped, 0);
   assert.equal(result.findings.length, 0);
+  assert.deepEqual(result.errors, []);
 });
 
 test('tx-origin: content over the cap is skipped (round 110)', () => {

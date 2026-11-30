@@ -297,14 +297,27 @@ test('detector: a sink inside a comment or a string is not a call', () => {
   assert.equal(findings.length, 0);
 });
 
-test('detector: an unparseable contract is skipped, not crashed', () => {
+test('detector: an assembly block is skipped, the surrounding call-then-write is still flagged (round 128)', () => {
+  const findings = detect(contract(`
+    function withdraw(uint256 amount) external {
+      assembly { mstore(0, 1) }
+      (bool ok, ) = msg.sender.call{value: amount}("");
+      require(ok, "call failed");
+      balances[msg.sender] -= amount;
+    }
+  `));
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].evidence[0].kind, 'call-then-write');
+});
+
+test('detector: a call-then-write shape only inside assembly is not analyzed (round 128)', () => {
   const report = detector({
-    content: 'contract C { function f() external { assembly { } } }',
+    content: 'contract C { function f() external { assembly { mstore(0, 1) } } }',
     ...IDS,
   });
   assert.equal(report.findings.length, 0);
-  assert.equal(report.skipped, 1);
-  assert.match(report.errors[0], /parse error|failed to parse/);
+  assert.equal(report.skipped, 0);
+  assert.deepEqual(report.errors, []);
 });
 
 test('detector: content over the cap is skipped', () => {

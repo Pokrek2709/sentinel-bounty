@@ -17,12 +17,25 @@
 // A guard is one of:
 //   - a modifier from ACCESS_MODIFIERS (onlyOwner, role
 //     modifiers, ...), or
+//   - a modifier whose own body is guarded, or which
+//     calls a known-guarded internal auth helper on every
+//     path (round 128 — delegation, e.g. `onlyGovernor`
+//     calling `_onlyGovernor()`; needs the contract
+//     context), or
 //   - `require(msg.sender == <x>)` (or `<x> == msg.sender`)
 //     anywhere in the body, or
 //   - `require(<role-call>(..., msg.sender))` — hasRole /
-//     isAdmin / isAuthorized / isWhitelisted, or
+//     isAdmin / isAuthorized / isWhitelisted /
+//     isGovernor / isGovernorOrGuardian (round 128), or
 //   - `if (msg.sender != <x>) revert(...)` (or the revert
-//     in the else branch).
+//     in the else branch), or
+//   - `if (!<role-call>(..., msg.sender)) revert(...)`
+//     (round 128 — a negated role call; the revert must
+//     sit in the consequent), or
+//   - a call to a known-guarded internal auth helper on
+//     every path in the body (round 128 —
+//     `_onlyGovernor()` / `_onlyGuardian()` as a
+//     statement, or in both branches of an if/else).
 //
 // Deliberately NOT guards (pinned by tests in the two
 // detector files):
@@ -43,9 +56,13 @@
 // allow-list, not a prefix rule: `only*` would also
 // match `onlyAfter` / `onlyDuring` (time locks, not
 // authorization), and a time lock is not an access
-// check.
+// check. `onlyGovernor` / `onlyGuardian` joined in round
+// 128: Merkl's Distributor guards its governance
+// functions with `onlyGovernor`, and the symmetric
+// guardian role (`_onlyGuardian`) is the same shape.
 const ACCESS_MODIFIERS = new Set([
   'onlyOwner', 'onlyAdmin', 'onlyRole', 'onlyGovernance',
+  'onlyGovernor', 'onlyGuardian',
   'onlyMinter', 'onlyPauser', 'onlyOperator', 'onlyManager',
   'onlyAuthorized', 'onlyWhitelisted', 'onlySelf',
   'authorized', 'requiresAuth',
@@ -54,8 +71,13 @@ const ACCESS_MODIFIERS = new Set([
 // Function calls that count as role checks when they
 // appear inside a require and mention msg.sender:
 // `require(hasRole(MINTER_ROLE, msg.sender))`.
+// `isGovernor` / `isGovernorOrGuardian` joined in round
+// 128: Merkl's access-control manager exposes exactly
+// these, and `_onlyGovernor` / `_onlyGuardian` are built
+// on them.
 const ROLE_CALLS = new Set([
   'hasRole', 'hasRoleOr', 'isAdmin', 'isAuthorized', 'isWhitelisted',
+  'isGovernor', 'isGovernorOrGuardian',
 ]);
 
 // --- generic walkers -----------------------------------------------------
@@ -187,27 +209,83 @@ function containsRevertCall(node) {
 
 // --- access-control guard ------------------------------------------------
 
-// Is this function guarded by access control? Returns
-// { guarded: boolean, via: string|null } — `via` names
-// the guard that was found, so a finding can say what it
-// looked for and a test can pin which guard matched.
-// The check is syntactic: a modifier from the allow-list,
-// a require with a msg.sender equality (or a role call
-// mentioning msg.sender), or an if-revert guard on
-// msg.sender inequality. It does NOT prove the guard is
-// sufficient — a require on the wrong address still
-// counts; the detector is a candidate generator, and the
-// human reviewer judges sufficiency.
-function hasAccessControl(fn) {
-  for (const modifier of fn.modifiers || []) {
-    if (ACCESS_MODIFIERS.has(modifier)) {
-      return { guarded: true, via: `modifier:${modifier}` };
+// Does this expression tree contain a NEGATED role call
+// mentioning msg.sender — `!isGovernor(msg.sender)` (or
+// `!(isGovernor(msg.sender) && ...)`)? A negated role
+// call in an if-test that reverts means the role is
+// NECESSARY to proceed past the check: the caller must
+// hold the role (and every other `&&` conjunct) or the
+// call reverts. An `||` under the negation does NOT
+// count — `!(isGovernor(x) || y)` can be satisfied by
+// `y`, so the role is not necessary there. (Round 128:
+// Merkl Distributor's `_onlyGovernor` and `updateTree`
+// guards are exactly this shape.)
+function containsNegatedRoleCall(node) {
+  let found = false;
+  walkExpression(node, (current) => {
+    if (found) return;
+    if (current.type !== 'UnaryExpression' || current.operator !== '!') return;
+    if (negatedRoleCallHolds(current.argument)) found = true;
+  });
+  return found;
+}
+
+// Under a `!`, a role call mentioning msg.sender counts
+// only when every operator between the `!` and the call
+// is `&&` (the call is a conjunct, so it is necessary).
+function negatedRoleCallHolds(node) {
+  if (!node || typeof node !== 'object') return false;
+  if (node.type === 'CallExpression') {
+    const name = callName(node);
+    return !!name && ROLE_CALLS.has(name) && mentionsSender(node);
+  }
+  if (node.type === 'BinaryExpression' && node.operator === '&&') {
+    return negatedRoleCallHolds(node.left) || negatedRoleCallHolds(node.right);
+  }
+  return false;
+}
+
+// Collect the modifiers and functions of a contract plus
+// its same-file bases (transitive, cycle-guarded; the
+// contract's own definitions win). Same shape as
+// effectiveStateVars, for the same reason: a modifier or
+// auth helper inherited from a same-file base is visible
+// to the analysis, one from another file is not
+// (documented limitation, not a silent wrong answer).
+function contractParts(contract, byName) {
+  const modifiers = new Map();
+  const functions = new Map();
+  const seen = new Set();
+  const queue = [contract];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || seen.has(current.name)) continue;
+    seen.add(current.name);
+    for (const modifier of current.modifiers || []) {
+      if (!modifiers.has(modifier.name)) modifiers.set(modifier.name, modifier);
+    }
+    for (const fn of current.functions || []) {
+      if (!functions.has(fn.name)) functions.set(fn.name, fn);
+    }
+    for (const baseName of current.bases || []) {
+      if (byName && byName.has(baseName)) queue.push(byName.get(baseName));
     }
   }
-  if (!fn.body) return { guarded: false, via: null };
-  // require(...) guards anywhere in the body.
+  return { modifiers, functions };
+}
+
+// The direct body guard: a require with a msg.sender
+// equality or role call, or an if-revert on a sender
+// inequality / negated role call. Returns the
+// { guarded, via } pair (the `via` strings are pinned
+// by round-109 tests), or null. This is the body half of
+// hasAccessControl, factored out so the delegated-guard
+// checks can reuse it without re-entering the modifier
+// loop.
+function directBodyGuard(body) {
+  if (!body) return null;
   let guard = null;
-  walkExpression(fn.body, (node) => {
+  walkExpression(body, (node) => {
     if (guard) return;
     if (node.type !== 'CallExpression') return;
     if (!node.callee || node.callee.type !== 'Identifier' || node.callee.name !== 'require') return;
@@ -227,16 +305,168 @@ function hasAccessControl(fn) {
     });
   });
   if (guard) return guard;
-  // if (msg.sender != ...) revert(...) guards.
-  walkStatements([fn.body], (statement) => {
-    if (guard) return;
+  // if (...) revert(...) guards. The test must prove the
+  // caller lacks authorization — `msg.sender != <x>`, or
+  // a negated role call `!isGovernor(msg.sender)` (round
+  // 128). The negated-role-call shape is strict: the
+  // revert must sit in the consequent — a revert in the
+  // alternate would mean the ROLE HOLDER reverts, which
+  // is backwards. (The pre-existing inequality shape
+  // keeps its looser either-branch check, pinned by
+  // round-109 tests; it is not tightened in this round.)
+  let revertGuard = null;
+  walkStatements([body], (statement) => {
+    if (revertGuard) return;
     if (statement.type !== 'IfStatement') return;
-    if (!containsSenderInequality(statement.test)) return;
-    if (containsRevertCall(statement.consequent) || containsRevertCall(statement.alternate)) {
-      guard = { guarded: true, via: 'if-revert' };
+    if (containsSenderInequality(statement.test)) {
+      if (containsRevertCall(statement.consequent) || containsRevertCall(statement.alternate)) {
+        revertGuard = { guarded: true, via: 'if-revert' };
+      }
+      return;
+    }
+    if (containsNegatedRoleCall(statement.test) && containsRevertCall(statement.consequent)) {
+      revertGuard = { guarded: true, via: 'if-revert' };
     }
   });
-  return guard || { guarded: false, via: null };
+  return revertGuard;
+}
+
+// The name of a bare call to a known auth helper, or
+// null. Only bare identifiers count: an internal auth
+// helper is called as `_onlyGovernor()`, not through a
+// receiver.
+function authCallName(expression, authNames) {
+  if (!expression || expression.type !== 'CallExpression') return null;
+  const callee = expression.callee;
+  if (callee && callee.type === 'Identifier' && authNames.has(callee.name)) return callee.name;
+  return null;
+}
+
+// Is this statement guarded on every path by a call to a
+// known auth helper? Returns the helper name, or null.
+// Sequence semantics: any statement in a list that
+// guards (an unconditional auth call, or an if/else
+// whose BOTH branches guard) guards the list —
+// statements execute in order, and a guard anywhere in
+// the sequence dominates what follows it in the same
+// sense the require rule is position-insensitive. An if
+// WITHOUT an else does not guard (the else path skips
+// the call), and a for/while body may run zero times, so
+// neither counts; a do-while body runs at least once, so
+// it does.
+function statementGuardedByAuthCall(statement, authNames) {
+  if (!statement || typeof statement !== 'object') return null;
+  switch (statement.type) {
+    case 'ExpressionStatement':
+      return authCallName(statement.expression, authNames);
+    case 'BlockStatement':
+      return statementsGuardedByAuthCall(statement.body, authNames);
+    case 'UncheckedBlock':
+      return statementsGuardedByAuthCall(statement.body ? statement.body.body : [], authNames);
+    case 'IfStatement': {
+      if (!statement.alternate) return null;
+      const thenName = statementGuardedByAuthCall(statement.consequent, authNames);
+      if (!thenName) return null;
+      const elseName = statementGuardedByAuthCall(statement.alternate, authNames);
+      if (!elseName) return null;
+      return thenName;
+    }
+    case 'DoWhileStatement':
+      return statementGuardedByAuthCall(statement.body, authNames);
+    default:
+      return null;
+  }
+}
+
+function statementsGuardedByAuthCall(statements, authNames) {
+  for (const statement of statements || []) {
+    const found = statementGuardedByAuthCall(statement, authNames);
+    if (found) return found;
+  }
+  return null;
+}
+
+// Does this body call a known-guarded internal auth
+// helper on every path? A "known-guarded" helper is an
+// internal function in the same contract (or same-file
+// base) whose own body is directly guarded — ONE level
+// only, so the resolution is acyclic: a helper guarded
+// merely by calling another helper does not join the
+// set. External/public functions are entry points, not
+// auth helpers. Returns the `via` string, or null.
+function bodyAuthCallGuard(body, parts) {
+  if (!body) return null;
+  const authNames = new Set();
+  for (const [name, fn] of parts.functions) {
+    if (fn.kind !== 'function') continue;
+    // Internal by visibility, or no visibility qualifier
+    // (internal by the language default).
+    if (fn.visibility && fn.visibility !== 'internal') continue;
+    if (!fn.body) continue;
+    if (directBodyGuard(fn.body)) authNames.add(name);
+  }
+  if (authNames.size === 0) return null;
+  const name = statementsGuardedByAuthCall(body.body, authNames);
+  return name ? `auth-call:${name}` : null;
+}
+
+// Does this modifier guard its carrier? The modifier
+// definition must be in the contract (or a same-file
+// base) and its body must be directly guarded, or call a
+// known-guarded internal auth helper on every path.
+// Returns the `via` string, or null.
+function delegatedModifierGuard(modifierName, parts) {
+  const definition = parts.modifiers.get(modifierName);
+  if (!definition || !definition.body) return null;
+  if (directBodyGuard(definition.body)) return `modifier:${modifierName} (delegated)`;
+  if (bodyAuthCallGuard(definition.body, parts)) return `modifier:${modifierName} (delegated)`;
+  return null;
+}
+
+// Is this function guarded by access control? Returns
+// { guarded: boolean, via: string|null } — `via` names
+// the guard that was found, so a finding can say what it
+// looked for and a test can pin which guard matched.
+// The check is syntactic: a modifier from the allow-list,
+// a modifier whose own body is guarded (round 128 —
+// delegation, e.g. `onlyGovernor` calling
+// `_onlyGovernor()`), a require with a msg.sender
+// equality (or a role call mentioning msg.sender), an
+// if-revert guard on msg.sender inequality or on a
+// negated role call (round 128), or a call to a
+// known-guarded internal auth helper on every path in
+// the body (round 128). It does NOT prove the guard is
+// sufficient — a require on the wrong address still
+// counts; the detector is a candidate generator, and the
+// human reviewer judges sufficiency.
+//
+// The optional `context` ({ contract, byName }) supplies
+// the modifier and internal-function definitions the
+// delegation checks need; without it those checks are
+// skipped and the behavior is exactly the pre-round-128
+// one.
+function hasAccessControl(fn, context) {
+  for (const modifier of fn.modifiers || []) {
+    if (ACCESS_MODIFIERS.has(modifier)) {
+      return { guarded: true, via: `modifier:${modifier}` };
+    }
+  }
+  let parts = null;
+  if (context && context.contract) {
+    parts = contractParts(context.contract, context.byName);
+    for (const modifier of fn.modifiers || []) {
+      const via = delegatedModifierGuard(modifier, parts);
+      if (via) return { guarded: true, via };
+    }
+  }
+  if (!fn.body) return { guarded: false, via: null };
+  const direct = directBodyGuard(fn.body);
+  if (direct) return direct;
+  if (parts) {
+    const via = bodyAuthCallGuard(fn.body, parts);
+    if (via) return { guarded: true, via };
+  }
+  return { guarded: false, via: null };
 }
 
 // --- state variables -----------------------------------------------------

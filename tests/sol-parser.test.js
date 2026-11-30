@@ -259,11 +259,45 @@ test('parser: struct / enum / event / error / using / import are structural', ()
   );
 });
 
-test('parser: inline assembly fails loudly with SolParseError', () => {
-  assert.throws(
-    () => parse('contract C { function f() external { assembly { } } }'),
-    (error) => error instanceof SolParseError && /assembly/.test(error.message),
-  );
+test('parser: inline assembly parses as an AssemblyStatement, contents skipped (round 128)', () => {
+  const ast = parse('contract C { function f() external { assembly { mstore(0, 1) } } }');
+  const body = ast.body[0].functions[0].body.body;
+  assert.equal(body.length, 1);
+  assert.equal(body[0].type, 'AssemblyStatement');
+  // The Merkl shape (round 127): a benign mstore inside a
+  // function that keeps parsing after the block.
+  const ast2 = parse(`contract C {
+    function f() external returns (uint256) {
+      uint256 length = 3;
+      assembly {
+        mstore(0, length)
+      }
+      return length;
+    }
+  }`);
+  const body2 = ast2.body[0].functions[0].body.body;
+  assert.deepEqual(body2.map((node) => node.type), [
+    'VariableDeclarationStatement',
+    'AssemblyStatement',
+    'ReturnStatement',
+  ]);
+});
+
+test('parser: inline assembly with dialect, flags, nested braces, and a brace in a string (round 128)', () => {
+  const ast = parse(`contract C {
+    function f() external {
+      assembly "evm" ("memory-safe") {
+        function store(slot, value) {
+          mstore(slot, value)
+        }
+        let s := "a } b"
+        store(0, 1)
+      }
+    }
+  }`);
+  const body = ast.body[0].functions[0].body.body;
+  assert.equal(body.length, 1);
+  assert.equal(body[0].type, 'AssemblyStatement');
 });
 
 test('parser: try/catch fails loudly with SolParseError', () => {

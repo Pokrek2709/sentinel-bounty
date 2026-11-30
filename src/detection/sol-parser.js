@@ -41,10 +41,19 @@
 //   a call node.
 // - Positions are 1-based line/column, taken from the first
 //   token of each node.
-// - Inline assembly and try/catch are NOT in the subset:
-//   a contract using them fails the parse loudly instead of
-//   being scanned approximately (a partial or wrong answer
-//   presented as a parse is worse than no answer).
+// - Inline assembly is SKIPPED, not parsed (round 128):
+//   an `assembly { ... }` statement becomes an
+//   AssemblyStatement node whose Yul contents are never
+//   analyzed — a state write via `sstore` inside assembly
+//   is a documented miss (see
+//   docs/solidity-parser-v1.md). Skipping keeps the rest
+//   of the file analyzable: round 127's Merkl audit lost
+//   ALL Solidity coverage of DistributionCreator.sol to a
+//   single benign `mstore` block. try/catch is still NOT
+//   in the subset: a contract using it fails the parse
+//   loudly instead of being scanned approximately (a
+//   partial or wrong answer presented as a parse is worse
+//   than no answer).
 'use strict';
 
 class SolParseError extends Error {
@@ -874,9 +883,28 @@ class Parser {
           this.semicolon();
           return { type: 'RevertStatement', argument, line: start.line, column: start.column };
         }
-        case 'assembly':
-          this.error('inline assembly is not supported by the subset parser', token);
-          break;
+        case 'assembly': {
+          // Inline assembly (round 128): SKIP the block,
+          // do not parse it. Its contents are Yul, a
+          // different language the subset grammar does not
+          // model, and a state write via `sstore` inside
+          // assembly is a documented miss. The block is
+          // skipped at token level with balanced braces —
+          // strings are single tokens, so a `}` inside a
+          // string cannot close the block early, and
+          // nested Yul blocks (`function f() { ... }`)
+          // nest correctly. The optional dialect string
+          // (`assembly "evm"`) and flags (`("memory-safe")`)
+          // are consumed first. The returned
+          // AssemblyStatement node has no children, so
+          // every detector's statement walker treats it
+          // as a no-op.
+          const start = this.next(); // 'assembly'
+          if (this.peek().type === 'string') this.next();
+          if (this.at('(')) this.skipParens();
+          this.skipBracedBlock();
+          return { type: 'AssemblyStatement', line: start.line, column: start.column };
+        }
         case 'try':
           this.error('try/catch is not supported by the subset parser', token);
           break;

@@ -173,14 +173,24 @@ test('rounding: empty content is skipped (round 110)', () => {
   assert.equal(result.findings.length, 0);
 });
 
-test('rounding: unparseable content (assembly) is skipped, never scanned approximately (round 110)', () => {
+test('rounding: assembly block is skipped, surrounding division-before-multiplication is still flagged (round 128)', () => {
+  const f = finding(contract(`
+  function f(uint256 a, uint256 b, uint256 c) external pure returns (uint256) {
+    assembly { mstore(0, 1) }
+    return (a / b) * c;
+  }`));
+  assert.equal(f.discovery_tool, 'solidity-rounding');
+});
+
+test('rounding: division-before-multiplication only inside assembly is not analyzed (round 128)', () => {
   const result = detect({
     content: 'contract C { function f() external { assembly { mstore(0, 1) } } }',
     language: 'solidity',
     ...IDS,
   });
-  assert.equal(result.skipped, 1);
+  assert.equal(result.skipped, 0);
   assert.equal(result.findings.length, 0);
+  assert.deepEqual(result.errors, []);
 });
 
 test('rounding: content over the cap is skipped (round 110)', () => {

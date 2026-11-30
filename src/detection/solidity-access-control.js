@@ -320,7 +320,7 @@ function makeFinding({ op, functionName, contractName }) {
   const column = op.column;
   const where = `line ${line}, column ${column}`;
   const opKey = op.type === 'state-write' ? op.variable : op.sink;
-  const notes = `function ${functionName} in contract ${contractName} ${describeOperation(op)} at line ${line} with no access control (no onlyOwner/role modifier, no require(msg.sender == ...) check, no if-revert guard)`;
+  const notes = `function ${functionName} in contract ${contractName} ${describeOperation(op)} at line ${line} with no access control (no allow-listed or delegated modifier, no require(msg.sender == ...) / role check, no if-revert guard, no internal auth-helper call)`;
   return {
     finding_id: findingIdFor(DETECTOR_NAME, opKey, line, column, 'unprotected-sensitive-function'),
     title: `Missing access control on sensitive function ${functionName}`,
@@ -335,7 +335,7 @@ function makeFinding({ op, functionName, contractName }) {
       `Observe the finding for ${functionName} at ${where}.`,
       'Verify out of band whether the function is meant to be public — a deposit, vote, or claim function that anyone may call is a false positive by design, and the detector cannot tell intent.',
     ],
-    proof_of_concept: `Matched ${describeOperation(op)} at ${where} in function ${functionName}: no access control (no onlyOwner/role modifier, no require(msg.sender == ...) check, no if-revert guard)`,
+    proof_of_concept: `Matched ${describeOperation(op)} at ${where} in function ${functionName}: no access control (no allow-listed or delegated modifier, no require(msg.sender == ...) / role check, no if-revert guard, no internal auth-helper call)`,
     evidence: [{
       type: 'ast-function',
       kind: 'unprotected-sensitive-function',
@@ -363,7 +363,11 @@ function analyzeSolidity(source) {
       if (fn.kind !== 'function') continue;
       if (!fn.body) continue;
       if (!EXTERNAL_VISIBILITY.has(fn.visibility)) continue;
-      const guard = hasAccessControl(fn);
+      // The guard check gets the contract context (round
+      // 128): a modifier whose body is itself guarded, or
+      // a call to a known-guarded internal auth helper,
+      // counts as a guard.
+      const guard = hasAccessControl(fn, { contract, byName });
       if (guard.guarded) continue;
       const writes = collectStateWrites(fn, stateVars).map((w) => ({
         type: 'state-write', variable: w.variable, line: w.line, column: w.column,

@@ -132,3 +132,230 @@ test('sol-guards: renderExpression never crashes on an unknown node type (round 
   assert.equal(renderExpression({ type: 'MysteryNode' }), 'MysteryNode');
   assert.equal(renderExpression(null), '<unknown>');
 });
+
+// --- round 128: delegated guards -------------------------------------------
+// Merkl Distributor (round 127) showed the guard rule
+// missing three shapes: the `onlyGovernor` modifier,
+// modifiers delegating to an internal auth helper
+// (`_onlyGovernor()`), and in-body guards built on a
+// negated role call (`!isGovernor(msg.sender)`).
+
+function contractWith(source) {
+  const ast = parseSolidity(source);
+  const contracts = ast.body.filter((node) => node.type === 'ContractDefinition');
+  const byName = new Map(contracts.map((c) => [c.name, c]));
+  return { contracts, byName };
+}
+
+function fnIn(source, name) {
+  const { contracts, byName } = contractWith(source);
+  const contract = contracts[0];
+  const fn = contract.functions.find((f) => f.name === name);
+  return { fn, contract, byName };
+}
+
+const MERKL_HELPERS = `
+  address public accessControlManager;
+  function _onlyGovernor() internal view {
+    if (!accessControlManager.isGovernor(msg.sender)) revert NotGovernor();
+  }
+  function _onlyGuardian() internal view {
+    if (!accessControlManager.isGovernorOrGuardian(msg.sender)) revert NotGovernorOrGuardian();
+  }
+`;
+
+test('sol-guards: onlyGovernor / onlyGuardian are access-control modifiers (round 128)', () => {
+  const guarded = fn(`
+  function f() external onlyGovernor {
+    owner = msg.sender;
+  }`);
+  assert.deepEqual(hasAccessControl(guarded), { guarded: true, via: 'modifier:onlyGovernor' });
+
+  const guarded2 = fn(`
+  function f() external onlyGuardian {
+    owner = msg.sender;
+  }`);
+  assert.deepEqual(hasAccessControl(guarded2), { guarded: true, via: 'modifier:onlyGuardian' });
+});
+
+test('sol-guards: a modifier delegating to a guarded internal auth helper guards (round 128)', () => {
+  const { fn, contract, byName } = fnIn(`contract C {
+  address public owner;
+${MERKL_HELPERS}
+  modifier onlyTrusted() {
+    _onlyGovernor();
+    _;
+  }
+  function setOwner(address next) external onlyTrusted {
+    owner = next;
+  }
+}`, 'setOwner');
+  assert.deepEqual(
+    hasAccessControl(fn, { contract, byName }),
+    { guarded: true, via: 'modifier:onlyTrusted (delegated)' },
+  );
+  // Without the contract context the delegation is
+  // invisible — the old behavior is preserved.
+  assert.deepEqual(hasAccessControl(fn), { guarded: false, via: null });
+});
+
+test('sol-guards: a modifier with an if-revert on a negated role call guards (round 128)', () => {
+  const { fn, contract, byName } = fnIn(`contract C {
+  address public owner;
+  uint256 public upgradeabilityDeactivated;
+  address public accessControlManager;
+  modifier onlyUpgradeableInstance() {
+    if (upgradeabilityDeactivated == 1) revert NotUpgradeable();
+    else if (!accessControlManager.isGovernor(msg.sender)) revert NotGovernor();
+    _;
+  }
+  function setOwner(address next) external onlyUpgradeableInstance {
+    owner = next;
+  }
+}`, 'setOwner');
+  assert.deepEqual(
+    hasAccessControl(fn, { contract, byName }),
+    { guarded: true, via: 'modifier:onlyUpgradeableInstance (delegated)' },
+  );
+});
+
+test('sol-guards: a modifier delegating to an UNguarded helper does not guard (round 128)', () => {
+  const { fn, contract, byName } = fnIn(`contract C {
+  address public owner;
+  modifier onlyTrusted() {
+    _checkSomething();
+    _;
+  }
+  function _checkSomething() internal view {
+    if (block.timestamp > 0) revert TooEarly();
+  }
+  function setOwner(address next) external onlyTrusted {
+    owner = next;
+  }
+}`, 'setOwner');
+  assert.deepEqual(hasAccessControl(fn, { contract, byName }), { guarded: false, via: null });
+});
+
+test('sol-guards: a modifier with no definition in the contract does not guard (round 128)', () => {
+  const { fn, contract, byName } = fnIn(`contract C {
+  address public owner;
+  function setOwner(address next) external onlySomething {
+    owner = next;
+  }
+}`, 'setOwner');
+  assert.deepEqual(hasAccessControl(fn, { contract, byName }), { guarded: false, via: null });
+});
+
+test('sol-guards: if (!isGovernor(msg.sender)) revert(...) is a guard; the alternate-only revert is not (round 128)', () => {
+  const guard = fn(`
+  function f() external {
+    if (!accessControlManager.isGovernor(msg.sender)) revert NotGovernor();
+  }`);
+  assert.deepEqual(hasAccessControl(guard), { guarded: true, via: 'if-revert' });
+
+  // The revert sits in the else branch: the ROLE HOLDER
+  // reverts and everyone else proceeds — backwards, so
+  // it is not a guard.
+  const notGuard = fn(`
+  function f() external {
+    if (!accessControlManager.isGovernor(msg.sender)) { } else revert NotGovernor();
+  }`);
+  assert.deepEqual(hasAccessControl(notGuard), { guarded: false, via: null });
+});
+
+test('sol-guards: require(isGovernor(msg.sender)) is a guard (round 128)', () => {
+  const guard = fn(`
+  function f() external {
+    require(accessControlManager.isGovernor(msg.sender));
+  }`);
+  assert.deepEqual(hasAccessControl(guard), { guarded: true, via: 'require:isGovernor' });
+});
+
+test('sol-guards: the updateTree compound if-revert guards (round 128)', () => {
+  const { fn, contract, byName } = fnIn(`contract C {
+  address public disputer;
+  mapping(address => uint256) public canUpdateMerkleRoot;
+  uint256 public endOfDisputePeriod;
+  address public accessControlManager;
+  function updateTree(uint256 x) external {
+    if (
+      disputer != address(0) ||
+      ((canUpdateMerkleRoot[msg.sender] != 1 || block.timestamp < endOfDisputePeriod) && !accessControlManager.isGovernor(msg.sender))
+    ) revert NotTrusted();
+  }
+}`, 'updateTree');
+  assert.deepEqual(hasAccessControl(fn, { contract, byName }), { guarded: true, via: 'if-revert' });
+});
+
+test('sol-guards: an in-body auth-helper call on every path guards (round 128)', () => {
+  const { fn, contract, byName } = fnIn(`contract C {
+  address public owner;
+${MERKL_HELPERS}
+  function setOwner(address next) external {
+    _onlyGovernor();
+    owner = next;
+  }
+}`, 'setOwner');
+  assert.deepEqual(
+    hasAccessControl(fn, { contract, byName }),
+    { guarded: true, via: 'auth-call:_onlyGovernor' },
+  );
+
+  // Both branches of an if/else call an auth helper.
+  const both = fnIn(`contract C {
+  address public owner;
+${MERKL_HELPERS}
+  function toggle(address token) external {
+    if (token == address(0)) _onlyGovernor();
+    else _onlyGuardian();
+    owner = token;
+  }
+}`, 'toggle');
+  assert.deepEqual(
+    hasAccessControl(both.fn, { contract: both.contract, byName: both.byName }),
+    { guarded: true, via: 'auth-call:_onlyGovernor' },
+  );
+
+  // Only one branch calls an auth helper: the other
+  // branch proceeds unchecked.
+  const one = fnIn(`contract C {
+  address public owner;
+${MERKL_HELPERS}
+  function toggle(address token) external {
+    if (token == address(0)) _onlyGovernor();
+    owner = token;
+  }
+}`, 'toggle');
+  assert.deepEqual(
+    hasAccessControl(one.fn, { contract: one.contract, byName: one.byName }),
+    { guarded: false, via: null },
+  );
+});
+
+test('sol-guards: an auth-helper call inside a for/while body does not guard; a do-while does (round 128)', () => {
+  const looped = fnIn(`contract C {
+  address public owner;
+${MERKL_HELPERS}
+  function setOwner(address next) external {
+    for (uint256 i = 0; i < 3; i++) { _onlyGovernor(); }
+    owner = next;
+  }
+}`, 'setOwner');
+  assert.deepEqual(
+    hasAccessControl(looped.fn, { contract: looped.contract, byName: looped.byName }),
+    { guarded: false, via: null },
+  );
+
+  const doWhile = fnIn(`contract C {
+  address public owner;
+${MERKL_HELPERS}
+  function setOwner(address next) external {
+    do { _onlyGovernor(); } while (false);
+    owner = next;
+  }
+}`, 'setOwner');
+  assert.deepEqual(
+    hasAccessControl(doWhile.fn, { contract: doWhile.contract, byName: doWhile.byName }),
+    { guarded: true, via: 'auth-call:_onlyGovernor' },
+  );
+});

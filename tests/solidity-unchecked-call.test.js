@@ -245,14 +245,24 @@ test('unchecked-call: empty content is skipped (round 112)', () => {
   assert.equal(result.findings.length, 0);
 });
 
-test('unchecked-call: unparseable content (assembly) is skipped, never scanned approximately (round 112)', () => {
+test('unchecked-call: assembly block is skipped, surrounding unchecked .call is still flagged (round 128)', () => {
+  const f = finding(contract(`
+  function f() external {
+    assembly { mstore(0, 1) }
+    target.call{value: 1 ether}("");
+  }`));
+  assert.equal(f.discovery_tool, 'solidity-unchecked-call');
+});
+
+test('unchecked-call: low-level call shape only inside assembly is not analyzed (round 128)', () => {
   const result = detect({
     content: 'contract C { function f() external { assembly { mstore(0, 1) } } }',
     language: 'solidity',
     ...IDS,
   });
-  assert.equal(result.skipped, 1);
+  assert.equal(result.skipped, 0);
   assert.equal(result.findings.length, 0);
+  assert.deepEqual(result.errors, []);
 });
 
 test('unchecked-call: content over the cap is skipped (round 112)', () => {
