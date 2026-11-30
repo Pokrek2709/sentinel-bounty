@@ -40,11 +40,20 @@
 //          then fails (DNS included) still burns the approval.
 //      There is deliberately no `--yes` flag: a standing approval
 //      would defeat the gate this module exists to enforce.
+//   7b. When the operator passes `--proxy host:port` (round 127,
+//      docs/proxy-aware-fetch-v1.md), the value is parsed and
+//      validated HERE, before the approval step — a misconfigured
+//      proxy is refused as PROXY_CONFIG_INVALID and never burns
+//      a one-time token. The adapter then runs in proxy mode:
+//      no direct DNS resolution of the target, CONNECT + TLS
+//      for https, absolute-form GET for http. Without --proxy
+//      the adapter runs exactly as before (direct mode).
 //   8. The adapter runs (its own gate re-validates everything:
 //      kill switch, hostname, authorization reference, scope,
 //      method, fingerprint, governor, the single-use in-process
 //      approval, then DNS resolution AFTER the approval, refusing
-//      non-public resolved addresses). A redirect is never followed:
+//      non-public resolved addresses — or, in proxy mode, the
+//      CONNECT/TLS step in place of DNS). A redirect is never followed:
 //      a 3xx is returned as-is with `redirected: true`.
 //
 // Audit: this module appends metadata-only events for the steps the
@@ -158,8 +167,51 @@ function defaultDeps(stateDir, deps = {}) {
     }),
     requestGet: deps.requestGet,
     resolveHost: deps.resolveHost,
+    proxyConnect: deps.proxyConnect,
     clock: deps.clock || (() => Date.now()),
   };
+}
+
+// Parses a --proxy value into { host, port }. The value is an
+// explicit opt-in to proxy mode — but the endpoint itself is
+// PINNED: only the platform egress proxy
+// (hatch-egress-proxy:3128) is accepted (round 127, B2). A flag
+// is not a pin: accepting any host:port would let a typo — or a
+// hostile value — redirect every fetch (target hostname via
+// CONNECT + SNI, full URL for HTTP) to an arbitrary proxy,
+// including loopback (`localhost:3128`) or the metadata address
+// (`169.254.169.254:80`). The VM has exactly one egress proxy;
+// pointing at another one needs a code change and a review,
+// not a flag typo. The value carries only host:port — never
+// credentials, never a path: a value containing '@' or '/' is
+// refused outright, so a platform credential from the
+// environment proxy URL can never be pasted into argv (argv is
+// visible in ps) or forwarded by the adapter.
+// Throws RangeError on any malformed or non-allowlisted value;
+// callers validate before the approval step so a typo never
+// burns a token.
+const EGRESS_PROXY_HOST = 'hatch-egress-proxy';
+const EGRESS_PROXY_PORT = 3128;
+
+function parseProxyEndpoint(value) {
+  if (typeof value !== 'string' || value.trim() === '') throw new RangeError('fetch --proxy must be hatch-egress-proxy:3128.');
+  const text = value.trim();
+  if (text.includes('@') || text.includes('/')) throw new RangeError('fetch --proxy must be hatch-egress-proxy:3128 without credentials or a path.');
+  const colon = text.lastIndexOf(':');
+  if (colon <= 0 || colon === text.length - 1) throw new RangeError('fetch --proxy must be hatch-egress-proxy:3128.');
+  let host = text.slice(0, colon);
+  const portText = text.slice(colon + 1);
+  if (!/^\d+$/.test(portText)) throw new RangeError('fetch --proxy must be hatch-egress-proxy:3128.');
+  const port = Number(portText);
+  if (host.startsWith('[')) {
+    if (!host.endsWith(']')) throw new RangeError('fetch --proxy must be hatch-egress-proxy:3128.');
+    host = host.slice(1, -1);
+  }
+  if (host === '' || /\s/.test(host)) throw new RangeError('fetch --proxy must be hatch-egress-proxy:3128.');
+  if (host.toLowerCase() !== EGRESS_PROXY_HOST || port !== EGRESS_PROXY_PORT) {
+    throw new RangeError('fetch --proxy must be hatch-egress-proxy:3128 (the platform egress proxy).');
+  }
+  return { host: EGRESS_PROXY_HOST, port: EGRESS_PROXY_PORT };
 }
 
 function renderPreviewText(preview) {
@@ -171,6 +223,7 @@ function renderPreviewText(preview) {
     `  Purpose: ${preview.purpose}`,
     `  Timeout: ${preview.timeoutMs} ms — body cap: ${preview.maxBodyBytes} bytes`,
     `  Estimated requests: ${preview.estimatedRequests} — headers: none — credentials: none`,
+    `  Proxy: ${preview.proxy ? `${preview.proxy.host}:${preview.proxy.port} (operator-configured egress)` : 'direct (no proxy)'}`,
   ].join('\n');
 }
 
@@ -180,7 +233,7 @@ function renderPreviewText(preview) {
 // every one of these rules itself; these pre-checks exist so the
 // preview and the approval step never run for a request the gate
 // would refuse anyway.
-async function resolveFetchContext({ stateDir, url, timeoutMs, maxBodyBytes, deps }) {
+async function resolveFetchContext({ stateDir, url, timeoutMs, maxBodyBytes, proxy, deps }) {
   const limits = normalizeFetchLimits({ timeoutMs, maxBodyBytes });
   let normalized;
   try {
@@ -196,6 +249,17 @@ async function resolveFetchContext({ stateDir, url, timeoutMs, maxBodyBytes, dep
   const guard = await killSwitch.assertNotTriggered();
   if (!guard.allowed) {
     return { allowed: false, reason: guard.reason, targetId: entry.target_id };
+  }
+  // Non-default ports are refused before any approval is spent
+  // (round 127, B3): scope ignores the port, so without this a
+  // URL like https://host:6379/ would make the adapter CONNECT
+  // to an arbitrary port on a registered host (a TCP port-scan
+  // oracle), or — if the port were forced to 443 — execute a
+  // fetch to a port the approval was never bound to. WHATWG
+  // parsing already strips the scheme's default port, so a
+  // non-empty port here is always non-default.
+  if (normalized.port !== '') {
+    return { allowed: false, reason: 'NON_DEFAULT_PORT', targetId: entry.target_id };
   }
   if (!scopePrefixMatches(entry.scope, normalized.path)) {
     return { allowed: false, reason: 'PUBLIC_HTTP_OUT_OF_SCOPE', targetId: entry.target_id };
@@ -214,6 +278,7 @@ async function resolveFetchContext({ stateDir, url, timeoutMs, maxBodyBytes, dep
     maxBodyBytes: limits.maxBodyBytes,
     estimatedRequests: 1,
     scopeFingerprint: fingerprint,
+    ...(proxy ? { proxy } : {}),
   };
   return {
     allowed: true,
@@ -224,8 +289,17 @@ async function resolveFetchContext({ stateDir, url, timeoutMs, maxBodyBytes, dep
   };
 }
 
-async function previewPublicFetch({ stateDir, url, timeoutMs, maxBodyBytes, ...deps }) {
-  const resolved = await resolveFetchContext({ stateDir, url, timeoutMs, maxBodyBytes, deps: defaultDeps(stateDir, deps) });
+async function previewPublicFetch({ stateDir, url, timeoutMs, maxBodyBytes, proxy, ...deps }) {
+  const resolvedDeps = defaultDeps(stateDir, deps);
+  let parsedProxy = null;
+  if (proxy !== undefined && proxy !== null) {
+    try {
+      parsedProxy = parseProxyEndpoint(proxy);
+    } catch {
+      return { allowed: false, reason: 'PROXY_CONFIG_INVALID', targetId: null };
+    }
+  }
+  const resolved = await resolveFetchContext({ stateDir, url, timeoutMs, maxBodyBytes, proxy: parsedProxy, deps: resolvedDeps });
   if (!resolved.allowed) return { allowed: false, reason: resolved.reason, targetId: resolved.targetId };
   return { allowed: true, preview: resolved.context.preview };
 }
@@ -235,9 +309,17 @@ async function previewPublicFetch({ stateDir, url, timeoutMs, maxBodyBytes, ...d
 // prints it to the operator); the store holds only its hash.
 // When `sessionToken` is presented, the session is validated first:
 // a dead session refuses the mint before any token exists.
-async function mintPublicFetchApprovalFor({ stateDir, url, timeoutMs, maxBodyBytes, sessionToken, ...deps }) {
+async function mintPublicFetchApprovalFor({ stateDir, url, timeoutMs, maxBodyBytes, sessionToken, proxy, ...deps }) {
   const resolvedDeps = defaultDeps(stateDir, deps);
-  const resolved = await resolveFetchContext({ stateDir, url, timeoutMs, maxBodyBytes, deps: resolvedDeps });
+  let parsedProxy = null;
+  if (proxy !== undefined && proxy !== null) {
+    try {
+      parsedProxy = parseProxyEndpoint(proxy);
+    } catch {
+      return { minted: false, reason: 'PROXY_CONFIG_INVALID', targetId: null, auditLogged: await appendFetchAudit(resolvedDeps.auditLog, 'PUBLIC_FETCH_BLOCKED', { targetId: null, url, reason: 'PROXY_CONFIG_INVALID' }) };
+    }
+  }
+  const resolved = await resolveFetchContext({ stateDir, url, timeoutMs, maxBodyBytes, proxy: parsedProxy, deps: resolvedDeps });
   if (!resolved.allowed) {
     const auditLogged = await appendFetchAudit(resolvedDeps.auditLog, 'PUBLIC_FETCH_BLOCKED', { targetId: resolved.targetId, url, reason: resolved.reason });
     return { minted: false, reason: resolved.reason, targetId: resolved.targetId, auditLogged };
@@ -255,6 +337,7 @@ async function mintPublicFetchApprovalFor({ stateDir, url, timeoutMs, maxBodyByt
     targetId: target.targetId,
     url: preview.url,
     scopeFingerprint: fingerprint,
+    proxy: parsedProxy,
     now,
   });
   const auditLogged = await appendFetchAudit(resolvedDeps.auditLog, 'PUBLIC_FETCH_APPROVAL_MINTED', { targetId: target.targetId, url: preview.url, expiresAt: new Date(minted.expiresAt).toISOString() });
@@ -270,10 +353,22 @@ async function mintPublicFetchApprovalFor({ stateDir, url, timeoutMs, maxBodyByt
 // adapter requires is created and approved here, bound to the same
 // target/action/fingerprint — it is the mechanical half of the
 // human approval above, not a second approval.
-async function runPublicFetch({ stateDir, url, approval, timeoutMs, maxBodyBytes, sessionToken, ...deps }) {
+async function runPublicFetch({ stateDir, url, approval, timeoutMs, maxBodyBytes, sessionToken, proxy, ...deps }) {
   const resolvedDeps = defaultDeps(stateDir, deps);
   const limits = normalizeFetchLimits({ timeoutMs, maxBodyBytes });
-  const resolved = await resolveFetchContext({ stateDir, url, timeoutMs: limits.timeoutMs, maxBodyBytes: limits.maxBodyBytes, deps: resolvedDeps });
+  // Proxy validation comes FIRST, before the context resolves and
+  // before any approval is spent: a misconfigured --proxy value
+  // must never burn a one-time token (round 127).
+  let parsedProxy = null;
+  if (proxy !== undefined && proxy !== null) {
+    try {
+      parsedProxy = parseProxyEndpoint(proxy);
+    } catch {
+      const auditLogged = await appendFetchAudit(resolvedDeps.auditLog, 'PUBLIC_FETCH_BLOCKED', { targetId: null, url, reason: 'PROXY_CONFIG_INVALID' });
+      return result(false, 'PROXY_CONFIG_INVALID', { targetId: null, auditLogged });
+    }
+  }
+  const resolved = await resolveFetchContext({ stateDir, url, timeoutMs: limits.timeoutMs, maxBodyBytes: limits.maxBodyBytes, proxy: parsedProxy, deps: resolvedDeps });
   if (!resolved.allowed) {
     const auditLogged = await appendFetchAudit(resolvedDeps.auditLog, 'PUBLIC_FETCH_BLOCKED', { targetId: resolved.targetId, url, reason: resolved.reason });
     return result(false, resolved.reason, { targetId: resolved.targetId, auditLogged });
@@ -318,6 +413,7 @@ async function runPublicFetch({ stateDir, url, approval, timeoutMs, maxBodyBytes
         targetId: target.targetId,
         url: preview.url,
         scopeFingerprint: fingerprint,
+        proxy: parsedProxy,
         now: resolvedDeps.clock(),
       });
     } catch (error) {
@@ -349,6 +445,8 @@ async function runPublicFetch({ stateDir, url, approval, timeoutMs, maxBodyBytes
     maxBodyBytes: limits.maxBodyBytes,
     ...(resolvedDeps.requestGet ? { requestGet: resolvedDeps.requestGet } : {}),
     ...(resolvedDeps.resolveHost ? { resolveHost: resolvedDeps.resolveHost } : {}),
+    ...(parsedProxy ? { proxy: parsedProxy } : {}),
+    ...(resolvedDeps.proxyConnect ? { proxyConnect: resolvedDeps.proxyConnect } : {}),
   });
   const response = await adapter.get({
     targetId: target.targetId,
@@ -365,12 +463,16 @@ async function runPublicFetch({ stateDir, url, approval, timeoutMs, maxBodyBytes
     // bare PROCESS_FAILED and could not tell a kill-switch abort
     // from any other process failure). Propagate it so the CLI
     // result — and the audit trail the operator reads — names the
-    // cause. No other adapter detail is forwarded: the refusal
+    // cause. The same applies to `errorCode` (round 127 live-fetch
+    // finding: a bare HTTP_ERROR with no code is undiagnosable —
+    // ECONNRESET, ETIMEDOUT, and EPIPE tell very different
+    // stories). No other adapter detail is forwarded: the refusal
     // reason stays the contract.
     return result(false, response.reason, {
       targetId: target.targetId,
       ...(sessionId ? { sessionId } : {}),
       ...(response.cancellation ? { cancellation: response.cancellation } : {}),
+      ...(response.errorCode ? { errorCode: response.errorCode } : {}),
     });
   }
   return result(true, 'HTTP_COMPLETED', {
@@ -392,7 +494,10 @@ module.exports = {
   MAX_TIMEOUT_MS,
   MAX_BODY_BYTES,
   TOKEN_TTL_MS,
+  EGRESS_PROXY_HOST,
+  EGRESS_PROXY_PORT,
   normalizeFetchLimits,
+  parseProxyEndpoint,
   renderPreviewText,
   previewPublicFetch,
   mintPublicFetchApprovalFor,

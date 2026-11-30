@@ -96,7 +96,7 @@ function usage() {
     '  sentinel target add <host> --scope <path> --purpose <purpose> --auth-ref <reference> [--program <name>] [--state-dir <path>]',
     '  sentinel target list [--state-dir <path>] [--json]',
     '  sentinel target remove <host> [--state-dir <path>]',
-    '  sentinel fetch --url <url> [--state-dir <path>] [--timeout-ms <n>] [--max-body-bytes <n>] [--mint-approval] [--approve-token <token>] [--session-token <token>]',
+    '  sentinel fetch --url <url> [--state-dir <path>] [--timeout-ms <n>] [--max-body-bytes <n>] [--mint-approval] [--approve-token <token>] [--session-token <token>] [--proxy <host:port>]',
     '  sentinel session start [--label <label>] [--ttl-seconds <n>] [--lease-seconds <n>] [--state-dir <path>]',
     '  sentinel session heartbeat --token <token> [--state-dir <path>]',
     '  sentinel session list [--state-dir <path>] [--json]',
@@ -445,6 +445,17 @@ async function runTargetCommand(args) {
 //     Nothing is executed.
 //   --approve-token <token>: consume the token (single-use — a fetch
 //     that then fails still burns it), then run the adapter.
+//   --proxy <host:port>: fetch through the operator-configured
+//     egress proxy instead of direct (round 127,
+//     docs/proxy-aware-fetch-v1.md). Explicit opt-in per fetch;
+//     without it the adapter runs direct, exactly as before.
+//     The endpoint is PINNED to the platform egress proxy,
+//     hatch-egress-proxy:3128 — any other value is refused
+//     (PROXY_CONFIG_INVALID) before any approval is spent,
+//     so a typo never burns a token and a flag can never
+//     redirect a fetch to an arbitrary proxy. The value
+//     carries host:port only — never credentials; the
+//     adapter sends no proxy auth.
 //   default (no token): the operator must be at a terminal — a
 //     piped stdin cannot type YA — then the prompt asks for an
 //     explicit YA; anything else denies and nothing is executed.
@@ -454,14 +465,14 @@ async function runTargetCommand(args) {
 // never to the audit log.
 async function runFetchCommand(args) {
   const mintApproval = args.includes('--mint-approval');
-  const options = parseOptions(args.filter((argument) => argument !== '--mint-approval'), ['--url', '--state-dir', '--timeout-ms', '--max-body-bytes', '--approve-token', '--session-token']);
+  const options = parseOptions(args.filter((argument) => argument !== '--mint-approval'), ['--url', '--state-dir', '--timeout-ms', '--max-body-bytes', '--approve-token', '--session-token', '--proxy']);
   if (!options.url) throw new Error('fetch requires --url.');
   if (mintApproval && options.approveToken) throw new Error('fetch: --mint-approval and --approve-token are mutually exclusive.');
   const stateDirectory = path.resolve(options.stateDir || DEFAULT_STATE_DIRECTORY);
   const timeoutMs = options.timeoutMs === undefined ? undefined : Number(options.timeoutMs);
   const maxBodyBytes = options.maxBodyBytes === undefined ? undefined : Number(options.maxBodyBytes);
   if (mintApproval) {
-    const minted = await mintPublicFetchApprovalFor({ stateDir: stateDirectory, url: options.url, timeoutMs, maxBodyBytes, sessionToken: options.sessionToken });
+    const minted = await mintPublicFetchApprovalFor({ stateDir: stateDirectory, url: options.url, timeoutMs, maxBodyBytes, sessionToken: options.sessionToken, proxy: options.proxy });
     if (!minted.minted) {
       process.stdout.write(`${JSON.stringify({ minted: false, reason: minted.reason, targetId: minted.targetId || null, auditLogged: minted.auditLogged }, null, 2)}\n`);
       process.exitCode = minted.auditLogged === false ? 4 : 1;
@@ -472,7 +483,7 @@ async function runFetchCommand(args) {
     if (minted.auditLogged === false) process.exitCode = 4;
     return;
   }
-  const previewed = await previewPublicFetch({ stateDir: stateDirectory, url: options.url, timeoutMs, maxBodyBytes });
+  const previewed = await previewPublicFetch({ stateDir: stateDirectory, url: options.url, timeoutMs, maxBodyBytes, proxy: options.proxy });
   if (!previewed.allowed) {
     process.stdout.write(`${JSON.stringify({ fetched: false, reason: previewed.reason, targetId: previewed.targetId || null }, null, 2)}\n`);
     process.exitCode = 1;
@@ -502,7 +513,7 @@ async function runFetchCommand(args) {
       },
     };
   }
-  const fetched = await runPublicFetch({ stateDir: stateDirectory, url: options.url, approval, timeoutMs, maxBodyBytes, sessionToken: options.sessionToken });
+  const fetched = await runPublicFetch({ stateDir: stateDirectory, url: options.url, approval, timeoutMs, maxBodyBytes, sessionToken: options.sessionToken, proxy: options.proxy });
   process.stdout.write(`${JSON.stringify(fetched, null, 2)}\n`);
   if (!fetched.fetched) process.exitCode = fetched.auditLogged === false ? 4 : 1;
 }

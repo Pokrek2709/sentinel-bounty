@@ -23,8 +23,10 @@ const { TargetRegistry } = require('../src/scope/target-registry');
 
 function fakeTransport({ statusCode = 200, body = JSON.stringify({ status: 'public-ok' }), headers = { 'content-type': 'application/json', 'set-cookie': 'session=secret' } } = {}) {
   let requests = 0;
-  const requestGet = (url, callback) => {
+  const transports = [];
+  const requestGet = (url, callback, transport) => {
     requests += 1;
+    transports.push(transport === undefined ? null : transport);
     const request = new EventEmitter();
     request.destroy = () => { request.destroyed = true; request.emit('error', Object.assign(new Error('cancelled'), { code: 'ECONNRESET' })); };
     process.nextTick(() => {
@@ -37,7 +39,41 @@ function fakeTransport({ statusCode = 200, body = JSON.stringify({ status: 'publ
     });
     return request;
   };
-  return { requestGet, get requests() { return requests; } };
+  return { requestGet, get requests() { return requests; }, get transports() { return transports; } };
+}
+
+// Stub CONNECT step for proxy mode (round 127): records the call
+// and either hands back a fake tunnel socket or fails with the
+// given reason code. The fake socket only needs destroy(). With
+// hang: true it never calls back at all (for the timeout and
+// kill-switch-during-CONNECT tests, round 127 B4).
+function fakeProxyConnect({ errorCode = null, hang = false } = {}) {
+  let calls = 0;
+  const seen = [];
+  const sockets = [];
+  const requests = [];
+  const proxyConnect = ({ proxy, targetHost, targetPort, onSocket, onError }) => {
+    calls += 1;
+    seen.push({ proxy, targetHost, targetPort });
+    const request = new EventEmitter();
+    request.destroy = () => { request.destroyed = true; };
+    requests.push(request);
+    if (hang) return request;
+    process.nextTick(() => {
+      if (errorCode) {
+        const error = new Error(errorCode === 'PROXY_TLS_FAILED' ? 'proxy TLS handshake failed' : 'proxy CONNECT failed');
+        error.code = errorCode;
+        onError(error);
+      } else {
+        const fakeSocket = new EventEmitter();
+        fakeSocket.destroy = () => { fakeSocket.destroyed = true; };
+        sockets.push(fakeSocket);
+        onSocket(fakeSocket);
+      }
+    });
+    return request;
+  };
+  return { proxyConnect, get calls() { return calls; }, get seen() { return seen; }, get sockets() { return sockets; }, get requests() { return requests; } };
 }
 
 function stubResolver(addresses = ['93.184.216.34']) {
@@ -49,7 +85,7 @@ function stubResolver(addresses = ['93.184.216.34']) {
   return { resolveHost, get calls() { return calls; } };
 }
 
-async function harness(directory, { transport = fakeTransport(), resolver = stubResolver(), killSwitch = new KillSwitch() } = {}) {
+async function harness(directory, { transport = fakeTransport(), resolver = stubResolver(), killSwitch = new KillSwitch(), proxy = null, proxyConnect = null, timeoutMs, pollIntervalMs } = {}) {
   const registry = new TargetRegistry();
   registry.register({ target_id: 'public-lab', program_name: 'Public HTTP lab', authorization_reference: 'REF-PUBLIC-1', allowed_domains: ['example.com'], request_budget: 10 });
   const fingerprint = registry.getScopeFingerprint('public-lab');
@@ -61,6 +97,7 @@ async function harness(directory, { transport = fakeTransport(), resolver = stub
   return {
     fingerprint,
     approvalId: approved.approvalId,
+    approvals,
     audit,
     governor,
     transport,
@@ -68,6 +105,10 @@ async function harness(directory, { transport = fakeTransport(), resolver = stub
     adapter: new PublicHttpAdapter({
       registry, approvalGate: approvals, governor, killSwitch, auditLog: audit,
       requestGet: transport.requestGet, resolveHost: resolver.resolveHost,
+      ...(proxy ? { proxy } : {}),
+      ...(proxyConnect ? { proxyConnect } : {}),
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      ...(pollIntervalMs !== undefined ? { pollIntervalMs } : {}),
     }),
   };
 }
@@ -262,6 +303,217 @@ test('a wrong scope fingerprint is refused', async (t) => {
     assert.equal(response.allowed, false);
     assert.equal(response.reason, 'SCOPE_FINGERPRINT_MISMATCH');
     assert.equal(context.transport.requests, 0);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+// --- proxy mode (round 127) ---------------------------------------------
+
+const EGRESS_PROXY = { host: 'hatch-egress-proxy', port: 3128 };
+
+test('proxy http: absolute-form GET through the proxy, resolver never called', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-public-http-proxy-http-');
+  try {
+    const connector = fakeProxyConnect();
+    const context = await harness(directory, { proxy: EGRESS_PROXY, proxyConnect: connector.proxyConnect });
+    const response = await context.adapter.get({ ...BASE, url: 'http://example.com/health', approvalId: context.approvalId, scopeFingerprint: context.fingerprint });
+    assert.equal(response.allowed, true);
+    assert.equal(response.reason, 'HTTP_COMPLETED');
+    assert.equal(response.body, JSON.stringify({ status: 'public-ok' }));
+    assert.equal(connector.calls, 0, 'HTTP needs no CONNECT tunnel');
+    assert.equal(context.resolver.calls, 0, 'proxy mode never resolves the target directly');
+    assert.deepEqual(context.transport.transports[0].proxy, EGRESS_PROXY);
+    assert.equal(context.transport.transports[0].socket, undefined);
+    const events = await context.audit.readAllEvents();
+    const allowed = events.find((event) => event.event === 'PUBLIC_HTTP_REQUEST_ALLOWED');
+    assert.equal(allowed.details.proxyMode, true);
+    assert.equal(allowed.details.proxyHost, 'hatch-egress-proxy');
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('proxy https: CONNECT to port 443 with the tunnel socket, CGNAT resolver never called', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-public-http-proxy-https-');
+  try {
+    const connector = fakeProxyConnect();
+    // The VM's synthetic mapping: every hostname resolves to
+    // 198.18.108.x. Proxy mode must never consult it at all.
+    const context = await harness(directory, { resolver: stubResolver(['198.18.108.1']), proxy: EGRESS_PROXY, proxyConnect: connector.proxyConnect });
+    const response = await context.adapter.get({ ...BASE, approvalId: context.approvalId, scopeFingerprint: context.fingerprint });
+    assert.equal(response.allowed, true);
+    assert.equal(response.reason, 'HTTP_COMPLETED');
+    assert.equal(connector.calls, 1);
+    assert.deepEqual(connector.seen[0], { proxy: EGRESS_PROXY, targetHost: 'example.com', targetPort: 443 });
+    assert.equal(context.transport.transports[0].socket, connector.sockets[0]);
+    assert.equal(connector.sockets[0].destroyed, true, 'cleanup destroys the tunnel socket, or the CLI process never exits (round 127 live-fetch finding)');
+    assert.equal(context.resolver.calls, 0);
+    const events = await context.audit.readAllEvents();
+    const allowed = events.find((event) => event.event === 'PUBLIC_HTTP_REQUEST_ALLOWED');
+    assert.equal(allowed.details.proxyMode, true);
+    assert.equal(allowed.details.proxyHost, 'hatch-egress-proxy');
+    const responded = events.find((event) => event.event === 'PUBLIC_HTTP_RESPONSE');
+    assert.equal(responded.details.proxyMode, true);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('proxy CONNECT failure burns the approval, exactly like a DNS failure', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-public-http-proxy-conn-fail-');
+  try {
+    const connector = fakeProxyConnect({ errorCode: 'PROXY_CONNECT_FAILED' });
+    const context = await harness(directory, { proxy: EGRESS_PROXY, proxyConnect: connector.proxyConnect });
+    const response = await context.adapter.get({ ...BASE, approvalId: context.approvalId, scopeFingerprint: context.fingerprint });
+    assert.equal(response.allowed, false);
+    assert.equal(response.reason, 'PROXY_CONNECT_FAILED');
+    assert.equal(context.transport.requests, 0);
+    const events = await context.audit.readAllEvents();
+    const blocked = events.find((event) => event.event === 'PUBLIC_HTTP_BLOCKED');
+    assert.equal(blocked.details.reason, 'PROXY_CONNECT_FAILED');
+    assert.equal(blocked.details.proxyMode, true);
+    // The approval is spent: a second attempt with the same id
+    // is refused as consumed, not re-run.
+    const retry = await context.adapter.get({ ...BASE, approvalId: context.approvalId, scopeFingerprint: context.fingerprint });
+    assert.equal(retry.allowed, false);
+    assert.equal(retry.reason, 'APPROVAL_CONSUMED');
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('proxy TLS failure burns the approval', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-public-http-proxy-tls-fail-');
+  try {
+    const connector = fakeProxyConnect({ errorCode: 'PROXY_TLS_FAILED' });
+    const context = await harness(directory, { proxy: EGRESS_PROXY, proxyConnect: connector.proxyConnect });
+    const response = await context.adapter.get({ ...BASE, approvalId: context.approvalId, scopeFingerprint: context.fingerprint });
+    assert.equal(response.allowed, false);
+    assert.equal(response.reason, 'PROXY_TLS_FAILED');
+    assert.equal(context.transport.requests, 0);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('constructor refuses a malformed proxy endpoint', () => {
+  const registry = new TargetRegistry();
+  const approvals = new ApprovalGate({ clock: () => Date.now() });
+  const governor = new RequestGovernor({ requestBudget: 10 });
+  const killSwitch = new KillSwitch();
+  const audit = new AuditLog({ logFile: '/tmp/sentinel-proxy-ctor-audit.jsonl', skillDirectory: '/tmp/sentinel-proxy-ctor-skill' });
+  for (const badProxy of [
+    { host: 'bad host', port: 3128 },
+    { host: 'hatch-egress-proxy', port: 0 },
+    { host: 'hatch-egress-proxy', port: 70000 },
+    { host: '', port: 3128 },
+    { host: 'user@hatch-egress-proxy', port: 3128 },
+  ]) {
+    assert.throws(
+      () => new PublicHttpAdapter({ registry, approvalGate: approvals, governor, killSwitch, auditLog: audit, proxy: badProxy }),
+      TypeError,
+      JSON.stringify(badProxy),
+    );
+  }
+});
+
+test('proxy mode: bracketed IPv6 literal and *.localhost refused before any proxy call (B1)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-public-http-proxy-b1-');
+  try {
+    const connector = fakeProxyConnect();
+    const context = await harness(directory, { proxy: EGRESS_PROXY, proxyConnect: connector.proxyConnect });
+    for (const url of ['https://[::1]/health', 'https://[::ffff:7f00:1]/health', 'https://x.localhost/health']) {
+      const response = await context.adapter.get({ ...BASE, url, approvalId: context.approvalId, scopeFingerprint: context.fingerprint });
+      assert.equal(response.allowed, false, url);
+      assert.equal(response.reason, 'NON_PUBLIC_HOST', url);
+    }
+    assert.equal(connector.calls, 0);
+    assert.equal(context.resolver.calls, 0);
+    assert.equal(context.transport.requests, 0);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('proxy mode: non-default port refused before approval, token survives (B3)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-public-http-proxy-b3-');
+  try {
+    const connector = fakeProxyConnect();
+    const context = await harness(directory, { proxy: EGRESS_PROXY, proxyConnect: connector.proxyConnect });
+    const refused = await context.adapter.get({ ...BASE, url: 'https://example.com:8443/health', approvalId: context.approvalId, scopeFingerprint: context.fingerprint });
+    assert.equal(refused.allowed, false);
+    assert.equal(refused.reason, 'NON_DEFAULT_PORT');
+    assert.equal(connector.calls, 0);
+    assert.equal(context.transport.requests, 0);
+    // The approval was never spent: the same id still works.
+    const ok = await context.adapter.get({ ...BASE, approvalId: context.approvalId, scopeFingerprint: context.fingerprint });
+    assert.equal(ok.allowed, true);
+    assert.equal(ok.reason, 'HTTP_COMPLETED');
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('proxy mode: Via and X-Forwarded-* headers stripped from the result (M4)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-public-http-proxy-m4-');
+  try {
+    const proxiedHeaders = {
+      'content-type': 'application/json',
+      via: '1.1 hatch-egress-proxy',
+      'x-forwarded-for': '198.19.0.1',
+      'x-forwarded-proto': 'https',
+    };
+    const connector = fakeProxyConnect();
+    const context = await harness(directory, {
+      transport: fakeTransport({ headers: proxiedHeaders }),
+      proxy: EGRESS_PROXY,
+      proxyConnect: connector.proxyConnect,
+    });
+    const response = await context.adapter.get({ ...BASE, approvalId: context.approvalId, scopeFingerprint: context.fingerprint });
+    assert.equal(response.allowed, true);
+    assert.equal(response.headers.via, undefined);
+    assert.equal(response.headers['x-forwarded-for'], undefined);
+    assert.equal(response.headers['x-forwarded-proto'], undefined);
+    assert.equal(response.headers['content-type'], 'application/json');
+    // Direct mode keeps the same headers (they are the target's
+    // own there, not the proxy's topology).
+    const direct = await harness(directory, { transport: fakeTransport({ headers: proxiedHeaders }) });
+    const directResponse = await direct.adapter.get({ ...BASE, approvalId: direct.approvalId, scopeFingerprint: direct.fingerprint });
+    assert.equal(directResponse.headers.via, '1.1 hatch-egress-proxy');
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('proxy mode: a hung CONNECT is killed by the shared timeout (B4)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-public-http-proxy-timeout-');
+  try {
+    const connector = fakeProxyConnect({ hang: true });
+    const context = await harness(directory, { proxy: EGRESS_PROXY, proxyConnect: connector.proxyConnect, timeoutMs: 60, pollIntervalMs: 10 });
+    const response = await context.adapter.get({ ...BASE, approvalId: context.approvalId, scopeFingerprint: context.fingerprint });
+    assert.equal(response.allowed, false);
+    assert.equal(response.reason, 'HTTP_TIMEOUT');
+    assert.equal(connector.requests[0].destroyed, true, 'the in-flight CONNECT request is destroyed on timeout');
+    assert.equal(context.transport.requests, 0, 'no GET is sent after the timeout');
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('proxy mode: kill switch during CONNECT cancels the tunnel (B4)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-public-http-proxy-kill-');
+  try {
+    const killSwitch = new KillSwitch();
+    const connector = fakeProxyConnect({ hang: true });
+    const context = await harness(directory, { killSwitch, proxy: EGRESS_PROXY, proxyConnect: connector.proxyConnect, timeoutMs: 5000, pollIntervalMs: 10 });
+    setTimeout(() => { void killSwitch.trigger({ triggeredBy: 'test', reason: 'kill during CONNECT' }); }, 25);
+    const response = await context.adapter.get({ ...BASE, approvalId: context.approvalId, scopeFingerprint: context.fingerprint });
+    assert.equal(response.allowed, false);
+    assert.equal(response.reason, 'PROCESS_FAILED');
+    assert.equal(response.cancellation, 'KILL_SWITCH_ACTIVE');
+    assert.equal(connector.requests[0].destroyed, true, 'the in-flight CONNECT request is destroyed by cancel()');
+    assert.equal(context.transport.requests, 0, 'no GET is sent after the kill switch');
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }

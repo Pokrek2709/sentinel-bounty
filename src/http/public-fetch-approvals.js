@@ -7,9 +7,11 @@
 // `fetch --mint-approval` after the operator has seen the preview,
 // and spent by `fetch --approve-token <token>`. It is:
 //
-//   - bound to ONE exact URL, ONE target, ONE scope fingerprint
-//     (a token minted for another URL is a binding mismatch, never
-//     silently accepted);
+//   - bound to ONE exact URL, ONE target, ONE scope fingerprint,
+//     AND ONE transport (round 127, B6: null = direct, or the
+//     pinned egress proxy — a token minted for one transport
+//     cannot be spent on the other, because the two paths trust
+//     different things);
 //   - single-use: the first presentation consumes it, even when the
 //     fetch then fails (a DNS failure burns the approval, exactly
 //     like the in-process gate — the round-90 judgment call);
@@ -89,6 +91,28 @@ function requireFingerprint(value) {
   return fingerprint;
 }
 
+// The transport a token is bound to (round 127, B6): null means
+// direct, { host, port } means proxy mode. Entries minted before
+// round 127 carry no proxy field and read as null (direct).
+// The shape is validated, never the allowlist — the allowlist is
+// enforced where the flag is parsed, not in the store.
+function requireProxyBinding(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    fail('PUBLIC_FETCH_APPROVAL_STORE_CORRUPT', 'Approval entry has no valid proxy binding.');
+  }
+  const host = requireString(value.host, 'proxy.host', 200);
+  if (!Number.isInteger(value.port) || value.port < 1 || value.port > 65535) {
+    fail('PUBLIC_FETCH_APPROVAL_STORE_CORRUPT', 'Approval entry has no valid proxy binding.');
+  }
+  return Object.freeze({ host, port: value.port });
+}
+
+function sameProxyBinding(a, b) {
+  if (a === null || b === null) return a === b;
+  return a.host === b.host && a.port === b.port;
+}
+
 function validateApprovalEntry(entry) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
     fail('PUBLIC_FETCH_APPROVAL_STORE_CORRUPT', 'Approval entry must be an object.');
@@ -99,6 +123,7 @@ function validateApprovalEntry(entry) {
   const targetId = requireString(entry.target_id, 'target_id', 200);
   const url = requireString(entry.url, 'url');
   const scopeFingerprint = requireFingerprint(entry.scope_fingerprint);
+  const proxy = requireProxyBinding(entry.proxy);
   if (!Number.isInteger(entry.created_at) || !Number.isInteger(entry.expires_at)) {
     fail('PUBLIC_FETCH_APPROVAL_STORE_CORRUPT', 'Approval entry has no valid timestamps.');
   }
@@ -110,6 +135,7 @@ function validateApprovalEntry(entry) {
     target_id: targetId,
     url,
     scope_fingerprint: scopeFingerprint,
+    proxy,
     estimated_requests: 1,
     created_at: entry.created_at,
     expires_at: entry.expires_at,
@@ -219,14 +245,19 @@ function hashToken(token) {
 }
 
 // Mints a one-time approval token bound to one exact URL, target,
-// and scope fingerprint. Returns the plaintext token ONCE — the
-// caller prints it to the operator and never stores it; the file
-// holds only the hash. `now` is injectable for tests.
-async function mintPublicFetchApproval({ storePath, targetId, url, scopeFingerprint, now = Date.now() }) {
+// scope fingerprint, AND transport (round 127, B6): a token minted
+// for direct mode cannot be spent through the proxy, and a token
+// minted for proxy mode cannot be spent direct — the two paths
+// trust different things, so the preview the operator approved
+// must match the fetch that runs. Returns the plaintext token
+// ONCE — the caller prints it to the operator and never stores
+// it; the file holds only the hash. `now` is injectable for tests.
+async function mintPublicFetchApproval({ storePath, targetId, url, scopeFingerprint, proxy = null, now = Date.now() }) {
   const binding = {
     target_id: requireString(targetId, 'targetId', 200),
     url: requireString(url, 'url'),
     scope_fingerprint: requireFingerprint(scopeFingerprint),
+    proxy: requireProxyBinding(proxy),
   };
   if (!Number.isInteger(now)) throw new TypeError('now must be an integer millisecond timestamp.');
   const token = crypto.randomBytes(TOKEN_BYTES).toString('hex');
@@ -235,6 +266,7 @@ async function mintPublicFetchApproval({ storePath, targetId, url, scopeFingerpr
     target_id: binding.target_id,
     url: binding.url,
     scope_fingerprint: binding.scope_fingerprint,
+    proxy: binding.proxy,
     estimated_requests: 1,
     created_at: now,
     expires_at: now + TOKEN_TTL_MS,
@@ -254,7 +286,7 @@ async function mintPublicFetchApproval({ storePath, targetId, url, scopeFingerpr
 // The entry is marked consumed and the store rewritten BEFORE the
 // caller runs the fetch: a crash after consume cannot revive the
 // token, and a fetch that then fails (DNS included) still burns it.
-async function consumePublicFetchApproval({ storePath, token, targetId, url, scopeFingerprint, now = Date.now() }) {
+async function consumePublicFetchApproval({ storePath, token, targetId, url, scopeFingerprint, proxy = null, now = Date.now() }) {
   if (typeof token !== 'string' || token.trim() === '') {
     fail('PUBLIC_FETCH_TOKEN_NOT_FOUND', 'No approval token was presented.');
   }
@@ -263,6 +295,7 @@ async function consumePublicFetchApproval({ storePath, token, targetId, url, sco
     target_id: requireString(targetId, 'targetId', 200),
     url: requireString(url, 'url'),
     scope_fingerprint: requireFingerprint(scopeFingerprint),
+    proxy: requireProxyBinding(proxy),
   };
   if (!Number.isInteger(now)) throw new TypeError('now must be an integer millisecond timestamp.');
   const wantedHash = hashToken(presented);
@@ -274,8 +307,8 @@ async function consumePublicFetchApproval({ storePath, token, targetId, url, sco
     if (!entry) {
       fail('PUBLIC_FETCH_TOKEN_NOT_FOUND', 'No approval token matches the presented token.');
     }
-    if (entry.target_id !== binding.target_id || entry.url !== binding.url || entry.scope_fingerprint !== binding.scope_fingerprint) {
-      fail('PUBLIC_FETCH_TOKEN_BINDING_MISMATCH', 'The approval token was minted for a different target, URL, or scope.');
+    if (entry.target_id !== binding.target_id || entry.url !== binding.url || entry.scope_fingerprint !== binding.scope_fingerprint || !sameProxyBinding(entry.proxy, binding.proxy)) {
+      fail('PUBLIC_FETCH_TOKEN_BINDING_MISMATCH', 'The approval token was minted for a different target, URL, scope, or transport.');
     }
     if (now >= entry.expires_at) {
       fail('PUBLIC_FETCH_TOKEN_EXPIRED', 'The approval token has expired.');

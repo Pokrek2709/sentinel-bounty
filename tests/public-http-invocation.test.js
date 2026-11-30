@@ -45,6 +45,9 @@ const {
   mintPublicFetchApprovalFor,
   runPublicFetch,
   renderPreviewText,
+  parseProxyEndpoint,
+  EGRESS_PROXY_HOST,
+  EGRESS_PROXY_PORT,
 } = require('../src/http/public-fetch');
 
 const execFileAsync = promisify(execFile);
@@ -595,4 +598,270 @@ test('public-target store: a fresh lock fails closed, a stale lock is recovered 
   await fs.utimes(lockPath, staleTime, staleTime);
   assert.equal((await addPublicTarget(storePath, entry)).added, true);
   assert.equal((await findPublicTarget(storePath, 'example.com')).host, 'example.com');
+});
+
+// --- proxy mode (round 127) ---------------------------------------------
+
+const EGRESS_PROXY = 'hatch-egress-proxy:3128';
+
+function stubProxyConnect({ errorCode = null } = {}) {
+  let calls = 0;
+  const seen = [];
+  const proxyConnect = ({ proxy, targetHost, targetPort, onSocket, onError }) => {
+    calls += 1;
+    seen.push({ proxy, targetHost, targetPort });
+    const request = new EventEmitter();
+    request.destroy = () => { request.destroyed = true; };
+    process.nextTick(() => {
+      if (errorCode) {
+        const error = new Error(errorCode);
+        error.code = errorCode;
+        onError(error);
+      } else {
+        const fakeSocket = new EventEmitter();
+        fakeSocket.destroy = () => { fakeSocket.destroyed = true; };
+        onSocket(fakeSocket);
+      }
+    });
+    return request;
+  };
+  return { proxyConnect, get calls() { return calls; }, get seen() { return seen; } };
+}
+
+test('parseProxyEndpoint pins the egress proxy exactly (B2)', () => {
+  assert.deepEqual(parseProxyEndpoint('hatch-egress-proxy:3128'), { host: EGRESS_PROXY_HOST, port: EGRESS_PROXY_PORT });
+  assert.equal(EGRESS_PROXY_HOST, 'hatch-egress-proxy');
+  assert.equal(EGRESS_PROXY_PORT, 3128);
+  for (const bad of [
+    'localhost:3128',
+    '169.254.169.254:80',
+    '10.0.0.1:3128',
+    'evil.example:3128',
+    'hatch-egress-proxy:8080',
+    'hatch-egress-proxy:3128/path',
+    'user:pass@hatch-egress-proxy:3128',
+    'hatch-egress-proxy',
+    'bad proxy',
+    '',
+    null,
+    3128,
+  ]) {
+    assert.throws(() => parseProxyEndpoint(bad), RangeError, JSON.stringify(bad));
+  }
+});
+
+test('fetch via proxy: happy path, resolver never called, preview names the proxy', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-pfproxy-');
+  const stateDir = path.join(directory, 'state');
+  await setupTarget(stateDir);
+  const deps = moduleDeps(directory);
+  const connector = stubProxyConnect();
+  const fetched = await runPublicFetch({
+    stateDir,
+    url: 'https://example.com/api/health',
+    approval: { kind: 'interactive', confirm: async () => true },
+    proxy: EGRESS_PROXY,
+    ...deps,
+    proxyConnect: connector.proxyConnect,
+  });
+  assert.equal(fetched.fetched, true);
+  assert.equal(fetched.reason, 'HTTP_COMPLETED');
+  assert.equal(fetched.statusCode, 200);
+  assert.equal(connector.calls, 1);
+  assert.deepEqual(connector.seen[0], { proxy: { host: 'hatch-egress-proxy', port: 3128 }, targetHost: 'example.com', targetPort: 443 });
+  assert.equal(deps.resolver.calls, 0, 'proxy mode never resolves the target directly');
+  assert.equal(deps.transport.requests, 1);
+  const events = await deps.auditLog.readAllEvents();
+  const allowed = events.find((event) => event.event === 'PUBLIC_HTTP_REQUEST_ALLOWED');
+  assert.equal(allowed.details.proxyMode, true);
+  assert.equal(allowed.details.proxyHost, 'hatch-egress-proxy');
+  // The preview the operator sees names the proxy.
+  const previewed = await previewPublicFetch({ stateDir, url: 'https://example.com/api/health', proxy: EGRESS_PROXY, ...deps });
+  assert.equal(previewed.allowed, true);
+  assert.deepEqual(previewed.preview.proxy, { host: 'hatch-egress-proxy', port: 3128 });
+  assert.ok(renderPreviewText(previewed.preview).includes('hatch-egress-proxy:3128'));
+});
+
+test('PROXY_CONFIG_INVALID refuses before approval and the token survives (B5)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-pfproxy-invalid-');
+  const stateDir = path.join(directory, 'state');
+  await setupTarget(stateDir);
+  let now = Date.now();
+  const deps = moduleDeps(directory, { clock: () => now });
+  const minted = await mintPublicFetchApprovalFor({ stateDir, url: 'https://example.com/api/health', ...deps });
+  assert.equal(minted.minted, true);
+  // A bad proxy value is refused before the token is read.
+  const refused = await runPublicFetch({
+    stateDir,
+    url: 'https://example.com/api/health',
+    approval: { kind: 'token', token: minted.token },
+    proxy: 'bad proxy',
+    ...deps,
+  });
+  assert.equal(refused.fetched, false);
+  assert.equal(refused.reason, 'PROXY_CONFIG_INVALID');
+  assert.equal(deps.transport.requests, 0);
+  // The same token is still spendable afterwards.
+  const fetched = await runPublicFetch({ stateDir, url: 'https://example.com/api/health', approval: { kind: 'token', token: minted.token }, ...deps });
+  assert.equal(fetched.fetched, true);
+  assert.equal(fetched.reason, 'HTTP_COMPLETED');
+});
+
+test('approval tokens are bound to the transport (B6)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-pfproxy-binding-');
+  const stateDir = path.join(directory, 'state');
+  await setupTarget(stateDir);
+  let now = Date.now();
+  const deps = moduleDeps(directory, { clock: () => now });
+  const connector = stubProxyConnect();
+  // Minted for proxy, spent direct: mismatch.
+  const proxyMinted = await mintPublicFetchApprovalFor({ stateDir, url: 'https://example.com/api/health', proxy: EGRESS_PROXY, ...deps });
+  assert.equal(proxyMinted.minted, true);
+  assert.deepEqual(proxyMinted.preview.proxy, { host: 'hatch-egress-proxy', port: 3128 });
+  const directSpend = await runPublicFetch({ stateDir, url: 'https://example.com/api/health', approval: { kind: 'token', token: proxyMinted.token }, ...deps });
+  assert.equal(directSpend.fetched, false);
+  assert.equal(directSpend.reason, 'PUBLIC_FETCH_TOKEN_BINDING_MISMATCH');
+  assert.equal(deps.transport.requests, 0);
+  // Minted direct, spent via proxy: mismatch.
+  const directMinted = await mintPublicFetchApprovalFor({ stateDir, url: 'https://example.com/api/health', ...deps });
+  assert.equal(directMinted.minted, true);
+  const proxySpend = await runPublicFetch({
+    stateDir,
+    url: 'https://example.com/api/health',
+    approval: { kind: 'token', token: directMinted.token },
+    proxy: EGRESS_PROXY,
+    ...deps,
+    proxyConnect: connector.proxyConnect,
+  });
+  assert.equal(proxySpend.fetched, false);
+  assert.equal(proxySpend.reason, 'PUBLIC_FETCH_TOKEN_BINDING_MISMATCH');
+  assert.equal(connector.calls, 0, 'the mismatch is caught before any network activity');
+  // Minted for proxy, spent via proxy: matches.
+  const proxyMinted2 = await mintPublicFetchApprovalFor({ stateDir, url: 'https://example.com/api/health', proxy: EGRESS_PROXY, ...deps });
+  const proxySpend2 = await runPublicFetch({
+    stateDir,
+    url: 'https://example.com/api/health',
+    approval: { kind: 'token', token: proxyMinted2.token },
+    proxy: EGRESS_PROXY,
+    ...deps,
+    proxyConnect: connector.proxyConnect,
+  });
+  assert.equal(proxySpend2.fetched, true);
+  assert.equal(proxySpend2.reason, 'HTTP_COMPLETED');
+});
+
+test('non-default port is refused at preview, before any approval (B3)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-pfproxy-port-');
+  const stateDir = path.join(directory, 'state');
+  await setupTarget(stateDir);
+  const deps = moduleDeps(directory);
+  const previewed = await previewPublicFetch({ stateDir, url: 'https://example.com:8443/api/health', ...deps });
+  assert.equal(previewed.allowed, false);
+  assert.equal(previewed.reason, 'NON_DEFAULT_PORT');
+  const minted = await mintPublicFetchApprovalFor({ stateDir, url: 'https://example.com:8443/api/health', ...deps });
+  assert.equal(minted.minted, false);
+  assert.equal(minted.reason, 'NON_DEFAULT_PORT');
+});
+
+test('trailing-dot hostname is refused at preview, before any approval (N6)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-pfproxy-dot-');
+  const stateDir = path.join(directory, 'state');
+  await setupTarget(stateDir);
+  const deps = moduleDeps(directory);
+  const previewed = await previewPublicFetch({ stateDir, url: 'https://example.com./api/health', ...deps });
+  assert.equal(previewed.allowed, false);
+  assert.equal(previewed.reason, 'INVALID_URL');
+});
+
+test('bracketed IPv6 literal is refused at preview (B1)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-pfproxy-v6-');
+  const stateDir = path.join(directory, 'state');
+  await setupTarget(stateDir);
+  const deps = moduleDeps(directory);
+  for (const url of ['https://[::1]/api/health', 'https://[::ffff:7f00:1]/api/health']) {
+    const previewed = await previewPublicFetch({ stateDir, url, ...deps });
+    assert.equal(previewed.allowed, false, url);
+    assert.equal(previewed.reason, 'INVALID_URL', url);
+  }
+});
+
+test('no proxy credential is ever read or sent by the fetch path (M3 grep guard)', async () => {
+  // The guard checks code patterns, not mere mentions: comments
+  // may name the variables to document the prohibition, but no
+  // code may read them (process.env.HTTP_PROXY / HTTPS_PROXY /
+  // ALL_PROXY, quoted or unquoted) or send a Proxy-Authorization
+  // header (any casing).
+  const repoRoot = path.resolve(__dirname, '..');
+  const files = [
+    path.join(repoRoot, 'src', 'http', 'public-http-adapter.js'),
+    path.join(repoRoot, 'src', 'http', 'public-fetch.js'),
+    path.join(repoRoot, 'src', 'http', 'public-fetch-approvals.js'),
+    path.join(repoRoot, 'bin', 'sentinel.js'),
+  ];
+  for (const file of files) {
+    const text = await fs.readFile(file, 'utf8');
+    for (const pattern of [
+      'process.env.HTTP_PROXY',
+      'process.env.HTTPS_PROXY',
+      'process.env.ALL_PROXY',
+      "process.env['HTTP_PROXY']",
+      'process.env["HTTP_PROXY"]',
+      "process.env['HTTPS_PROXY']",
+      'process.env["HTTPS_PROXY"]',
+      "'HTTP_PROXY'",
+      '"HTTP_PROXY"',
+      "'HTTPS_PROXY'",
+      '"HTTPS_PROXY"',
+      'Proxy-Authorization',
+      'proxy-authorization',
+    ]) {
+      assert.equal(text.includes(pattern), false, `${path.basename(file)} must not contain ${pattern}`);
+    }
+  }
+});
+
+test('a hostile --proxy value never reaches the audit log (M3)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-pfproxy-audit-');
+  const stateDir = path.join(directory, 'state');
+  await setupTarget(stateDir);
+  const deps = moduleDeps(directory);
+  for (const hostile of ['evil.example:3128', 'user:pass@hatch-egress-proxy:3128']) {
+    const refused = await runPublicFetch({
+      stateDir,
+      url: 'https://example.com/api/health',
+      approval: { kind: 'interactive', confirm: async () => true },
+      proxy: hostile,
+      ...deps,
+    });
+    assert.equal(refused.fetched, false, hostile);
+    assert.equal(refused.reason, 'PROXY_CONFIG_INVALID', hostile);
+  }
+  const events = await deps.auditLog.readAllEvents();
+  const serialized = JSON.stringify(events);
+  assert.equal(serialized.includes('evil.example'), false, 'the raw proxy value must not be logged');
+  assert.equal(serialized.includes('user:pass'), false, 'a credential-like proxy value must not be logged');
+});
+
+test('a transport error forwards its code, so HTTP_ERROR is diagnosable (round 127)', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-pfproxy-errcode-');
+  const stateDir = path.join(directory, 'state');
+  await setupTarget(stateDir);
+  const failingTransport = {
+    requestGet: () => {
+      const request = new EventEmitter();
+      request.destroy = () => {};
+      process.nextTick(() => request.emit('error', Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })));
+      return request;
+    },
+  };
+  const deps = moduleDeps(directory, { transport: failingTransport });
+  const fetched = await runPublicFetch({
+    stateDir,
+    url: 'https://example.com/api/health',
+    approval: { kind: 'interactive', confirm: async () => true },
+    ...deps,
+  });
+  assert.equal(fetched.fetched, false);
+  assert.equal(fetched.reason, 'HTTP_ERROR');
+  assert.equal(fetched.errorCode, 'ECONNRESET');
 });

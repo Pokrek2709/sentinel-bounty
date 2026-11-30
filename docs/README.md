@@ -43,6 +43,7 @@ Every document in `docs/`, with one line each. Start with [adapt-to-agent](adapt
 ## Track C — real-target audit
 
 - [egress-cgnat-fetch-block-v1](egress-cgnat-fetch-block-v1.md) — First-real-fetch environmental block (round 126): the VM's DNS maps every hostname to CGNAT egress-proxy addresses and the adapter refuses CGNAT by design, so no host can pass the DNS gate from this VM; full evidence, the decision needed, and what was deliberately not done; for operators and reviewers of the first-real-fetch gate.
+- [proxy-aware-fetch-v1](proxy-aware-fetch-v1.md) — Proxy-aware fetch mode (round 127, user chose option 1): fetch through the pinned platform egress proxy (hatch-egress-proxy:3128) with the direct DNS gate unchanged; trust model, evidence, the second-pass Security Architect review (B1–B6, M1–M4) and the fixes applied before the first live fetch; for operators and reviewers of the first-real-fetch gate.
 - [track-c-report-standard-v1](track-c-report-standard-v1.md) — Track C submission-report standard (round 126, user-set): English, strict security-report structure, every claim evidenced, no filler/hype/emoji; the binding standard for every finding submitted to a bounty program and for the Track C audit section of the round report; for operators writing a submission.
 
 ## Finding pipeline (phases 5–7, fixtures only)

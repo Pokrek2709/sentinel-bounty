@@ -34,7 +34,11 @@ function normalizeDomain(value, field) {
   const raw = requireNonEmptyString(value, field).toLowerCase().replace(/\.$/, '');
   const wildcard = raw.startsWith('*.');
   const hostname = wildcard ? raw.slice(2) : raw;
-  if (!hostname || raw.includes('*', wildcard ? 1 : 0) || net.isIP(hostname)) {
+  // A bracketed literal ([::1]) slips past net.isIP, which sees
+  // the brackets: strip them before the check (round 127, B1).
+  // A bracketed literal is never a valid DNS hostname here.
+  const bareHostname = hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
+  if (!hostname || raw.includes('*', wildcard ? 1 : 0) || net.isIP(bareHostname)) {
     fail(`${field} must be a DNS hostname or a leading wildcard DNS hostname.`);
   }
   try {
@@ -93,7 +97,20 @@ function normalizeUrl(value, field) {
     fail(`${field} must be an absolute URL.`);
   }
   if (!['http:', 'https:'].includes(parsed.protocol)) fail(`${field} must use http or https.`);
-  if (parsed.username || parsed.password || net.isIP(parsed.hostname)) fail(`${field} must not contain credentials or an IP address.`);
+  if (parsed.username || parsed.password) fail(`${field} must not contain credentials or an IP address.`);
+  // A bracketed literal ([::1]) slips past net.isIP, which sees
+  // the brackets: strip them before the check (round 127, B1).
+  // Without this, [::1] registers and — with proxy mode skipping
+  // direct DNS — the only control catching it is gone.
+  const bareHostname = parsed.hostname.startsWith('[') && parsed.hostname.endsWith(']')
+    ? parsed.hostname.slice(1, -1)
+    : parsed.hostname;
+  if (net.isIP(bareHostname)) fail(`${field} must not contain credentials or an IP address.`);
+  // A trailing dot is refused outright: target lookup strips it
+  // but the adapter's exact host match does not, so a dotted URL
+  // would mint an approval and then burn it on a refusal
+  // (round 127, N6).
+  if (parsed.hostname.endsWith('.')) fail(`${field} must not contain a trailing dot in the hostname.`);
   return {
     protocol: parsed.protocol,
     hostname: parsed.hostname.toLowerCase(),
