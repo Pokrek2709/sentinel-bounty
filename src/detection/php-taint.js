@@ -128,7 +128,36 @@
 //     to aliased sinks, because the binding proves the
 //     call IS the sink.
 // A direct sink with a clean judged value is NOT
-// reported. One raw hit per distinct sink site.
+// reported. One raw hit per distinct sink site. A raw hit
+// may also carry `form` (set by the detector's
+// checkSink): the command-execution detector sets
+// `form: 'backtick'` for a backtick-operator hit, so its
+// finding can say the operator, not the function call;
+// other detectors leave it undefined and their findings
+// are unchanged.
+//
+// The backtick operator is a sink shape, not a Call: the
+// parser wraps a backtick string in a `Backtick` node
+// (round 133) and the analyzer judges it in `analyzeExpr`
+// like an Include node — the detector's checkSink decides
+// whether the node is a sink at all, so the include and
+// unserialize predicates (which answer only for their own
+// node types) are unaffected.
+//
+// Function-name resolution is case-insensitive (round
+// 133): `resolveChain` lowercases the resolved chain, the
+// `use function` binding keys are lowercased at
+// registration and the lookup lowercases its key, and the
+// `unset` / `isset` / `empty` checks lowercase the
+// callee name, because PHP function names are
+// case-insensitive — an uppercase sink call is the same
+// sink, an uppercase sanitizer call cleanses, and an
+// alias declared in one case and called in another is
+// the same binding. The pre-fix analyzer matched
+// case-sensitively, so `UNSERIALIZE(...)` was missed and
+// `INTVAL(...)` did not cleanse; both are now fixed, with
+// tests in the unserialize and include suites pinning the
+// corrected behavior.
 //
 // Safety properties (tested, not assumed): a raw hit
 // carries only the sink name, position, kind, and a
@@ -183,19 +212,30 @@ function memberChain(node) {
 // chain (leading `\`) never resolves through bindings —
 // it already names the global function — and the leading
 // backslash is stripped. An unbound first segment
-// resolves to itself.
+// resolves to itself. The returned chain is lowercased:
+// PHP function names are case-insensitive, so a sink
+// written `SHELL_EXEC(...)`, a sanitizer written
+// `ESCAPESHELLARG(...)`, and a guard written
+// `IN_ARRAY(...)` all resolve to their lowercase
+// canonical names (round 133: the pre-fix analyzer
+// matched case-sensitively, so an uppercase sink call
+// was missed entirely and an uppercase sanitizer call
+// did not cleanse — probed against tainted-unserialize
+// before the fix). Class names in a member chain are
+// not matched by any PHP consumer, so lowercasing the
+// whole chain is safe here.
 function resolveChain(chain, bindings) {
   if (!chain) return null;
-  if (chain.startsWith('\\')) return chain.slice(1);
+  if (chain.startsWith('\\')) return chain.slice(1).toLowerCase();
   const dot = chain.indexOf('.');
   const sep = chain.indexOf('::');
   let end = chain.length;
   if (dot !== -1) end = Math.min(end, dot);
   if (sep !== -1) end = Math.min(end, sep);
   const first = chain.slice(0, end);
-  const bound = bindings.get(first);
-  if (bound === undefined) return chain;
-  return bound + chain.slice(end);
+  const bound = bindings.get(first.toLowerCase());
+  if (bound === undefined) return chain.toLowerCase();
+  return (bound + chain.slice(end)).toLowerCase();
 }
 
 // The Variable node at the root of an attribute /
@@ -352,7 +392,13 @@ class PhpTaintAnalyzer {
         for (const entry of stmt.names) {
           const local = entry.alias
             || entry.name.split('\\').pop();
-          this.bindings.set(local, entry.name);
+          // Binding keys are lowercased: PHP `use
+          // function` local names are case-insensitive,
+          // so an alias declared `as se` and called
+          // `SE(...)` is the same binding (round 133 —
+          // the pre-fix lookup was case-sensitive and
+          // missed the call entirely).
+          this.bindings.set(local.toLowerCase(), entry.name);
         }
         continue;
       }
@@ -702,6 +748,37 @@ class PhpTaintAnalyzer {
               column: hit.column,
               chain: valueTaint.chain,
               functionName: state.functionName,
+              form: hit.form,
+            });
+          }
+        }
+        return valueTaint;
+      }
+      case 'Backtick': {
+        // The backtick operator is the shell-execution
+        // operator (identical to shell_exec()): the
+        // detector's checkSink decides whether this
+        // Backtick node is a sink at all (only the
+        // command-execution detector answers — the
+        // include and unserialize predicates return null
+        // for a non-Call / non-Include node). The
+        // judged value is the interpolated string's
+        // taint, and the node's own taint is the command
+        // output's taint.
+        const hit = this.config.checkSink(node, state);
+        const valueTaint = this.analyzeExpr(node.value, state, depth);
+        if (hit) {
+          const guarded = this.config.useGuards
+            && isGuardedExpr(hit.judged, state.guards);
+          if (!guarded && valueTaint.tainted) {
+            this.addFinding({
+              sink: hit.sink,
+              kind: hit.kind,
+              line: hit.line,
+              column: hit.column,
+              chain: valueTaint.chain,
+              functionName: state.functionName,
+              form: hit.form,
             });
           }
         }
@@ -887,6 +964,7 @@ class PhpTaintAnalyzer {
           column: hit.column,
           chain: judgedTaint.chain,
           functionName: state.functionName,
+          form: hit.form,
         });
       }
       return judgedTaint;
@@ -918,13 +996,13 @@ class PhpTaintAnalyzer {
     // Python engine's Delete); `isset` / `empty` are
     // boolean tests — their arguments were analyzed
     // above for nested sinks, and they return clean.
-    if (func.type === 'Name' && func.id === 'unset') {
+    if (func.type === 'Name' && func.id.toLowerCase() === 'unset') {
       for (const arg of node.args || []) {
         if (arg && arg.type === 'Variable') state.env.delete(arg.name);
       }
       return CLEAN;
     }
-    if (func.type === 'Name' && (func.id === 'isset' || func.id === 'empty')) {
+    if (func.type === 'Name' && (func.id.toLowerCase() === 'isset' || func.id.toLowerCase() === 'empty')) {
       return CLEAN;
     }
 

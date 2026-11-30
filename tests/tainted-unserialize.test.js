@@ -147,6 +147,16 @@ test('detector: a method named unserialize is not a sink', () => {
   assert.equal(detect('<?php $o = Foo::unserialize($_POST["d"]); ?>').length, 0);
 });
 
+test('detector: sink and sanitizer names resolve case-insensitively', () => {
+  assert.equal(detect('<?php $o = UNSERIALIZE($_POST["d"]); ?>').length, 1,
+    'UNSERIALIZE is the same sink — PHP function names are case-insensitive (round 133 analyzer fix)');
+  assert.equal(detect('<?php $o = Unserialize($_POST["d"]); ?>').length, 1);
+  assert.equal(detect('<?php $o = unserialize(INTVAL($_POST["d"])); ?>').length, 0,
+    'INTVAL cleanses (round 133 analyzer fix)');
+  assert.equal(detect('<?php $o = Foo\\UNSERIALIZE($_POST["d"]); ?>').length, 0,
+    'a qualified name is still not a sink');
+});
+
 test('detector: allow-list guards do NOT apply to unserialize', () => {
   assert.equal(detect('<?php $d = $_POST["d"]; if (in_array($d, $allowed, true)) { $o = unserialize($d); } ?>').length, 1,
     'checking the data against a list does not make deserializing it safe');

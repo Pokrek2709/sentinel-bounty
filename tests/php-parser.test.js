@@ -209,8 +209,19 @@ test('parser: string interpolation', () => {
   assert.equal(plain[1].value.value.type, 'Constant');
   assert.equal(plain[1].value.value.kind, 'string');
 
+  // A backtick string is the shell-execution operator,
+  // so the parser wraps it in a Backtick node (round
+  // 133) instead of a plain JoinedStr / Constant — the
+  // analyzer judges its contents as a command. A
+  // double-quoted string stays a JoinedStr.
   const backtick = parses('<?php $a = `ls $dir`; ?>').body[0].value.value;
-  assert.equal(backtick.type, 'JoinedStr');
+  assert.equal(backtick.type, 'Backtick');
+  assert.equal(backtick.value.type, 'JoinedStr');
+  const backtickPlain = parses('<?php $a = `id`; ?>').body[0].value.value;
+  assert.equal(backtickPlain.type, 'Backtick');
+  assert.equal(backtickPlain.value.type, 'Constant');
+  const dquoted = parses('<?php $a = "ls $dir"; ?>').body[0].value.value;
+  assert.equal(dquoted.type, 'JoinedStr');
 });
 
 test('parser: declarations and misc statements', () => {

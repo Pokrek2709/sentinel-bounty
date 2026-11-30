@@ -1611,3 +1611,58 @@ reproducible benchmark `scripts/bench-detect.cjs`:
   shadowing the builtin are out of scope / a documented
   false positive. Documented in
   `docs/detection-tainted-py-eval-exec-v1.md`.
+
+## 23. Round-133 addendum (2026-11-30) — the third PHP detector
+
+- **Tainted PHP command execution
+  (`tainted-php-command-execution`, CWE-78, severity high):**
+  tainted data reaching `shell_exec` / `exec` / `system` /
+  `passthru` / `popen` / `proc_open` (argument 0, the
+  command string, or the named keyword `command:` — every
+  one of the six names its first parameter `command`) or
+  the backtick operator (reported under sink `shell_exec`
+  with `form: 'backtick'`). Only argument 0 is judged: a
+  tainted second argument is data, not a command. Sources,
+  taint flow, and alias resolution are the include /
+  unserialize model's. The `proc_open` array gate cleans
+  only an array command (no shell — the elements are
+  passed literally as argv). Sanitizers are
+  `escapeshellarg` / `escapeshellcmd` (the canonical PHP
+  shell quoters, the exact counterparts of Python's
+  `shlex.quote` / `shlex.join`) + scalar `intval` /
+  `floatval` / `boolval` and the `(int)` / `(float)` /
+  `(bool)` casts; `(string)`, `strval`, `addslashes`,
+  `htmlspecialchars`, and `json_encode` / `json_decode`
+  do NOT cleanse. Allow-list guards do NOT apply (the
+  analyzer cannot verify the allow-list is a trusted
+  constant, so a guard would be unsound). `pcntl_exec`
+  (no shell) and variable function calls are out of scope.
+  Documented in
+  `docs/detection-tainted-php-command-execution-v1.md`.
+- **Shared PHP analyzer fixes in this round
+  (`src/detection/php-taint.js`, `src/detection/php-parser.js`):**
+  (a) function-name resolution is now case-insensitive —
+  `resolveChain` lowercases the resolved chain, `use
+  function` binding keys are lowercased at registration
+  with a lowercased lookup, and the `unset` / `isset` /
+  `empty` checks lowercase the callee name — because PHP
+  function names are case-insensitive. The pre-fix
+  analyzer matched case-sensitively, so `UNSERIALIZE(...)`
+  was missed entirely, `INTVAL(...)` did not cleanse, and
+  a `use function` alias declared in one case and called
+  in another was missed entirely — all three probed
+  against the live detectors before the fix, all three
+  now fixed, with tests pinning the corrected behavior in
+  the include and unserialize suites. (b) The backtick
+  operator is a sink shape: the parser wraps a backtick
+  string in a `Backtick` node (a double-quoted string
+  stays a plain `Constant` / `JoinedStr`), and the
+  analyzer judges it in `analyzeExpr` like an Include
+  node — the detector's checkSink decides whether the
+  node is a sink at all, so the include and unserialize
+  predicates are unaffected; raw hits may carry an
+  optional `form` field (only the command-execution
+  detector sets it). Total detectors 34 (5 regex + 13
+  JavaScript + 10 Solidity + 3 Python + 3 PHP);
+  `all-js` remains a pseudo-detector, not a
+  thirty-fifth one.

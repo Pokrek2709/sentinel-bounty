@@ -132,6 +132,15 @@ test('detector: sanitizers cleanse the path', () => {
     'an unknown call does not cleanse');
 });
 
+test('detector: sink and sanitizer names resolve case-insensitively', () => {
+  assert.equal(detect('<?php INCLUDE $_GET["f"]; ?>').length, 1,
+    'INCLUDE is the same sink — PHP function names are case-insensitive (round 133 analyzer fix)');
+  assert.equal(detect('<?php include BASENAME($_GET["f"]); ?>').length, 0,
+    'BASENAME cleanses (round 133 analyzer fix)');
+  assert.equal(detect('<?php $f = $_GET["f"]; if (IN_ARRAY($f, $allowed, true)) { include $f; } ?>').length, 0,
+    'IN_ARRAY guards (round 133 analyzer fix)');
+});
+
 test('detector: in_array strict guard cleans the consequent branch', () => {
   const guarded = detect('<?php $f = $_GET["f"]; if (in_array($f, $allowed, true)) { include $f; } ?>');
   assert.equal(guarded.length, 0);

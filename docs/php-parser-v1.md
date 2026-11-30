@@ -68,7 +68,12 @@ a blocker for this round.
   with `->prop` / `[...]` chains — fragments are re-tokenized like
   the Python parser's f-strings, positions approximate; a quote
   inside an interpolation, `"{$_GET["p"]}"`, does not terminate
-  the outer string), array literals `[]` / `array()` (with keys,
+  the outer string). A backtick string is the shell-execution
+  operator, so since round 133 it parses to a `Backtick` node
+  wrapping the inner `Constant` / `JoinedStr` (a double-quoted
+  string stays a plain `Constant` / `JoinedStr` — it executes
+  nothing); the analyzer judges a `Backtick` node's contents as
+  a command. Array literals `[]` / `array()` (with keys,
   spread, trailing commas), casts (`(int)` / `(float)` / `(bool)` /
   `(array)` / `(string)` / `(object)` / `(unset)` / `(binary)`),
   `new`, `clone`, `instanceof`, ternary (including the short `?:`

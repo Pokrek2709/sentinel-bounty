@@ -1621,7 +1621,17 @@ class Parser {
       if (token.kind === 'single') {
         return { type: 'Constant', value: token.value, kind: 'string', line: token.line, column: token.column };
       }
-      return this.parseInterpolatedString(token);
+      const inner = this.parseInterpolatedString(token);
+      // A backtick string is the shell-execution operator
+      // (identical to shell_exec() in PHP), so it is kept
+      // as its own node instead of a plain string: the
+      // analyzer judges its interpolated contents as a
+      // command. A double-quoted string stays a plain
+      // Constant / JoinedStr — it executes nothing.
+      if (token.kind === 'backtick') {
+        return { type: 'Backtick', value: inner, line: token.line, column: token.column };
+      }
+      return inner;
     }
     if (token.type === 'variable') {
       this.next();
