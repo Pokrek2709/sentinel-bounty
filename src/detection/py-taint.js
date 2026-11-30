@@ -81,13 +81,17 @@
 //
 // A sink call is reported in two kinds:
 //   - 'tainted-arg': a direct member call (`pickle.loads`)
-//     whose judged argument is tainted.
+//     whose judged argument is tainted — and likewise an
+//     UNBOUND bare name that is itself a sink (`eval(code)`
+//     with no binding: the builtin), which judges its
+//     argument the same way.
 //   - 'aliased-call': a sink reached through a name
 //     binding (`from pickle import loads`, `ld =
 //     pickle.loads`) — reported with ANY argument, the
 //     same rule the JavaScript engine applies to aliased
 //     sinks, because the binding proves the call IS the
-//     sink.
+//     sink. A bare name with no binding is NOT an alias,
+//     so it does not get the any-argument rule.
 // A direct sink call with a clean argument is NOT
 // reported. A per-sink options gate (config.optionsGate,
 // returning true when the call is clean — the `yaml.load`
@@ -749,7 +753,23 @@ class PyTaintAnalyzer {
     // argument index / keyword).
     const hit = this.config.checkSink(node, state);
     if (hit) {
-      const isAliased = func.type === 'Name';
+      // A bare-name hit is an alias ONLY when the name is
+      // bound to the sink (`from builtins import eval`,
+      // `e = eval`) — the binding proves the call IS the
+      // sink, so it reports with any argument. An
+      // UNBOUND bare name that is itself a sink
+      // (`eval(code)` with no binding — the builtin) is a
+      // direct sink call: it reports only when its judged
+      // argument is tainted, exactly like a member call.
+      // This is the JavaScript engine's rule
+      // (checkSinkCall: an alias is judged first, and an
+      // unaliased bare sink falls through to the direct
+      // path). It matters only for detectors whose sink
+      // table holds bare names (`eval` / `exec`): the
+      // pickle and command-execution tables hold no bare
+      // names, so their bare-name hits always arrive
+      // through a binding and their behavior is unchanged.
+      const isAliased = func.type === 'Name' && state.bindings.has(func.id);
       // Analyze every argument (nested sink calls
       // inside arguments are real calls too).
       const argTaints = node.args.map((arg) => this.analyzeExpr(arg, state, depth));

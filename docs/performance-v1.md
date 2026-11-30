@@ -138,7 +138,7 @@ Error semantics (documented, not identical to the concatenation
   errors name `all-js`, per-config errors name their own
   detector.
 - `all-js` is a JavaScript-only pseudo-detector, NOT a
-  thirty-second detector: the regex detectors and the
+  thirty-fourth detector: the regex detectors and the
   Solidity/Python/PHP detectors are not part of it. Each of the
   13 detector modules exports its `CONFIG` (round 120) so
   `all-js` reuses the configs instead of duplicating them.

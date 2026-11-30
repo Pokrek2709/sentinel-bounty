@@ -113,9 +113,19 @@ extracted from the pickle detector in round 130) and its limits
 the program path only, the `subprocess` shell gate, and the
 narrower sanitizer set (`shlex.quote` cleans; `str` / `repr` /
 `json.loads` / `.decode()` do not) — are documented in
-`docs/detection-tainted-py-command-execution-v1.md`.
+`docs/detection-tainted-py-command-execution-v1.md`. A third
+Python detector, `tainted-py-eval-exec` (CWE-94, round 132),
+shares the same analyzer and its limits — no options gate (a
+restricted globals dict does not cleanse), only scalar
+sanitizers, `compile` alone not a sink, dynamic dispatch out
+of scope, a shadowing user-defined `eval` / `exec` a
+documented false positive — are documented in
+`docs/detection-tainted-py-eval-exec-v1.md`.
 
 ## Next step
 
-Round 116: the PHP subset parser + tainted include/unserialize —
-the fourth language on the same pattern.
+The third PHP detector — command execution on `shell_exec` /
+`exec` / `system` / `passthru` / `popen` / `proc_open`
+(CWE-78), the PHP counterpart of the round-130 Python
+detector. (The earlier next step here, round 116's PHP subset
+parser + tainted include/unserialize, is done.)

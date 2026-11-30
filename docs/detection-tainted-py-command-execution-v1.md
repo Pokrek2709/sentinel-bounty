@@ -86,8 +86,12 @@ not a sink (too generic to attribute — the same rule as a bare
 
 ## The subprocess shell gate
 
-`shell` is keyword-only in the `subprocess` API, so only the
-keyword form is checked. The gate returns clean when there is
+`shell` is the 9th positional parameter of the subprocess
+constructors, so it CAN be passed positionally in principle
+— but reaching it requires 8 preceding positional arguments,
+which no real call does, so only the keyword form is checked
+and a positional shell is a documented miss, not a hidden
+false negative. The gate returns clean when there is
 no `shell` keyword (the default is `shell=False`) or when the
 keyword holds a falsy constant (`False`, `0`, `None`, `''`).
 A truthy constant (`True`, `1`) is a shell and is flagged; a
@@ -161,11 +165,11 @@ same attacker string.
 
 ## Next step
 
-The next Python class on the map is `eval` / `exec` taint
+The next Python class on the map was `eval` / `exec` taint
 (CWE-94, code injection) — the deliberate out-of-scope item
-above. The PHP set (2 detectors) still trails Python (2)
-and JavaScript (13); a third PHP detector (e.g. tainted
-`eval` / `include` variants already covered, or a
-command-execution PHP detector on `shell_exec` / `exec` /
-`system` / `passthru` / `popen` / `proc_open`) is the
-other natural breadth step.
+above. It is now closed by round 132
+(`tainted-py-eval-exec`, `docs/detection-tainted-py-eval-exec-v1.md`).
+The PHP set (2 detectors) still trails Python (3) and
+JavaScript (13); a third PHP detector (a command-execution
+PHP detector on `shell_exec` / `exec` / `system` / `passthru` /
+`popen` / `proc_open`) is the other natural breadth step.

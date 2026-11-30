@@ -1487,7 +1487,7 @@ reproducible benchmark `scripts/bench-detect.cjs`:
   and runs all 13 JavaScript parser-based detectors over the same
   AST: 2,399.5 ms vs 6,623.4 ms for the 13 singles on the same
   code (2.76x), 4.33x vs the pre-round singles (10,399.9 ms).
-  It is a pseudo-detector, not a thirty-second one — the regex
+  It is a pseudo-detector, not a thirty-fourth one — the regex
   detectors and the Solidity/Python/PHP detectors are not part of
   it. Each detector module now also exports its `CONFIG` so
   `all-js` reuses the configs instead of duplicating them.
@@ -1567,7 +1567,47 @@ reproducible benchmark `scripts/bench-detect.cjs`:
 - **Still open from §5:** Acorn (vendored) if the JavaScript
   grammar outgrows the subset; a vendored full Python parser
   if the Python detector set outgrows the subset; the next
-  Python class is `eval` / `exec` taint (CWE-94). Total
-  detectors 32 (5 regex + 13 JavaScript + 10 Solidity + 2
-  Python + 2 PHP); `all-js` remains a pseudo-detector, not a
-  thirty-third one.
+  Python class — `eval` / `exec` taint (CWE-94) — is now
+  closed by round 132 (below). Total detectors 33 (5 regex +
+  13 JavaScript + 10 Solidity + 3 Python + 2 PHP);
+  `all-js` remains a pseudo-detector, not a
+  thirty-fourth one.
+
+## 22. Round-132 addendum (2026-11-30) — the third Python detector
+
+- **Shared Python analyzer alias rule fixed
+  (`src/detection/py-taint.js`):** a bare-name hit is an
+  alias ONLY when the name is bound to the sink. An unbound
+  bare name that IS itself a sink (`eval(code)` with no
+  binding — the builtin) is a direct sink call that judges
+  its argument, exactly like a member call. This is the
+  JavaScript engine's rule (`checkSinkCall`: an alias is
+  judged first, and an unaliased bare sink falls through to
+  the direct path). The fix matters only for this round's
+  detector: the pickle and command-execution sink tables
+  hold no bare names, so their bare-name hits always arrive
+  through a binding and their behavior is unchanged — their
+  22 + 36 detector tests (plus the 35 parser tests) pass
+  without modification. The header's two-kinds paragraph now
+  states the distinction.
+- **Tainted Python eval/exec
+  (`tainted-py-eval-exec`, CWE-94, severity high):**
+  tainted data reaching `eval` / `exec` as bare builtins
+  (argument 0, the code string — `eval`'s keyword is
+  `expression`, `exec`'s is `object`), `builtins.eval` /
+  `builtins.exec`, or `__builtins__.eval` /
+  `__builtins__.exec`. Only argument 0 is judged: a tainted
+  globals / locals dict is data, not code. There is no
+  options gate — a restricted globals dict
+  (`eval(code, {"__builtins__": {}})`) is still flagged,
+  because Python sandbox escapes are well documented.
+  Sanitizers are only the scalar producers `int` / `float` /
+  `bool` / `len` / `hash` / `int.from_bytes`; `str` / `repr`
+  / `json.loads` / `json.load` / `.decode()` / `.hex()` /
+  `ast.literal_eval` / `shlex.quote` do NOT cleanse.
+  `compile` alone is not a sink, but taint flows through it
+  into `eval`. Dynamic dispatch (`getattr(builtins,
+  'eval')(code)`) and a user-defined `eval` / `exec`
+  shadowing the builtin are out of scope / a documented
+  false positive. Documented in
+  `docs/detection-tainted-py-eval-exec-v1.md`.

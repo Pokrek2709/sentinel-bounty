@@ -100,6 +100,7 @@ const taintedPickleDetector = require('./tainted-pickle');
 const taintedIncludeDetector = require('./tainted-include');
 const taintedUnserializeDetector = require('./tainted-unserialize');
 const taintedPyCommandExecutionDetector = require('./tainted-py-command-execution');
+const taintedPyEvalExecDetector = require('./tainted-py-eval-exec');
 const solidityReentrancyDetector = require('./solidity-reentrancy');
 const solidityAccessControlDetector = require('./solidity-access-control');
 const solidityUnprotectedInitializerDetector = require('./solidity-unprotected-initializer');
@@ -394,6 +395,14 @@ function runDetector(detector, input, defaults) {
 //     py-taint.js in this round, flagging tainted data
 //     reaching command-execution sinks (CWE-78), source
 //     'tainted-py-command-execution'.
+//   - 'tainted-py-eval-exec' -> the thirty-third real
+//     detector (round 132), the THIRD PYTHON detector —
+//     it runs a separate taint analysis over the Python
+//     subset AST (py-parser.js), NOT the JavaScript taint
+//     engine, sharing the same config-driven analyzer in
+//     py-taint.js, flagging tainted data reaching
+//     code-execution sinks (CWE-94), source
+//     'tainted-py-eval-exec'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -423,6 +432,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'tainted-include') return { detector: taintedIncludeDetector, source: 'tainted-include' };
   if (spec === 'tainted-unserialize') return { detector: taintedUnserializeDetector, source: 'tainted-unserialize' };
   if (spec === 'tainted-py-command-execution') return { detector: taintedPyCommandExecutionDetector, source: 'tainted-py-command-execution' };
+  if (spec === 'tainted-py-eval-exec') return { detector: taintedPyEvalExecDetector, source: 'tainted-py-eval-exec' };
   if (spec === 'solidity-reentrancy') return { detector: solidityReentrancyDetector, source: 'solidity-reentrancy' };
   if (spec === 'solidity-access-control') return { detector: solidityAccessControlDetector, source: 'solidity-access-control' };
   if (spec === 'solidity-unprotected-initializer') return { detector: solidityUnprotectedInitializerDetector, source: 'solidity-unprotected-initializer' };
