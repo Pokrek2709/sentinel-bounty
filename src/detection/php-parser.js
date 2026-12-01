@@ -614,8 +614,16 @@ class Parser {
   }
 
   // A suite after a control header: either a braced
-  // block, or the alternative syntax (`:` statements
-  // until the matching end keyword).
+  // block, the alternative syntax (`:` statements
+  // until the matching end keyword), or — since round
+  // 135 — a single braceless statement (`if ($x)
+  // exit;`, `foreach ($a as $b) foo($b);`). The
+  // braceless form is the commonest PHP control shape
+  // in the wild; the subset parser previously errored
+  // on it, so any record containing one was skipped
+  // entirely (the file-upload detector's early-return
+  // tests had to be written with braces for exactly
+  // this reason).
   parseSuite(endKw) {
     if (this.at('{')) {
       this.next();
@@ -633,8 +641,84 @@ class Parser {
       if (this.at(';')) this.next();
       return body;
     }
-    this.error("expected '{' or ':' after the control header", this.peek());
-    return [];
+    // Braceless single statement: EXACTLY one
+    // statement, no braces, no end keyword — see
+    // parseSingleStatement. `parseStatement` would
+    // swallow a `;`-separated run of simple statements
+    // into the suite, which would wrongly put
+    // unconditional code inside the conditional branch
+    // (and under its consequent-branch guards).
+    return this.parseSingleStatement();
+  }
+
+
+  // Exactly one statement: a compound statement, or a
+  // single simple statement with its `;`. Unlike
+  // parseStatement, this never consumes a second
+  // `;`-separated statement — the braceless suite of a
+  // control construct is exactly one statement in PHP
+  // (`if ($x) foo(); bar();` runs `bar()` whether or
+  // not `$x` holds). The dispatch mirrors
+  // parseStatement; only the simple-statement tail
+  // differs (one statement, then the terminator check
+  // from parseSimpleStatements).
+  parseSingleStatement() {
+    this.skipAttributes();
+    const token = this.peek();
+    if (token.type === 'punct' && token.value === ';') {
+      this.next();
+      return [];
+    }
+    if (token.type === 'name') {
+      const kw = token.value.toLowerCase();
+      switch (kw) {
+        case 'function': return [this.parseFunctionDef()];
+        case 'if': return [this.parseIf()];
+        case 'foreach': return [this.parseForeach()];
+        case 'for': return [this.parseFor()];
+        case 'while': return [this.parseWhile()];
+        case 'do': return [this.parseDoWhile()];
+        case 'switch': return [this.parseSwitch()];
+        case 'try': return [this.parseTry()];
+        case 'declare': return [this.parseDeclare()];
+        case 'namespace': return [this.parseNamespace()];
+        case 'use': return [this.parseUse()];
+        case 'const': return [this.parseConst()];
+        case 'global':
+          return [this.parseGlobalOrStatic()];
+        case 'static':
+          // `static::foo()` is a static call, not a
+          // declaration — fall through to the simple
+          // statement below.
+          if (this.peek(1).value === '::') break;
+          return [this.parseGlobalOrStatic()];
+        case 'class':
+        case 'interface':
+        case 'trait':
+        case 'enum':
+        case 'fn':
+        case 'match':
+        case 'goto':
+          // Same errors as parseStatement — delegate.
+          return this.parseStatement();
+        default:
+          break;
+      }
+    }
+    const node = this.parseSimpleStatement();
+    if (this.at(';')) this.next();
+    else if (this.atCloseTag()) this.next();
+    else if (this.at('}') || this.atEof() || this.atType('open')) {
+      // Fine — the caller closes the block / segment.
+    } else if (this.peek().type === 'name'
+      && (SIMPLE_STATEMENT_TERMINATORS.has(this.peek().value.toLowerCase())
+        || COMPOUND_STATEMENT_KEYWORDS.has(this.peek().value.toLowerCase()))) {
+      // Fine — a structural or compound keyword the
+      // caller handles (see parseSimpleStatements).
+    } else {
+      this.error('expected ";" after the statement', this.peek());
+    }
+    return [node];
   }
 
 

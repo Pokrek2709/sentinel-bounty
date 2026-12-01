@@ -1666,3 +1666,99 @@ reproducible benchmark `scripts/bench-detect.cjs`:
   JavaScript + 10 Solidity + 3 Python + 3 PHP);
   `all-js` remains a pseudo-detector, not a
   thirty-fifth one.
+
+## 25. Round-135 addendum (2026-12-01) — the fourth and fifth PHP detectors
+
+- **Tainted PHP file upload
+  (`tainted-php-file-upload`, CWE-434, severity high):**
+  tainted data reaching `move_uploaded_file` (the
+  destination, positional argument 1, or the named
+  keyword `to:` — the temporary filename, argument 0,
+  is never judged). Sources, taint flow, and alias
+  resolution are the include / unserialize /
+  command-execution model's. Sanitizers are only the
+  scalar producers `intval` / `floatval` / `boolval`
+  and the `(int)` / `(float)` / `(bool)` casts;
+  `basename()` does NOT cleanse (it strips directory
+  components but the attacker-chosen extension
+  survives), neither does `pathinfo(...,
+  PATHINFO_EXTENSION)`. Allow-list guards DO apply
+  (strict `in_array`, `array_key_exists`,
+  `isset($allowed[$x])` in an enclosing `if`, as in
+  the include detector). The early-return guard shape
+  is not modeled, and an extension check on a derived
+  variable does not guard the destination — both
+  documented false-positive classes. `copy()` /
+  `rename()` with a `$_FILES` tmp_name and variable
+  function calls are out of scope. Documented in
+  `docs/detection-tainted-php-file-upload-v1.md`.
+- **Tainted PHP SQL injection
+  (`tainted-php-sql-injection`, CWE-89, severity high):**
+  tainted data reaching SQL query sinks — mysqli / PDO /
+  generic `$db` method calls (`query` / `exec` /
+  `multi_query` / `real_query` / `prepare`, judged
+  argument 0, on receivers `mysqli` / `db` / `pdo` /
+  `conn` / `connection` / `link` / `dbh` / `database`,
+  including `$this->db->...`) and the procedural
+  `mysqli_query` / `mysqli_multi_query` /
+  `mysqli_prepare` / `mysqli_real_query` (judged
+  argument 1, the connection is argument 0),
+  `mysql_query` / `mysql_unbuffered_query` (judged
+  argument 0), and `mysql_db_query` (judged argument
+  1), or the named keyword `query:`. Sources, taint
+  flow, and alias resolution are the other PHP
+  detectors' model. A parameterized query (a constant
+  SQL string plus a parameter array) is clean, because
+  only the judged argument is judged. `prepare` IS a
+  sink here — a tainted query string handed to
+  `prepare` is SQL injection (unlike the JavaScript
+  `tainted-sql` detector, round 103, which left
+  `prepare` out as future work); `$stmt->execute()` is
+  NOT a sink (bound parameters), nor is a static
+  `DB::query()` call. Sanitizers are only the scalar
+  producers `intval` / `floatval` / `boolval` and the
+  `(int)` / `(float)` / `(bool)` casts;
+  `mysqli_real_escape_string` / `PDO::quote` /
+  `addslashes` do NOT cleanse (escaping is context-
+  and charset-dependent; the safe pattern is a
+  parameterized query — a documented false-positive
+  class). Allow-list guards DO apply (the include
+  detector's guard model, covering a table/column
+  identifier interpolated after an allow-list check).
+  Documented in
+  `docs/detection-tainted-php-sql-injection-v1.md`.
+- **Aliased-call / constant interaction, fixed in both
+  detectors' predicates (no analyzer change):** the
+  shared analyzer counts a Constant as guarded, which
+  would suppress an `aliased-call` whose judged value
+  is a literal constant — but the alias rule reports
+  with ANY argument (the binding proves the call IS the
+  sink). Both predicates therefore null a statically
+  constant judged value for aliased calls (literal, a
+  concatenation of literals, or an interpolated string
+  with no interpolated parts — the `isStaticConstant`
+  helper), so the guard check does not apply to it; a
+  tainted or guarded judged value passes through
+  unchanged, so its chain (and a real allow-list guard
+  on it) still behave as for a direct call. The
+  file-upload detector first pinned the suppression as
+  correct behavior, then was corrected in-round by the
+  coordinator's second-pass review for consistency with
+  the SQL detector and with the command-execution
+  detector's pinned `se("ls")` case.
+- **Shared PHP parser fix in this round
+  (`src/detection/php-parser.js`):** braceless
+  single-statement suites now parse — `if ($x) exit;`,
+  `foreach ($a as $b) foo($b);`, `while ($x) foo();`,
+  `do foo(); while ($x);`, `for (...) foo();` — via a
+  new `parseSingleStatement` (exactly ONE statement;
+  `parseStatement` would swallow a `;`-separated run
+  into the suite, wrongly putting unconditional code
+  inside the conditional branch and under its
+  consequent-branch guards). The subset parser
+  previously errored on this, the commonest PHP control
+  shape in the wild, so any record containing one was
+  skipped entirely. Total detectors 36 (5 regex + 13
+  JavaScript + 10 Solidity + 3 Python + 5 PHP);
+  `all-js` remains a pseudo-detector, not a
+  thirty-seventh one.

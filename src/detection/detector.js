@@ -102,6 +102,8 @@ const taintedUnserializeDetector = require('./tainted-unserialize');
 const taintedPyCommandExecutionDetector = require('./tainted-py-command-execution');
 const taintedPyEvalExecDetector = require('./tainted-py-eval-exec');
 const taintedPhpCommandExecutionDetector = require('./tainted-php-command-execution');
+const taintedPhpFileUploadDetector = require('./tainted-php-file-upload');
+const taintedPhpSqlInjectionDetector = require('./tainted-php-sql-injection');
 const solidityReentrancyDetector = require('./solidity-reentrancy');
 const solidityAccessControlDetector = require('./solidity-access-control');
 const solidityUnprotectedInitializerDetector = require('./solidity-unprotected-initializer');
@@ -412,6 +414,22 @@ function runDetector(detector, input, defaults) {
 //     config-driven analyzer in php-taint.js, flagging
 //     tainted data reaching command-execution sinks
 //     (CWE-78), source 'tainted-php-command-execution'.
+//   - 'tainted-php-file-upload' -> the thirty-fifth
+//     real detector (round 135), the FOURTH PHP
+//     detector — it runs a separate taint analysis over
+//     the PHP subset AST (php-parser.js), NOT the
+//     JavaScript taint engine, sharing the same
+//     config-driven analyzer in php-taint.js, flagging
+//     tainted data reaching `move_uploaded_file`
+//     (CWE-434), source 'tainted-php-file-upload'.
+//   - 'tainted-php-sql-injection' -> the thirty-sixth
+//     real detector (round 135), the FIFTH PHP
+//     detector — it runs a separate taint analysis over
+//     the PHP subset AST (php-parser.js), NOT the
+//     JavaScript taint engine, sharing the same
+//     config-driven analyzer in php-taint.js, flagging
+//     tainted data reaching SQL query sinks (CWE-89),
+//     source 'tainted-php-sql-injection'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -443,6 +461,8 @@ function getDetector(spec, skillRoot) {
   if (spec === 'tainted-py-command-execution') return { detector: taintedPyCommandExecutionDetector, source: 'tainted-py-command-execution' };
   if (spec === 'tainted-py-eval-exec') return { detector: taintedPyEvalExecDetector, source: 'tainted-py-eval-exec' };
   if (spec === 'tainted-php-command-execution') return { detector: taintedPhpCommandExecutionDetector, source: 'tainted-php-command-execution' };
+  if (spec === 'tainted-php-file-upload') return { detector: taintedPhpFileUploadDetector, source: 'tainted-php-file-upload' };
+  if (spec === 'tainted-php-sql-injection') return { detector: taintedPhpSqlInjectionDetector, source: 'tainted-php-sql-injection' };
   if (spec === 'solidity-reentrancy') return { detector: solidityReentrancyDetector, source: 'solidity-reentrancy' };
   if (spec === 'solidity-access-control') return { detector: solidityAccessControlDetector, source: 'solidity-access-control' };
   if (spec === 'solidity-unprotected-initializer') return { detector: solidityUnprotectedInitializerDetector, source: 'solidity-unprotected-initializer' };

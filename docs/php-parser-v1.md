@@ -131,6 +131,29 @@ a blocker for this round.
   per PHP semantics; the taint analyzer treats a bare
   `unserialize` with no binding as the global sink.
 
+## Round-135 addendum — braceless single-statement suites
+
+Since round 135, a control construct's suite may be a
+single braceless statement — `if ($x) exit;`,
+`foreach ($a as $b) foo($b);`, `while ($x) foo();`,
+`do foo(); while ($x);`, `for (...) foo();` — parsed by
+`parseSuite` via a new `parseSingleStatement`. The suite
+is exactly ONE statement: a following `;`-separated
+statement is never swallowed into it (`if ($x) foo();
+bar();` runs `bar()` unconditionally, as in PHP). The
+naive implementation (`parseStatement`) would have
+swallowed the run — `parseSimpleStatements` consumes a
+whole `;`-separated line — wrongly putting unconditional
+code inside the conditional branch and under its
+consequent-branch guards (a false negative for a sink
+after a guarding `if`). The subset parser previously
+errored on the braceless form entirely ("expected '{'
+or ':'"), so any record containing one was skipped;
+braceless `if` with an early return (`if (!guard) exit;`)
+is the commonest PHP guard shape in the wild. Pinned by
+`tests/php-parser.test.js` ("braceless
+single-statement suites (round 135)").
+
 ## Examples
 
 ```php

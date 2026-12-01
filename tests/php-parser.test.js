@@ -150,6 +150,59 @@ test('parser: control flow, braced and alternative', () => {
   assert.deepEqual(multiCatch.handlers[0].types, ['A', 'B']);
 });
 
+test('parser: braceless single-statement suites (round 135)', () => {
+  // The commonest PHP control shape in the wild — the
+  // subset parser previously errored on it ("expected
+  // '{' or ':'"), so any record containing one was
+  // skipped entirely. A suite is exactly one statement.
+  const ifNode = parses('<?php if ($x) exit; ?>').body[0];
+  assert.equal(ifNode.type, 'If');
+  assert.equal(ifNode.body.length, 1);
+  // `exit` parses as an expression statement wrapping
+  // an Exit node.
+  assert.equal(ifNode.body[0].type, 'Expr');
+  assert.equal(ifNode.body[0].value.type, 'Exit');
+
+  const ifElse = parses('<?php if ($x) foo(); else bar(); ?>').body[0];
+  assert.equal(ifElse.type, 'If');
+  assert.equal(ifElse.body.length, 1);
+  assert.equal(ifElse.orelse.length, 1);
+  assert.equal(ifElse.orelse[0].type, 'Expr');
+
+  const nested = parses('<?php if ($x) if ($y) foo(); ?>').body[0];
+  assert.equal(nested.type, 'If');
+  assert.equal(nested.body.length, 1);
+  assert.equal(nested.body[0].type, 'If');
+
+  const foreachNode = parses('<?php foreach ($a as $b) foo($b); ?>').body[0];
+  assert.equal(foreachNode.type, 'Foreach');
+  assert.equal(foreachNode.body.length, 1);
+
+  const whileNode = parses('<?php while ($x) foo(); ?>').body[0];
+  assert.equal(whileNode.type, 'While');
+  assert.equal(whileNode.body.length, 1);
+
+  const doWhile = parses('<?php do foo(); while ($x); ?>').body[0];
+  assert.equal(doWhile.type, 'DoWhile');
+  assert.equal(doWhile.body.length, 1);
+
+  const forNode = parses('<?php for ($i = 0; $i < 3; $i++) foo($i); ?>').body[0];
+  assert.equal(forNode.type, 'For');
+  assert.equal(forNode.body.length, 1);
+
+  // The statement after a braceless suite still parses
+  // as the next statement, not part of the suite — and
+  // the suite itself holds exactly one statement.
+  const after = parses('<?php if ($x) foo(); bar(); ?>').body;
+  assert.equal(after.length, 2);
+  assert.equal(after[0].type, 'If');
+  assert.equal(after[0].body.length, 1);
+  assert.equal(after[1].type, 'Expr');
+  const afterForeach = parses('<?php foreach ($a as $b) foo($b); bar(); ?>').body;
+  assert.equal(afterForeach.length, 2);
+  assert.equal(afterForeach[0].body.length, 1);
+});
+
 test('parser: expressions', () => {
   const cmp = parses('<?php $a = $x <=> $y; $b = $x <= $y; ?>').body;
   assert.equal(cmp[0].value.value.type, 'Compare');
