@@ -128,7 +128,7 @@ function usage() {
     '  sentinel report stats <report.json> [--json]',
     '  sentinel report render <report.json> --format markdown|json|html|csv|summary|jsonl [--out <file>]',
     '  sentinel report-diff <old-report.json> <new-report.json> [--format markdown|json] [--out <diff.md>]',
-    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|all-js|tainted-pickle|tainted-include|tainted-unserialize|tainted-py-command-execution|tainted-py-eval-exec|tainted-php-command-execution|tainted-php-file-upload|tainted-php-sql-injection|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
+    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|all-js|tainted-pickle|tainted-include|tainted-unserialize|tainted-py-command-execution|tainted-py-eval-exec|tainted-php-command-execution|tainted-php-file-upload|tainted-php-sql-injection|tainted-py-ssrf|tainted-php-path-traversal|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
     '  sentinel verify-install [--state-dir <path>] [--skill-dir <path>] [--fix]',
     '',
     'The checker performs no network requests and does not invoke security tools.',
@@ -1763,6 +1763,24 @@ async function runDetect(args) {
   // sinks — mysqli / PDO / generic `$db` method calls
   // and the procedural `mysqli_*` / `mysql_*`
   // functions (CWE-89), one finding per sink site,
+  // never carrying a literal value;
+  // `tainted-py-ssrf` (round 137) is the
+  // thirty-seventh real detector and the FOURTH PYTHON
+  // detector — it runs a separate taint analysis over
+  // the Python subset AST, NOT the JavaScript taint
+  // engine, flagging tainted data reaching SSRF sinks
+  // (`requests.*`, `urllib.request.urlopen`, the
+  // `http.client` connection constructors) (CWE-918),
+  // one finding per sink site, never carrying a
+  // literal value;
+  // `tainted-php-path-traversal` (round 137) is the
+  // thirty-eighth real detector and the SIXTH PHP
+  // detector — it runs a separate taint analysis over
+  // the PHP subset AST, NOT the JavaScript taint
+  // engine, flagging tainted data reaching filesystem
+  // path sinks (`fopen` / `readfile` /
+  // `file_get_contents` / `file_put_contents` /
+  // `unlink`) (CWE-22), one finding per sink site,
   // never carrying a literal value; a path loads
   // a custom detector module
   // from inside the skill directory (refused with a named

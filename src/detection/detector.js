@@ -101,9 +101,11 @@ const taintedIncludeDetector = require('./tainted-include');
 const taintedUnserializeDetector = require('./tainted-unserialize');
 const taintedPyCommandExecutionDetector = require('./tainted-py-command-execution');
 const taintedPyEvalExecDetector = require('./tainted-py-eval-exec');
+const taintedPySsrfDetector = require('./tainted-py-ssrf');
 const taintedPhpCommandExecutionDetector = require('./tainted-php-command-execution');
 const taintedPhpFileUploadDetector = require('./tainted-php-file-upload');
 const taintedPhpSqlInjectionDetector = require('./tainted-php-sql-injection');
+const taintedPhpPathTraversalDetector = require('./tainted-php-path-traversal');
 const solidityReentrancyDetector = require('./solidity-reentrancy');
 const solidityAccessControlDetector = require('./solidity-access-control');
 const solidityUnprotectedInitializerDetector = require('./solidity-unprotected-initializer');
@@ -430,6 +432,22 @@ function runDetector(detector, input, defaults) {
 //     config-driven analyzer in php-taint.js, flagging
 //     tainted data reaching SQL query sinks (CWE-89),
 //     source 'tainted-php-sql-injection'.
+//   - 'tainted-py-ssrf' -> the thirty-seventh real
+//     detector (round 137), the FOURTH PYTHON detector
+//     — it runs a separate taint analysis over the
+//     Python subset AST (py-parser.js), NOT the
+//     JavaScript taint engine, sharing the same
+//     config-driven analyzer in py-taint.js, flagging
+//     tainted data reaching SSRF sinks (CWE-918),
+//     source 'tainted-py-ssrf'.
+//   - 'tainted-php-path-traversal' -> the thirty-eighth
+//     real detector (round 137), the SIXTH PHP
+//     detector — it runs a separate taint analysis over
+//     the PHP subset AST (php-parser.js), NOT the
+//     JavaScript taint engine, sharing the same
+//     config-driven analyzer in php-taint.js, flagging
+//     tainted data reaching filesystem path sinks
+//     (CWE-22), source 'tainted-php-path-traversal'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -460,9 +478,11 @@ function getDetector(spec, skillRoot) {
   if (spec === 'tainted-unserialize') return { detector: taintedUnserializeDetector, source: 'tainted-unserialize' };
   if (spec === 'tainted-py-command-execution') return { detector: taintedPyCommandExecutionDetector, source: 'tainted-py-command-execution' };
   if (spec === 'tainted-py-eval-exec') return { detector: taintedPyEvalExecDetector, source: 'tainted-py-eval-exec' };
+  if (spec === 'tainted-py-ssrf') return { detector: taintedPySsrfDetector, source: 'tainted-py-ssrf' };
   if (spec === 'tainted-php-command-execution') return { detector: taintedPhpCommandExecutionDetector, source: 'tainted-php-command-execution' };
   if (spec === 'tainted-php-file-upload') return { detector: taintedPhpFileUploadDetector, source: 'tainted-php-file-upload' };
   if (spec === 'tainted-php-sql-injection') return { detector: taintedPhpSqlInjectionDetector, source: 'tainted-php-sql-injection' };
+  if (spec === 'tainted-php-path-traversal') return { detector: taintedPhpPathTraversalDetector, source: 'tainted-php-path-traversal' };
   if (spec === 'solidity-reentrancy') return { detector: solidityReentrancyDetector, source: 'solidity-reentrancy' };
   if (spec === 'solidity-access-control') return { detector: solidityAccessControlDetector, source: 'solidity-access-control' };
   if (spec === 'solidity-unprotected-initializer') return { detector: solidityUnprotectedInitializerDetector, source: 'solidity-unprotected-initializer' };

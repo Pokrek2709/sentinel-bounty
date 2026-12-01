@@ -229,7 +229,10 @@ class PyTaintAnalyzer {
     this.functions = new Map();
     // Module-level import bindings: local name ->
     // dotted target ('pickle', 'pickle.loads',
-    // 'flask.request', 'sys.argv', ...).
+    // 'flask.request', 'sys.argv', ...). A plain
+    // `import a.b` binds the top-level name `a` to `a`
+    // (round 137 fix); an `as` alias binds the full
+    // dotted module.
     this.bindings = new Map();
     this.collectDefinitions(program.body);
     // Module-level alias bindings from assignments
@@ -257,7 +260,21 @@ class PyTaintAnalyzer {
       }
       if (stmt.type === 'Import') {
         for (const entry of stmt.names) {
-          this.bindings.set(entry.alias || entry.module.split('.')[0], entry.module);
+          // A plain `import a.b` binds the TOP-LEVEL name
+          // `a` (Python binds `a`, not `a.b`) — so the
+          // chain `a.b.f` resolves to itself. Only an
+          // `as` alias binds the full dotted module
+          // (`import a.b as ab` -> `ab` is `a.b`). The
+          // old binding (`a` -> `a.b`) double-prefixed
+          // every dotted chain (`a.b.f` ->
+          // `a.b.b.f`), so no sink under a dotted module
+          // (`urllib.request.urlopen`,
+          // `http.client.HTTPConnection`) ever resolved
+          // from a plain import (round 137 fix).
+          this.bindings.set(
+            entry.alias || entry.module.split('.')[0],
+            entry.alias ? entry.module : entry.module.split('.')[0],
+          );
         }
         continue;
       }
@@ -304,7 +321,14 @@ class PyTaintAnalyzer {
       if (!stmt || typeof stmt !== 'object') continue;
       if (stmt.type === 'Import') {
         for (const entry of stmt.names) {
-          bindings.set(entry.alias || entry.module.split('.')[0], entry.module);
+          // Same top-level binding rule as the
+          // module-level table above (round 137 fix):
+          // plain `import a.b` binds `a`, an `as` alias
+          // binds the full dotted module.
+          bindings.set(
+            entry.alias || entry.module.split('.')[0],
+            entry.alias ? entry.module : entry.module.split('.')[0],
+          );
         }
         continue;
       }

@@ -1762,3 +1762,67 @@ reproducible benchmark `scripts/bench-detect.cjs`:
   JavaScript + 10 Solidity + 3 Python + 5 PHP);
   `all-js` remains a pseudo-detector, not a
   thirty-seventh one.
+
+## 26. Round-137 addendum (2026-12-02) — the fourth Python and sixth PHP detectors
+
+- **New detector 1** (`tainted-py-ssrf`, CWE-918,
+  severity high): SSRF sinks — `requests.get` / `post`
+  / `put` / `delete` (judged argument 0, the URL),
+  `requests.request` (judged argument 1 — argument 0 is
+  the HTTP method), `urllib.request.urlopen` (judged
+  argument 0), and the `http.client.HTTPConnection` /
+  `HTTPSConnection` constructors (judged argument 0,
+  the host). Sources are the shared Python model
+  (parameters, `input()`, `sys.argv`, Flask `request`);
+  `os.environ` is NOT a source. Sanitizers are only
+  the scalar producers; `str` / `repr` / `json.loads` /
+  `urlparse` do NOT cleanse (URL validation /
+  allow-listing is not modeled — a documented
+  false-positive class). No options gate. The
+  `http.client` `.request()` method and
+  `requests.Session().get(...)` are out of scope
+  (documented misses). Documented in
+  `docs/detection-tainted-py-ssrf-v1.md`.
+- **New detector 2** (`tainted-php-path-traversal`,
+  CWE-22, severity high): filesystem path sinks —
+  `fopen` / `readfile` / `file_get_contents` /
+  `file_put_contents` / `unlink` (judged argument 0,
+  the path, or the named keyword `filename:`). Sources
+  are the shared PHP model (parameters, superglobals
+  `$_GET` / `$_POST` / `$_REQUEST` / `$_COOKIE` /
+  `$_FILES`, `file_get_contents('php://input')`).
+  `file_get_contents('php://input')` is dual-role: a
+  source, never a sink — the predicate returns null
+  for the literal argument so an aliased source call
+  is not reported under the round-135 alias rule.
+  Sanitizers are only the scalar producers;
+  `basename()` does NOT cleanse (the filename stays
+  attacker-chosen — a documented conservative
+  over-report) and `realpath()` does NOT cleanse
+  (canonicalization only). Allow-list guards DO apply;
+  the early-return guard shape is not modeled (a
+  documented false-positive class). `copy()` /
+  `rename()`, `file()`, directory-listing and metadata
+  calls, handle reads, and variable function calls are
+  out of scope. Documented in
+  `docs/detection-tainted-php-path-traversal-v1.md`.
+- **Shared Python analyzer fix in this round
+  (`src/detection/py-taint.js`):** a plain
+  `import a.b` now binds the TOP-LEVEL name (`a` ->
+  `a`, matching Python semantics) in both the
+  module-level `collectDefinitions` and the
+  per-function `collectFunctionImports`; an `as` alias
+  still binds the full dotted module. Before the fix,
+  the binding was `a` -> `a.b`, so `resolveChain`
+  double-prefixed every dotted chain
+  (`urllib.request.urlopen` ->
+  `urllib.request.request.urlopen`) and no sink under a
+  dotted module ever resolved from a plain import —
+  the SSRF builder pinned this as a documented miss
+  and the coordinator fixed it in-round (detector +
+  tests + doc updated to pin the fix). No other
+  Python detector uses a dotted import, so no behavior
+  changed for them (full Python suite 189 tests, 0
+  fail). Total detectors 38 (5 regex + 13 JavaScript
+  + 10 Solidity + 4 Python + 6 PHP); `all-js` remains
+  a pseudo-detector, not a thirty-ninth one.
