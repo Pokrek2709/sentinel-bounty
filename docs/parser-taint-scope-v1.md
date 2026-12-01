@@ -1826,3 +1826,61 @@ reproducible benchmark `scripts/bench-detect.cjs`:
   fail). Total detectors 38 (5 regex + 13 JavaScript
   + 10 Solidity + 4 Python + 6 PHP); `all-js` remains
   a pseudo-detector, not a thirty-ninth one.
+
+## 27. Round-139 addendum (2026-12-02) — the eleventh Solidity and fifth Python detectors
+
+- **New detector 1** (`solidity-unchecked-erc20-transfer`,
+  CWE-252, severity high): an ERC20 `transfer` /
+  `transferFrom` call whose return value is never
+  checked in the same function or modifier body — the
+  class the unchecked-call detector (round 112)
+  deliberately left out of scope. Sinks are
+  `transfer` with >= 2 arguments and `transferFrom`
+  with >= 3 arguments, on any receiver (the parser
+  carries no type info); the argument-count rule is
+  what excludes the ETH `.transfer` shape (1 argument,
+  reverts on failure). The check model is the
+  unchecked-call detector's verbatim (require / assert
+  argument, if / while / do-while / for test, direct
+  return, assigned-then-checked in the same body; a
+  tuple declaration binds only its first named
+  element). `approve` and the low-level calls are out
+  of scope. A receiver that is not a token, and a token
+  that always reverts, are false positives by design.
+  Documented in
+  `docs/detection-solidity-unchecked-erc20-transfer-v1.md`.
+- **New detector 2** (`tainted-py-xpath`, CWE-643,
+  severity high): XPath evaluation sinks —
+  `lxml.etree.XPath` (judged argument 0, the
+  expression) and `elementpath.select` (judged
+  argument 1 — argument 0 is the root), resolving in
+  every import form (plain dotted, from-import,
+  aliased) after the round-137 import-binding fix.
+  Sources are the shared Python model (parameters,
+  `input()`, `sys.argv`, Flask `request`);
+  `os.environ` is NOT a source. Sanitizers are only
+  the scalar producers; `str` / `repr` / `json.loads` /
+  `.decode()` do NOT cleanse. No options gate. The
+  `.xpath()` method on a tree or element object is out
+  of scope (no resolvable import-bound member chain —
+  a documented miss, and the commonest real-world
+  XPath shape). `lxml.etree.XPath` counts as a sink
+  because it returns a callable evaluator whose query
+  is fixed at compile time, unlike the JavaScript
+  detector's excluded `xpath.parse` (an inert AST) —
+  a deliberate, documented judgment; the builder
+  recorded the residual doubt explicitly (the
+  evaluator may never be called), and the finding
+  stays `potential` until out-of-band verification.
+  An aliased `select` call reports with any argument
+  (the alias rule cannot see which argument is
+  judged) — a documented false-positive class. LDAP
+  was considered for the Python slot and rejected:
+  every canonical LDAP API is a method on a
+  connection object, so no LDAP sink resolves — it
+  stays future work pending method resolution in the
+  analyzer. Documented in
+  `docs/detection-tainted-py-xpath-v1.md`. Total
+  detectors 40 (5 regex + 13 JavaScript + 11 Solidity
+  + 5 Python + 6 PHP); `all-js` remains a
+  pseudo-detector, not a forty-first one.

@@ -102,6 +102,7 @@ const taintedUnserializeDetector = require('./tainted-unserialize');
 const taintedPyCommandExecutionDetector = require('./tainted-py-command-execution');
 const taintedPyEvalExecDetector = require('./tainted-py-eval-exec');
 const taintedPySsrfDetector = require('./tainted-py-ssrf');
+const taintedPyXpathDetector = require('./tainted-py-xpath');
 const taintedPhpCommandExecutionDetector = require('./tainted-php-command-execution');
 const taintedPhpFileUploadDetector = require('./tainted-php-file-upload');
 const taintedPhpSqlInjectionDetector = require('./tainted-php-sql-injection');
@@ -116,6 +117,7 @@ const solidityOracleDependenceDetector = require('./solidity-oracle-dependence')
 const soliditySignatureReplayDetector = require('./solidity-signature-replay');
 const solidityUncheckedCallDetector = require('./solidity-unchecked-call');
 const solidityCrossFunctionReentrancyDetector = require('./solidity-cross-function-reentrancy');
+const solidityUncheckedErc20TransferDetector = require('./solidity-unchecked-erc20-transfer');
 
 // The skill root: src/detection/detector.js sits two levels below it.
 const DEFAULT_SKILL_ROOT = path.resolve(__dirname, '..', '..');
@@ -448,6 +450,23 @@ function runDetector(detector, input, defaults) {
 //     config-driven analyzer in php-taint.js, flagging
 //     tainted data reaching filesystem path sinks
 //     (CWE-22), source 'tainted-php-path-traversal'.
+//   - 'solidity-unchecked-erc20-transfer' -> the
+//     thirty-ninth real detector (round 139), the
+//     ELEVENTH SOLIDITY detector — it runs a separate
+//     analysis over the Solidity subset AST
+//     (sol-parser.js), NOT the JavaScript taint engine,
+//     flagging an ERC20 `transfer` / `transferFrom`
+//     call whose return value is never checked in the
+//     same function or modifier body (CWE-252), source
+//     'solidity-unchecked-erc20-transfer'.
+//   - 'tainted-py-xpath' -> the fortieth real detector
+//     (round 139), the FIFTH PYTHON detector — it runs
+//     a separate taint analysis over the Python subset
+//     AST (py-parser.js), NOT the JavaScript taint
+//     engine, sharing the same config-driven analyzer
+//     in py-taint.js, flagging tainted data reaching
+//     XPath evaluation sinks (CWE-643), source
+//     'tainted-py-xpath'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -479,6 +498,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'tainted-py-command-execution') return { detector: taintedPyCommandExecutionDetector, source: 'tainted-py-command-execution' };
   if (spec === 'tainted-py-eval-exec') return { detector: taintedPyEvalExecDetector, source: 'tainted-py-eval-exec' };
   if (spec === 'tainted-py-ssrf') return { detector: taintedPySsrfDetector, source: 'tainted-py-ssrf' };
+  if (spec === 'tainted-py-xpath') return { detector: taintedPyXpathDetector, source: 'tainted-py-xpath' };
   if (spec === 'tainted-php-command-execution') return { detector: taintedPhpCommandExecutionDetector, source: 'tainted-php-command-execution' };
   if (spec === 'tainted-php-file-upload') return { detector: taintedPhpFileUploadDetector, source: 'tainted-php-file-upload' };
   if (spec === 'tainted-php-sql-injection') return { detector: taintedPhpSqlInjectionDetector, source: 'tainted-php-sql-injection' };
@@ -493,6 +513,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'solidity-signature-replay') return { detector: soliditySignatureReplayDetector, source: 'solidity-signature-replay' };
   if (spec === 'solidity-unchecked-call') return { detector: solidityUncheckedCallDetector, source: 'solidity-unchecked-call' };
   if (spec === 'solidity-cross-function-reentrancy') return { detector: solidityCrossFunctionReentrancyDetector, source: 'solidity-cross-function-reentrancy' };
+  if (spec === 'solidity-unchecked-erc20-transfer') return { detector: solidityUncheckedErc20TransferDetector, source: 'solidity-unchecked-erc20-transfer' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');
