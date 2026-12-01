@@ -1,10 +1,12 @@
-# Track C submission-report standard v1 (round 126, 2026-11-29)
+# Track C submission-report standard v2 (2026-12-02)
 
 Binding standard for every Track C submission report — the email
 sent to a bounty program — and for the Track C portion of the
-round's capability report. Set by the user 29 Nov ~19:05 WIB:
-reports must read as if written by a professional security
-researcher, not as generic AI output.
+round's capability report. Set by the user 29 Nov ~19:05 WIB
+(v1: reports must read as if written by a professional security
+researcher, not as generic AI output) and **tightened by the user
+2 Des 2026 (v2: every rule below is checkable — a report that
+fails any check is not submitted, no exceptions)**.
 
 ## Language
 
@@ -14,10 +16,15 @@ English. The report goes to the program's security team.
 
 Every submitted finding follows this structure, in this order:
 
-1. **Title** — one line, the vulnerability class and the affected
-   function or component. No marketing language.
-2. **Severity** — the program's own severity scale, with the
-   one-sentence reason it fits that level.
+1. **Title** — one line naming the exact function AND the exact
+   flaw ("Reentrancy in `withdraw()` lets a caller drain the
+   same balance twice"). A class-only title ("Reentrancy in
+   Pool") is not a title — rewrite it.
+2. **Severity** — the program's own severity scale. Quote the
+   program's severity definition verbatim, then map EACH of its
+   elements to demonstrated evidence. If any element is
+   unproven, the severity drops one level. No severity is
+   argued from the vulnerability's name.
 3. **Summary** — two to four sentences: what is wrong, where,
    and what an attacker gains. Nothing else.
 4. **Impact** — measured and concrete: who loses what, under
@@ -30,24 +37,68 @@ Every submitted finding follows this structure, in this order:
 6. **Root cause** — the mechanism, in code terms: which check
    is missing, which ordering is wrong, which assumption fails.
    Cite the lines.
-7. **Proof of concept** — reproduction steps the team can run,
-   plus the observed output (transaction hash, test output, or
-   trace). A finding without a reproducible PoC is not submitted.
+7. **Proof of concept** — reproduction steps the team can run
+   VERBATIM (exact commands, exact inputs, exact environment:
+   commit, toolchain version), plus the observed output
+   (transaction hash, test output, or trace). A PoC that cannot
+   be followed word-for-word is not a PoC. A finding without a
+   reproducible PoC is not submitted.
 8. **Remediation** — the concrete fix, stated as a code change,
    not as advice ("add a check" is not a fix; "require X before
    Y at line N" is).
 9. **References** — audit reports, prior issues, or
    documentation that bear on the finding, including anything
-   that shows it is NOT a known/duplicate issue.
+   that shows it is NOT a known/duplicate issue. See the
+   duplicate-check rule below.
 10. **Payout address** — the operator-supplied address, only in
     the submitted email, never in the repo or the round report.
 
-## Evidence rule
+## Evidence rule (v2: pinned, not asserted)
 
-Every claim carries its evidence: a code line, a PoC output, or
-a number. A claim with no evidence does not go in the report.
-Severity follows from the demonstrated impact, not from the
-vulnerability's name.
+Every factual sentence carries a pin: a `file:line`, a PoC
+output (tx hash / test output), or a measured number. A claim
+with no pin is deleted, not hedged. "Attackers could drain
+funds" without a PoC showing a drain is not a sentence in this
+report — it is a hypothesis, and hypotheses go in the round's
+working notes, never in the submission.
+
+## Numbers rule (v2)
+
+Any impact claim needs a number or the explicit label
+"unquantified — not measured". "Large amounts", "many users",
+"significant funds", "massive loss" are not numbers and do not
+go in the report. If the amount depends on chain state, state
+the state (block number, TVL at that block) and the arithmetic.
+
+## Duplicate-check rule (v2)
+
+"Not a duplicate" is a claim and needs evidence: list the
+search performed — program's disclosed reports consulted,
+prior audit reports read (name + date), and the date of the
+check. "Checked, no duplicate found" with no list of what was
+checked is not a duplicate check.
+
+## False-positive accounting (v2)
+
+Every detector finding is listed with its verdict and a
+one-line reason. No finding is silently dropped. A finding
+dismissed as a false positive names the exact code fact that
+kills it (line + reason), not a feeling ("looks safe").
+
+## Not-checked section (v2, mandatory)
+
+Every audit report ends with an explicit "Not checked" list:
+inherited dependencies taken as standard implementations,
+deployed bytecode vs fetched source, out-of-scope contracts,
+anything the audit did not touch. Silence about an unchecked
+area is not allowed — the reader must know the boundary.
+
+## Length rule (v2)
+
+Finding prose — excluding code excerpts and PoC output — is at
+most 600 words. If it needs more, it is probably two findings:
+split it. Shorter and sharper beats longer and watery; cut any
+sentence the finding does not need.
 
 ## Anti-slop rules
 
@@ -61,9 +112,40 @@ vulnerability's name.
 - No self-praise ("thorough audit", "comprehensive review").
 - No excessive hedging. State what was proven, what was
   checked and found clean, and what was not checked — each
-  plainly, once.
-- Dense and precise: shorter and sharper beats longer and
-  watery. Cut any sentence the finding does not need.
+  plainly, once. Never stack hedges ("could potentially
+  possibly allow").
+- **Banned phrases (v2) — search the report for each before
+  submitting; any hit is rewritten or deleted:** "it is
+  important to note", "in conclusion", "additionally",
+  "furthermore", "delve", "robust", "seamless",
+  "cutting-edge", "plays a crucial role", "a wide range of",
+  "various", "significantly", "in today's", "delve into",
+  "leverage", "utilize" (use "use"), "in order to" (use "to").
+- **No AI self-reference (v2):** never mention AI, models, or
+  automation in the report, and never name the tools used.
+  The report reads as one researcher's work.
+- **No tool output pasted raw (v2):** detector output is
+  digested into verdicts with reasons; raw JSON/logs go in
+  the round's working files, never in the submission.
+
+## Pre-submit checklist (v2, mechanical — all must pass)
+
+Before any report leaves, the coordinator ticks each item:
+
+1. [ ] Every factual sentence has a pin (file:line, PoC output,
+    or number). Unpinned claims deleted.
+2. [ ] No banned phrase appears (searched, not eyeballed).
+3. [ ] Severity quotes the program's definition and maps each
+    element to evidence.
+4. [ ] PoC rerun from a clean state; commands, inputs, outputs
+    match the report verbatim.
+5. [ ] Duplicate check performed and its search listed.
+6. [ ] Every detector finding listed with verdict + reason.
+7. [ ] "Not checked" section present.
+8. [ ] Finding prose ≤ 600 words (excluding code/PoC output).
+9. [ ] Payout address appears ONLY in the submission email,
+    nowhere in the repo.
+10. [ ] No emoji, no hype, no self-praise, no AI mention.
 
 ## When there is no confirmed finding
 
