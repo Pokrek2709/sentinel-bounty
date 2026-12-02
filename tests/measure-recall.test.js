@@ -22,6 +22,8 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const HARNESS = path.join(REPO_ROOT, 'scripts', 'measure-recall.cjs');
 const FIXTURES = path.join(__dirname, 'fixtures', 'measure-recall');
 const LABELS = path.join(FIXTURES, 'labels.json');
+const RUST_FIXTURES = path.join(__dirname, 'fixtures', 'measure-recall-rust');
+const RUST_LABELS = path.join(RUST_FIXTURES, 'labels.json');
 
 const {
   loadLabels,
@@ -275,4 +277,56 @@ test('measure-recall: parseArgs accepts the long flags and the = form', () => {
     help: true,
   });
   assert.throws(() => parseArgs(['--labels']), /MEASURE_RECALL_USAGE/);
+});
+
+// Location-based match path (round 159, G-08), end to end over
+// the Rust fixture corpus (verbatim copies of the three Rust
+// corpus files, so the line numbers match the real run):
+// transpose caught via location-span, mopa caught via
+// location-single-function, http-reserve still missed with
+// no-finding, and no finding left unknown.
+test('measure-recall G-08: Rust fixture scores 2/3 via the location path, unknown 0', () => {
+  const labels = loadLabels(RUST_LABELS);
+  assert.equal(labels.length, 3);
+  const result = measureRecall(labels, { corpusDir: RUST_FIXTURES });
+
+  assert.deepEqual(result.totals, {
+    labels: 3,
+    measured: 3,
+    no_detector: 0,
+    caught: 2,
+    missed: 1,
+    recall: 2 / 3,
+  });
+  assert.deepEqual(result.by_family.rust, {
+    total: 3,
+    caught: 2,
+    missed: 1,
+    recall: 2 / 3,
+  });
+  assert.deepEqual(result.unknown, []);
+  assert.deepEqual(result.unknown_by_file, {});
+
+  const transpose = byId(result, 'mr-rust-01');
+  assert.equal(transpose.status, 'caught');
+  assert.equal(transpose.reason, null);
+  assert.equal(transpose.findings, 2);
+  assert.equal(transpose.match_path, 'location-span');
+  assert.deepEqual(transpose.matched_finding_lines, [19]);
+  assert.equal(transpose.matched_finding_ids.length, 2);
+
+  const reserve = byId(result, 'mr-rust-02');
+  assert.equal(reserve.status, 'missed');
+  assert.equal(reserve.reason, 'no-finding');
+  assert.equal(reserve.findings, 0);
+  assert.equal(reserve.match_path, null);
+  assert.deepEqual(reserve.matched_finding_lines, []);
+
+  const mopa = byId(result, 'mr-rust-03');
+  assert.equal(mopa.status, 'caught');
+  assert.equal(mopa.reason, null);
+  assert.equal(mopa.findings, 1);
+  assert.equal(mopa.match_path, 'location-single-function');
+  assert.deepEqual(mopa.matched_finding_lines, [23]);
+  assert.equal(mopa.matched_finding_ids.length, 1);
 });

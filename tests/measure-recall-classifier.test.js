@@ -14,7 +14,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { classifyResult } = require('../scripts/measure-recall.cjs');
+const { classifyResult, findingMatchesLabel, findingMatchPath, parseRustFunctionSpans } = require('../scripts/measure-recall.cjs');
 
 function label(file, detector, fn) {
   return { file, 'detector-expected': detector, function: fn === undefined ? null : fn };
@@ -231,4 +231,187 @@ test('classifier precedence: silent-empty > language-mismatch > parse-failure > 
   );
   assert.equal(oversize.reason, 'oversize');
   assert.equal(oversize.limit, 1000000);
+});
+
+// Location-based match path (round 159, G-08). The location
+// path sits beside name-text, never instead of it: a finding
+// matches when an evidence line falls inside the labeled
+// function's span, or — gated on the file holding exactly one
+// function — inside the file's single function span.
+
+const MULTI_FN = [
+  'pub fn alpha(x: usize) -> usize {',
+  '    x + 1',
+  '}',
+  '',
+  'pub fn beta(arr: &[u8], i: usize) -> u8 {',
+  '    arr[i + 1]',
+  '}',
+  '',
+].join('\n');
+
+const SINGLE_FN_RESERVE = [
+  '/// Grow a header map capacity.',
+  'pub fn reserve(current_cap: usize, additional: usize) -> usize {',
+  '    let wanted = current_cap + additional;',
+  '    wanted.next_power_of_two()',
+  '}',
+  '',
+].join('\n');
+
+function rustFinding(detector, line, extra) {
+  return {
+    finding_id: 'rust-test-0000000000000000',
+    discovery_tool: detector,
+    title: 'Rust arithmetic inside square brackets in supplied text',
+    description: '',
+    evidence: [{ type: 'pattern-match', pattern: 'bracket-arithmetic', line, column: 1, match: '[i + 1]' }],
+    ...(extra || {}),
+  };
+}
+
+test('location G-08: span scan finds definitions with qualifiers and generics, ignores comment lines', () => {
+  const content = [
+    '// fn fake() {',
+    '// }',
+    '/// fn doc_fake() {',
+    'pub(crate) async fn real_one<T: Copy>(x: T) -> T {',
+    '    x',
+    '}',
+    '',
+    'pub unsafe extern "C" fn real_two(x: usize) -> usize {',
+    '    x',
+    '}',
+    '',
+  ].join('\n');
+  assert.deepEqual(parseRustFunctionSpans(content), [
+    { name: 'real_one', start: 4, end: 6 },
+    { name: 'real_two', start: 8, end: 10 },
+  ]);
+});
+
+test('location G-08: a body-less trait declaration yields no span', () => {
+  const content = [
+    'trait T {',
+    '    fn no_body(&self);',
+    '    fn with_body(&self) -> u8 {',
+    '        1',
+    '    }',
+    '}',
+    '',
+  ].join('\n');
+  assert.deepEqual(parseRustFunctionSpans(content), [
+    { name: 'with_body', start: 3, end: 5 },
+  ]);
+});
+
+test('location G-08: transpose-style finding matches by location-span', () => {
+  const finding = rustFinding('rust-unchecked-arithmetic', 6);
+  const label = { file: 'x.rs', 'detector-expected': 'rust-unchecked-arithmetic', function: 'beta' };
+  assert.equal(findingMatchPath(finding, label, MULTI_FN), 'location-span');
+  assert.equal(findingMatchesLabel(finding, label, MULTI_FN), true);
+  // Qualified label names match on the last segment.
+  const qualified = { file: 'x.rs', 'detector-expected': 'rust-unchecked-arithmetic', function: 'HeaderMap::reserve' };
+  assert.equal(
+    findingMatchPath(rustFinding('rust-unchecked-arithmetic', 4), qualified, SINGLE_FN_RESERVE),
+    'location-span',
+  );
+});
+
+test('location G-08: mopa-style finding matches by single-function when the label name is absent', () => {
+  const content = [
+    'pub struct TraitObject {',
+    '    pub data: *mut (),',
+    '}',
+    '',
+    '/// VULNERABLE: transmutes to read the data pointer.',
+    'pub unsafe fn downcast_data_ptr<T: ?Sized>(t: &T) -> *mut () {',
+    '    let obj: TraitObject = core::mem::transmute(t);',
+    '    obj.data',
+    '}',
+    '',
+  ].join('\n');
+  const finding = {
+    finding_id: 'rust-transmute-0000000000000000',
+    discovery_tool: 'rust-transmute',
+    title: 'Rust transmute() call in supplied text',
+    description: '',
+    evidence: [{ type: 'pattern-match', pattern: 'transmute', line: 7, column: 39, match: 'transmute(' }],
+  };
+  // The label names downcast_ref_unchecked; the file defines
+  // downcast_data_ptr, so no span lookup can find it — only
+  // the single-function gate catches it.
+  const label = { file: 'x.rs', 'detector-expected': 'rust-transmute', function: 'downcast_ref_unchecked' };
+  assert.deepEqual(parseRustFunctionSpans(content), [{ name: 'downcast_data_ptr', start: 6, end: 9 }]);
+  assert.equal(findingMatchPath(finding, label, content), 'location-single-function');
+  assert.equal(findingMatchesLabel(finding, label, content), true);
+});
+
+test('location G-08 NEGATIVE: a finding inside another function on a multi-function file does not match', () => {
+  // The single-function gate must not fire: the file holds two
+  // spans, and the finding sits in beta, not in alpha.
+  const finding = rustFinding('rust-unchecked-arithmetic', 6);
+  const label = { file: 'x.rs', 'detector-expected': 'rust-unchecked-arithmetic', function: 'alpha' };
+  assert.equal(findingMatchPath(finding, label, MULTI_FN), null);
+  assert.equal(findingMatchesLabel(finding, label, MULTI_FN), false);
+  const classified = classifyResult({ findings: [finding], skipped: 0, errors: [] }, label, { content: MULTI_FN });
+  assert.equal(classified.status, 'missed');
+  assert.equal(classified.reason, 'wrong-function');
+});
+
+test('location G-08 NEGATIVE: a finding whose line sits outside the labeled span does not match', () => {
+  // Line 4 is the blank line between the two functions; line 8
+  // is past the end of the file. Neither sits inside alpha.
+  const label = { file: 'x.rs', 'detector-expected': 'rust-unchecked-arithmetic', function: 'alpha' };
+  assert.equal(findingMatchPath(rustFinding('rust-unchecked-arithmetic', 4), label, MULTI_FN), null);
+  assert.equal(findingMatchPath(rustFinding('rust-unchecked-arithmetic', 8), label, MULTI_FN), null);
+  // A finding with no numeric evidence line cannot match by
+  // location either.
+  const noLine = rustFinding('rust-unchecked-arithmetic', undefined);
+  delete noLine.evidence[0].line;
+  assert.equal(findingMatchPath(noLine, label, MULTI_FN), null);
+});
+
+test('location G-08 NEGATIVE: a finding from a different detector does not match', () => {
+  // The discovery_tool gate stays whole: a rust-transmute
+  // finding on the transpose span never matches a
+  // rust-unchecked-arithmetic label, whatever its line.
+  const finding = rustFinding('rust-transmute', 6);
+  const label = { file: 'x.rs', 'detector-expected': 'rust-unchecked-arithmetic', function: 'beta' };
+  assert.equal(findingMatchPath(finding, label, MULTI_FN), null);
+  assert.equal(findingMatchesLabel(finding, label, MULTI_FN), false);
+});
+
+test('location G-08: name-text still works, and the 2-argument call is unchanged', () => {
+  // A finding whose text names the function matches by
+  // name-text with no content at all.
+  const named = rustFinding('rust-unchecked-arithmetic', 6, { title: 'Unchecked arithmetic in beta' });
+  const label = { file: 'x.rs', 'detector-expected': 'rust-unchecked-arithmetic', function: 'beta' };
+  assert.equal(findingMatchPath(named, label), 'name-text');
+  assert.equal(findingMatchesLabel(named, label), true);
+  // A finding whose text names no function does NOT match
+  // without content — the old 2-argument behavior is intact.
+  const unnamed = rustFinding('rust-unchecked-arithmetic', 6);
+  assert.equal(findingMatchesLabel(unnamed, label), false);
+  assert.equal(findingMatchPath(unnamed, label), null);
+  // classifyResult without content keeps the old verdict.
+  const wrong = classifyResult({ findings: [unnamed], skipped: 0, errors: [] }, label);
+  assert.equal(wrong.status, 'missed');
+  assert.equal(wrong.reason, 'wrong-function');
+  assert.equal('match_path' in wrong, false);
+});
+
+test('location G-08: classifyResult with content returns match_path and matched_finding_lines on a catch', () => {
+  const finding = rustFinding('rust-unchecked-arithmetic', 6);
+  const label = { file: 'x.rs', 'detector-expected': 'rust-unchecked-arithmetic', function: 'beta' };
+  const caught = classifyResult({ findings: [finding], skipped: 0, errors: [] }, label, { content: MULTI_FN });
+  assert.equal(caught.status, 'caught');
+  assert.equal(caught.reason, null);
+  assert.equal(caught.match_path, 'location-span');
+  assert.deepEqual(caught.matched_finding_lines, [6]);
+  // A name-text catch reports its own path.
+  const named = rustFinding('rust-unchecked-arithmetic', 6, { title: 'Unchecked arithmetic in beta' });
+  const namedCaught = classifyResult({ findings: [named], skipped: 0, errors: [] }, label, { content: MULTI_FN });
+  assert.equal(namedCaught.match_path, 'name-text');
+  assert.deepEqual(namedCaught.matched_finding_lines, [6]);
 });

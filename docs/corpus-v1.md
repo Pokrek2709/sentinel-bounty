@@ -172,6 +172,10 @@ The JSON object:
   `status` (`caught`, `missed`, or `no-detector`), `reason`
   (null on a catch), `findings` (count of findings the expected
   detector returned on the file), `matched_finding_ids`,
+  `match_path` (`name-text`, `location-span`, or
+  `location-single-function` on a catch, null otherwise),
+  `matched_finding_lines` (the numeric evidence lines of the
+  matched findings, empty when not caught),
   `content_chars`. An `oversize` row also carries
   `content_limit`; a `detector-error` row carries
   `detector_error`.
@@ -196,12 +200,11 @@ The harness scores one rule, stated in full in the header of
 `scripts/measure-recall.cjs`:
 
 - **caught** — the expected detector yields at least one
-  finding on the labeled file, and the finding text names the
-  labeled function (case-insensitive). Finding text is the
-  finding's title, description, proof of concept, and the JSON
-  form of every evidence entry, joined. When `function` is
-  null, at least one finding from the expected detector on
-  that file is enough.
+  finding on the labeled file, and the finding matches the
+  label by the name-text rule below or by the location path
+  in "Location-based match path (round 159, G-08)". When
+  `function` is null, at least one finding from the expected
+  detector on that file is enough.
 - **missed, reason `no-finding`** — the detector stayed
   silent on the file.
 - **missed, reason `wrong-function`** — the detector returned
@@ -217,9 +220,57 @@ The harness scores one rule, stated in full in the header of
 
 A finding matches a label only when it comes from the label's
 expected detector (or the `--detector` override) and passes
-the function-name rule above. Two labels on one file share
-the file's findings: a finding that matches either label is
-not unknown.
+the function-name rule above, or the location path below. Two
+labels on one file share the file's findings: a finding that
+matches either label is not unknown.
+
+## Location-based match path (round 159, G-08)
+
+Beside the name-text rule, a finding matches a label when an
+evidence line of the finding falls inside a function span
+derived from the file content. The path exists because no Rust
+detector emits a function name, so the name-text rule cannot
+confirm Rust findings (`docs/recall-rust-v1.md`, "The
+wrong-function question"). The name-text rule stays as an OR
+branch: a finding that names the function still matches
+without any location check, and callers that pass no content
+keep the name-text-only behavior.
+
+- **location-span** — the file content is scanned for Rust
+  function definitions (`fn NAME`, with `pub`, `pub(crate)`,
+  `unsafe`, `async`, `extern`, and generic parameters
+  handled; comment lines ignored), and each span runs from
+  the definition line to its closing brace, found by brace
+  counting. A finding matches when one of its evidence
+  entries carries a numeric line inside the span of the
+  labeled function. A qualified label name (for example
+  `HeaderMap::reserve`) matches on its last segment
+  (`reserve`).
+- **location-single-function** — when the file holds exactly
+  one function span and an evidence line falls inside it,
+  the finding matches even when the labeled function name
+  is absent from the file. The mopa label names
+  `downcast_ref_unchecked` while the file defines
+  `downcast_data_ptr`, so only this path catches it. The
+  single-function gate is the whole guard here: with two or
+  more spans in the file, this path never fires, so a finding
+  in another function on a multi-function file cannot match
+  through it.
+
+Each caught per-bug row records `match_path`
+(`name-text`, `location-span`, or
+`location-single-function`) and `matched_finding_lines`
+(the numeric evidence lines of the matched findings); both
+are null / empty when the label is not caught.
+
+Site-precision caveat. The transpose catch credits findings
+at line 19, the loop index inside `transpose` (lines 12-22),
+while the true flaw site is the guard at lines 15-16. The
+location rule credits a finding inside the right function,
+not a finding on the flaw site, so the Rust gain from 0/3 to
+2/3 overstates site precision for that label. The http-reserve
+label stays missed: the detector returns no finding, and no
+match rule can recover a label with nothing to match.
 
 ## Unknown is not a false positive
 

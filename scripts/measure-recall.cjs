@@ -7,11 +7,20 @@
 // Match rules (the contract — the same rules are stated in
 // docs/corpus-v1.md):
 //   - caught: the expected detector yields >= 1 finding on the
-//     labeled file AND the finding text (title, description,
-//     proof_of_concept, and the JSON form of every evidence entry,
-//     joined) names the labeled function (case-insensitive). When
-//     label.function is null, caught is >= 1 finding from the
-//     expected detector on that file.
+//     labeled file AND the finding matches the label by one of
+//     two paths (round 159, G-08):
+//       * name-text: the finding text (title, description,
+//         proof_of_concept, and the JSON form of every evidence
+//         entry, joined) names the labeled function
+//         (case-insensitive). When label.function is null,
+//         any finding from the expected detector matches.
+//       * location: an evidence entry of the finding carries a
+//         numeric line that falls inside a function span
+//         derived from the file content — see
+//         findingMatchPath. The location path never replaces
+//         name-text; it is an OR branch beside it, and it
+//         needs the file content, so callers that pass no
+//         content keep the name-text-only behavior.
 //   - missed: no finding matches. The reason separates the
 //     cases: "silent-empty" (a PHP detector returned an empty
 //     program on content with no '<?' tag),
@@ -247,10 +256,212 @@ function findingText(finding) {
   return parts.join('\n');
 }
 
-function findingMatchesLabel(finding, label) {
+function findingMatchesLabel(finding, label, content) {
   if (finding.discovery_tool !== label['detector-expected']) return false;
   if (label.function === null || label.function === undefined) return true;
-  return findingText(finding).toLowerCase().includes(label.function.toLowerCase());
+  if (findingText(finding).toLowerCase().includes(label.function.toLowerCase())) return true;
+  // Location path (round 159, G-08): only when the caller passes
+  // the file content. A 2-argument call keeps the name-text-only
+  // behavior, so old callers and old tests are unchanged.
+  if (typeof content !== 'string') return false;
+  return findingMatchPath(finding, label, content) !== null;
+}
+
+// Rust function-definition line: an optional visibility marker
+// (pub, pub(crate), pub(super), pub(in ...)), then any of the
+// qualifiers unsafe / async / const / extern (with an optional
+// "C" string after extern), then `fn NAME`. The name is the
+// first capture group. Lines that only declare a trait method
+// (no body brace) are handled by the span scan, not by this
+// pattern: a definition with no opening brace yields no span.
+const FN_DEFINITION_PATTERN = /^\s*(?:(?:pub|unsafe|async|const|extern)(?:\s*\([^)]*\)|\s+"[^"]*")?\s+)*fn\s+([A-Za-z_][A-Za-z0-9_]*)\b/;
+
+// Scan one Rust source line, returning the line with string
+// contents, char literals, and comments blanked (`code`) and the
+// net brace count outside strings and comments (`delta`). Block
+// comments span lines, so `state.inBlockComment` carries across
+// calls; strings and char literals never span lines in Rust, so
+// those two states reset per line. A `'` starts a char literal
+// only when the next character is a backslash or the character
+// after next is a closing quote — a lifetime (`'a`, `'static`)
+// does not.
+function scanRustLine(line, state) {
+  let code = '';
+  let delta = 0;
+  let inString = false;
+  let inChar = false;
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i];
+    const next = line[i + 1];
+    if (state.inBlockComment) {
+      if (ch === '*' && next === '/') {
+        state.inBlockComment = false;
+        i += 2;
+      } else {
+        i += 1;
+      }
+      continue;
+    }
+    if (inString) {
+      if (ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      i += 1;
+      continue;
+    }
+    if (inChar) {
+      if (ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (ch === "'") inChar = false;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '/') break;
+    if (ch === '/' && next === '*') {
+      state.inBlockComment = true;
+      i += 2;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      code += ' ';
+      i += 1;
+      continue;
+    }
+    if (ch === "'" && (next === '\\' || line[i + 2] === "'")) {
+      inChar = true;
+      code += ' ';
+      i += 1;
+      continue;
+    }
+    if (ch === '{') delta += 1;
+    else if (ch === '}') delta -= 1;
+    code += ch;
+    i += 1;
+  }
+  return { code, delta };
+}
+
+// Derive function spans from Rust source: one { name, start,
+// end } per function definition, where start is the 1-based line
+// of the `fn NAME` definition and end is the 1-based line of its
+// closing brace. Brace depth is counted from the definition line
+// (the opening brace may sit on a later line, after a `where`
+// clause); a definition that never opens a brace (a trait
+// declaration) yields no span. Comment lines never yield a
+// definition: `//` and `///` lines are blanked by the scan
+// before the pattern runs.
+function parseRustFunctionSpans(content) {
+  if (typeof content !== 'string' || content === '') return [];
+  const lines = content.split('\n');
+  const state = { inBlockComment: false };
+  const spans = [];
+  let pending = null;
+  let open = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const { code, delta } = scanRustLine(lines[i], state);
+    const lineNo = i + 1;
+    if (open !== null) {
+      open.depth += delta;
+      if (open.depth <= 0) {
+        spans.push({ name: open.name, start: open.start, end: lineNo });
+        open = null;
+      }
+      continue;
+    }
+    if (pending !== null) {
+      // A new definition on this line ends the pending one: a
+      // body-less declaration (a trait method) never opens a
+      // brace, so a brace here belongs to the new definition,
+      // not to the pending name.
+      const nextMatch = FN_DEFINITION_PATTERN.exec(code);
+      if (nextMatch) {
+        pending = null;
+        if (delta > 0) open = { name: nextMatch[1], start: lineNo, depth: delta };
+        else if (delta === 0) pending = { name: nextMatch[1], start: lineNo };
+        continue;
+      }
+      if (delta > 0) {
+        open = { name: pending.name, start: pending.start, depth: delta };
+        pending = null;
+      } else if (delta < 0) {
+        pending = null;
+      }
+      continue;
+    }
+    const match = FN_DEFINITION_PATTERN.exec(code);
+    if (match) {
+      if (delta > 0) open = { name: match[1], start: lineNo, depth: delta };
+      else if (delta === 0) pending = { name: match[1], start: lineNo };
+    }
+  }
+  return spans;
+}
+
+function lastSegment(name) {
+  const parts = String(name).split('::');
+  return parts[parts.length - 1];
+}
+
+function findingEvidenceLines(finding) {
+  const lines = [];
+  if (finding && Array.isArray(finding.evidence)) {
+    for (const entry of finding.evidence) {
+      if (entry && typeof entry.line === 'number' && Number.isFinite(entry.line)) {
+        lines.push(entry.line);
+      }
+    }
+  }
+  return lines;
+}
+
+// The match path of one finding against one label, or null when
+// the finding does not match. Name-text is checked first; the
+// location paths need the file content and only run when the
+// name-text path misses:
+//   - 'name-text': the finding text names the labeled function
+//     (case-insensitive), or the label names no function.
+//   - 'location-span': an evidence line of the finding falls
+//     inside the span of the labeled function in the file. A
+//     qualified label name (for example `HeaderMap::reserve`)
+//     matches on its last segment (`reserve`).
+//   - 'location-single-function': the file holds exactly one
+//     function span and an evidence line falls inside it. This
+//     path exists for labels whose function name is absent from
+//     the file (the mopa label names `downcast_ref_unchecked`
+//     while the file defines `downcast_data_ptr`), so the span
+//     lookup cannot find it. The single-function gate is what
+//     keeps this path from over-crediting multi-function files:
+//     with two or more spans it never fires.
+// A finding matches by location only when at least one of its
+// evidence entries carries a numeric `line` inside the span.
+function findingMatchPath(finding, label, content) {
+  if (!finding || typeof finding !== 'object') return null;
+  if (finding.discovery_tool !== label['detector-expected']) return null;
+  if (label.function === null || label.function === undefined) return 'name-text';
+  if (findingText(finding).toLowerCase().includes(label.function.toLowerCase())) return 'name-text';
+  if (typeof content !== 'string' || content === '') return null;
+  const lines = findingEvidenceLines(finding);
+  if (lines.length === 0) return null;
+  const spans = parseRustFunctionSpans(content);
+  if (spans.length === 0) return null;
+  const wanted = lastSegment(label.function).toLowerCase();
+  const labeled = spans.find((span) => span.name.toLowerCase() === wanted);
+  if (labeled && lines.some((line) => line >= labeled.start && line <= labeled.end)) {
+    return 'location-span';
+  }
+  if (spans.length === 1) {
+    const only = spans[0];
+    if (lines.some((line) => line >= only.start && line <= only.end)) {
+      return 'location-single-function';
+    }
+  }
+  return null;
 }
 
 // Classify a detector run for one label. Returns
@@ -290,12 +501,26 @@ function findingMatchesLabel(finding, label) {
 // callers keep working. The count may arrive on the result
 // envelope (result.parsedStatementCount) or in options; the
 // options value wins when both are numbers. Content is needed
-// only for the silent-empty '<?' check.
+// for the silent-empty '<?' check and for the G-08 location
+// match path; without it, matching is name-text only.
 function classifyResult(result, label, options) {
   const findings = Array.isArray(result.findings) ? result.findings : [];
-  const matched = findings.filter((finding) => findingMatchesLabel(finding, label));
+  const opts = options && typeof options === 'object' ? options : {};
+  const content = typeof opts.content === 'string' ? opts.content : undefined;
+  const matched = findings.filter((finding) => findingMatchesLabel(finding, label, content));
   if (matched.length > 0) {
-    return { status: 'caught', reason: null, matched };
+    // G-08: record how the first matched finding matched, and
+    // every numeric evidence line of the matched findings, so
+    // the per-bug row can say which path caught the label and
+    // where the credited finding sits.
+    const matchPath = findingMatchPath(matched[0], label, content);
+    const matchedLines = [];
+    for (const finding of matched) {
+      for (const line of findingEvidenceLines(finding)) {
+        if (!matchedLines.includes(line)) matchedLines.push(line);
+      }
+    }
+    return { status: 'caught', reason: null, matched, match_path: matchPath, matched_finding_lines: matchedLines };
   }
   const errorText = [
     ...(Array.isArray(result.errors) ? result.errors : []),
@@ -305,15 +530,13 @@ function classifyResult(result, label, options) {
   const family = detectorFamily(detectorName);
   if (findings.length === 0) {
     // G-02 silent-empty: PHP detector, empty program, no PHP tag.
-    const opts = options && typeof options === 'object' ? options : {};
     const statementCount = typeof opts.parsedStatementCount === 'number'
       ? opts.parsedStatementCount
       : result.parsedStatementCount;
-    const content = typeof opts.content === 'string' ? opts.content : null;
     if (
       family === 'php'
       && statementCount === 0
-      && content !== null
+      && content !== undefined
       && !content.includes('<?')
     ) {
       return { status: 'missed', reason: 'silent-empty', matched };
@@ -409,6 +632,7 @@ function measureRecall(rawLabels, options) {
   const warnings = [];
   const findingsByFile = new Map();
   const labelsByFile = new Map();
+  const contentByFile = new Map();
 
   for (const label of labels) {
     const family = familyForLabel(label);
@@ -427,7 +651,7 @@ function measureRecall(rawLabels, options) {
     labelsByFile.get(label.file).push({ ...label, 'detector-expected': detectorName });
 
     if (label['detector-expected'] === null && detectorOverride === null) {
-      perBug.push({ ...base, status: 'no-detector', reason: null, findings: 0, matched_finding_ids: [] });
+      perBug.push({ ...base, status: 'no-detector', reason: null, findings: 0, matched_finding_ids: [], match_path: null, matched_finding_lines: [] });
       continue;
     }
 
@@ -438,6 +662,7 @@ function measureRecall(rawLabels, options) {
     } catch {
       throw new Error(`MEASURE_RECALL_FILE_NOT_FOUND: label ${JSON.stringify(label.id)} file not found: ${filePath}.`);
     }
+    if (!contentByFile.has(label.file)) contentByFile.set(label.file, content);
 
     const ids = { session_id: SESSION_ID, target_id: TARGET_ID, asset_id: label.id };
     const result = runDetector(detectors.get(detectorName), { content, ...ids }, ids);
@@ -465,6 +690,8 @@ function measureRecall(rawLabels, options) {
       reason: classified.reason,
       findings: findings.length,
       matched_finding_ids: classified.matched.map((finding) => finding.finding_id),
+      match_path: classified.status === 'caught' ? classified.match_path : null,
+      matched_finding_lines: classified.status === 'caught' ? classified.matched_finding_lines : [],
       content_chars: content.length,
     };
     if (classified.reason === 'oversize') {
@@ -485,15 +712,18 @@ function measureRecall(rawLabels, options) {
   }
 
   // Unknown findings: a finding on a corpus file that matches NO
-  // label on that file (same detector + function rule). Findings
-  // are deduped by finding_id per file, so two labels on one file
-  // never double-count the same finding.
+  // label on that file (same detector + function rule, with the
+  // G-08 location path — the per-file content is passed so a
+  // finding the location rule now catches is not counted
+  // unknown). Findings are deduped by finding_id per file, so
+  // two labels on one file never double-count the same finding.
   const unknown = [];
   const unknownByFile = {};
   for (const [file, byId] of findingsByFile) {
     const fileLabels = labelsByFile.get(file) || [];
+    const fileContent = contentByFile.get(file);
     for (const finding of byId.values()) {
-      const matchesAny = fileLabels.some((label) => findingMatchesLabel(finding, label));
+      const matchesAny = fileLabels.some((label) => findingMatchesLabel(finding, label, fileContent));
       if (!matchesAny) {
         unknown.push({
           file,
@@ -699,6 +929,8 @@ module.exports = {
   resolveCorpusFile,
   findingText,
   findingMatchesLabel,
+  findingMatchPath,
+  parseRustFunctionSpans,
   classifyResult,
   measureRecall,
   renderTextTable,
