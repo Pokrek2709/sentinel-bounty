@@ -621,6 +621,11 @@ test('access-control: three-hop dispatcher chain to a fund call is flagged on th
 });
 
 test('access-control: one-hop delegation of a state write and a fund call is flagged on the entry (round 158)', () => {
+  // Round 163 (G-12): the callee's `balances[msg.sender]
+  // += 1` is a self-keyed write of a fixed constant and
+  // is filtered (R2, paid-only value), so the finding
+  // lands on the fund call — the operation that actually
+  // moves value to a fixed recipient.
   const f = finding(contract(`
   function execute() external {
     _pull();
@@ -630,8 +635,7 @@ test('access-control: one-hop delegation of a state write and a fund call is fla
     recipient.transfer(1);
   }`, '  address payable public recipient;'));
   assert.equal(f.evidence[0].function, 'execute');
-  assert.equal(f.evidence[0].operation.type, 'state-write');
-  assert.equal(f.evidence[0].operation.variable, 'balances');
+  assert.equal(f.evidence[0].operation.type, 'fund-call');
   assert.equal(f.evidence[0].operation.inFunction, '_pull');
   assert.deepEqual(
     f.evidence[0].operation.via.map((hop) => hop.function),
@@ -732,4 +736,294 @@ test('access-control: calls to functions not defined in the contract are ignored
     Lib.doThing();
   }`));
   assert.equal(clean.findings.length, 0);
+});
+
+// --- round 163 (G-12): one-shot initialization (R1) ---------------------
+
+test('access-control: an initialize function with the initializer modifier is not flagged (round 163)', () => {
+  const result = run(contract(`
+  function initialize(address next) external initializer {
+    owner = next;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: an initialize function requiring a flag false and setting it true is not flagged (round 163)', () => {
+  const result = run(contract(`
+  function initialize(address next) external {
+    require(!isInitialized);
+    isInitialized = true;
+    owner = next;
+  }`, '  bool public isInitialized;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a fund call inside a one-shot initialize is not flagged either (round 163)', () => {
+  const result = run(contract(`
+  function initialize() external initializer {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: the one-shot rule needs the name initialize — other names stay flagged (round 163)', () => {
+  const f = finding(contract(`
+  function setup(address next) external initializer {
+    owner = next;
+  }`));
+  assert.equal(f.evidence[0].operation.variable, 'owner');
+});
+
+test('access-control: a plain initialize with no modifier and no flag stays flagged (round 163)', () => {
+  const f = finding(contract(`
+  function initialize(address next) external {
+    owner = next;
+  }`));
+  assert.equal(f.evidence[0].operation.variable, 'owner');
+});
+
+test('access-control: a flag require without the set-true, or a set-true without the require, stays flagged (round 163)', () => {
+  const noSet = finding(contract(`
+  function initialize(address next) external {
+    require(!isInitialized);
+    owner = next;
+  }`, '  bool public isInitialized;'));
+  assert.equal(noSet.evidence[0].operation.variable, 'owner');
+  const noRequire = finding(contract(`
+  function initialize(address next) external {
+    isInitialized = true;
+    owner = next;
+  }`, '  bool public isInitialized;'));
+  // Without the require the flag set is itself an
+  // unguarded state write, so the finding pins on it —
+  // the function is not one-shot.
+  assert.equal(noRequire.evidence[0].operation.variable, 'isInitialized');
+});
+
+// --- round 163 (G-12): self-keyed state writes (R2) ----------------------
+
+test('access-control: a write to the caller\'s own mapping slot is not flagged (round 163)', () => {
+  const result = run(contract(`
+  function acceptConditions(bytes32 messageHash) external {
+    userSignatures[msg.sender] = messageHash;
+  }`, '  mapping(address => bytes32) public userSignatures;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a write keyed by msg.sender in the second index is not flagged (round 163)', () => {
+  const result = run(contract(`
+  function setDelegatedSigner(address delegateTo, address signer) external {
+    delegatedSigner[delegateTo][msg.sender] = signer;
+  }`, '  mapping(address => mapping(address => address)) public delegatedSigner;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a self-keyed write through a callee parameter bound to msg.sender is not flagged (round 163)', () => {
+  const result = run(contract(`
+  function setClaimRecipient(address token, address recipient) external {
+    _setClaimRecipient(msg.sender, token, recipient);
+  }
+  function _setClaimRecipient(address user, address token, address recipient) internal {
+    claimRecipient[user][token] = recipient;
+  }`, '  mapping(address => mapping(address => address)) public claimRecipient;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: Fallback.contribute stays flagged on the owner write (round 163)', () => {
+  const f = finding(contract(`
+  function contribute() external payable {
+    contributions[msg.sender] += msg.value;
+    owner = msg.sender;
+  }`, '  mapping(address => uint256) public contributions;'));
+  assert.equal(f.evidence[0].operation.variable, 'owner');
+  assert.equal(f.evidence[0].operation.type, 'state-write');
+});
+
+test('access-control: a write keyed by an unbound parameter stays flagged (round 163)', () => {
+  const f = finding(contract(`
+  function cooldownAssets(address ownerAddr, uint256 amount) external {
+    cooldowns[ownerAddr] = amount;
+  }`, '  mapping(address => uint256) public cooldowns;'));
+  assert.equal(f.evidence[0].operation.variable, 'cooldowns');
+});
+
+test('access-control: a write whose VALUE is msg.sender stays flagged (round 163)', () => {
+  const f = finding(contract(`
+  function setOwner() external {
+    owner = msg.sender;
+  }`));
+  assert.equal(f.evidence[0].operation.variable, 'owner');
+});
+
+test('access-control: a callee parameter bound to a non-msg.sender argument stays flagged (round 163)', () => {
+  const f = finding(contract(`
+  function setFor(address user, address token, address recipient) external {
+    _setClaimRecipient(user, token, recipient);
+  }
+  function _setClaimRecipient(address who, address token, address recipient) internal {
+    claimRecipient[who][token] = recipient;
+  }`, '  mapping(address => mapping(address => address)) public claimRecipient;'));
+  assert.equal(f.evidence[0].operation.variable, 'claimRecipient');
+  assert.equal(f.evidence[0].operation.inFunction, '_setClaimRecipient');
+});
+
+// --- round 163 (G-12): R2 refinement — mint accumulation stays flagged (coordinator second pass) ---
+
+test('access-control: a self-keyed accumulation of a caller-chosen amount stays flagged (round 163)', () => {
+  const f = finding(contract(`
+  function mint(uint256 amount) external {
+    balances[msg.sender] += amount;
+  }`, '  mapping(address => uint256) public balances;'));
+  assert.equal(f.evidence[0].operation.variable, 'balances');
+  assert.equal(f.evidence[0].operation.type, 'state-write');
+});
+
+test('access-control: a self-keyed assignment adding a caller-chosen amount stays flagged (round 163)', () => {
+  const f = finding(contract(`
+  function mint(uint256 amount) external {
+    balances[msg.sender] = balances[msg.sender] + amount;
+  }`, '  mapping(address => uint256) public balances;'));
+  assert.equal(f.evidence[0].operation.variable, 'balances');
+});
+
+test('access-control: a self-keyed increment stays flagged (round 163)', () => {
+  const f = finding(contract(`
+  function bump() external {
+    counters[msg.sender]++;
+  }`, '  mapping(address => uint256) public counters;'));
+  assert.equal(f.evidence[0].operation.variable, 'counters');
+});
+
+test('access-control: a self-keyed accumulation of a fixed constant is not flagged (round 163)', () => {
+  const result = run(contract(`
+  function tick() external {
+    counters[msg.sender] += 1;
+  }`, '  mapping(address => uint256) public counters;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a self-keyed accumulation of paid ether is not flagged (round 163)', () => {
+  const result = run(contract(`
+  function topUp() external payable {
+    credits[msg.sender] += msg.value;
+  }`, '  mapping(address => uint256) public credits;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a direct assignment of a raw quantity to the caller\'s own slot is not flagged — documented residual (round 163)', () => {
+  // Residual, pinned: no syntactic rule separates a
+  // quantity parameter (`amount`) from a choice
+  // parameter (`recipient`) without type analysis, so
+  // `balances[msg.sender] = amount` is suppressed like
+  // the choice writes. The mint blind spot is narrowed
+  // to direct assignment, not closed (see the R2 note
+  // in the detector header).
+  const result = run(contract(`
+  function setBalance(uint256 amount) external {
+    balances[msg.sender] = amount;
+  }`, '  mapping(address => uint256) public balances;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a saturating subtraction of the caller\'s own slot is not flagged (round 163)', () => {
+  const result = run(contract(`
+  function decreaseLimits(uint256 assets) external {
+    absoluteLimitOf[msg.sender] = absoluteLimitOf[msg.sender].saturatingSub(assets);
+  }`, '  mapping(address => uint256) public absoluteLimitOf;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: any other call on the caller\'s own slot stays flagged (round 163)', () => {
+  const f = finding(contract(`
+  function grow(uint256 amount) external {
+    balances[msg.sender] = balances[msg.sender].add(amount);
+  }`, '  mapping(address => uint256) public balances;'));
+  assert.equal(f.evidence[0].operation.variable, 'balances');
+});
+
+test('access-control: a decrement of the caller\'s own slot stays flagged (round 163)', () => {
+  // A bare `-=` also forgives the caller's own debt, so
+  // it is not suppressible without a payout-aware rule.
+  const f = finding(contract(`
+  function withdraw(uint256 amount) external {
+    balances[msg.sender] -= amount;
+  }`, '  mapping(address => uint256) public balances;'));
+  assert.equal(f.evidence[0].operation.variable, 'balances');
+});
+
+// --- round 163 (G-12): self-funded entries (R7) --------------------------
+
+test('access-control: a direct write in an entry that pulls payment from the caller is not flagged (round 163)', () => {
+  const result = run(contract(`
+  function supply(address onBehalf, uint256 assets) external {
+    token.safeTransferFrom(msg.sender, address(this), assets);
+    shares[onBehalf] += assets;
+  }`, '  address public token;\n  mapping(address => uint256) public shares;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a payment hidden inside an if does not make the entry self-funded (round 163)', () => {
+  const f = finding(contract(`
+  function deposit(address onBehalf, uint256 amount) external {
+    if (amount > 0) {
+      token.safeTransferFrom(msg.sender, address(this), amount);
+    }
+    shares[onBehalf] += amount;
+  }`, '  address public token;\n  mapping(address => uint256) public shares;'));
+  assert.equal(f.evidence[0].operation.variable, 'shares');
+});
+
+test('access-control: a self-funded entry that pays a third party stays flagged on the fund call (round 163)', () => {
+  const f = finding(contract(`
+  function supplyAndPay(address onBehalf, uint256 assets) external {
+    token.safeTransferFrom(msg.sender, address(this), assets);
+    recipient.transfer(1);
+  }`, '  address public token;\n  address payable public recipient;'));
+  assert.equal(f.evidence[0].operation.type, 'fund-call');
+});
+
+test('access-control: a self-funded entry with a payout to the caller stays flagged on the fund call (round 163)', () => {
+  const f = finding(contract(`
+  function liquidate(address borrower, uint256 amount) external {
+    token.safeTransferFrom(msg.sender, address(this), amount);
+    shares[borrower] -= amount;
+    token.transfer(msg.sender, amount);
+  }`, '  address public token;\n  mapping(address => uint256) public shares;'));
+  assert.equal(f.evidence[0].operation.type, 'fund-call');
+});
+
+// --- round 163 (G-12): empty-slot deployment fills (R8) ------------------
+
+test('access-control: an empty-slot deployment fill is not flagged (round 163)', () => {
+  const result = run(contract(`
+  function getOrDeploy(bytes32 paramsHash, uint256 params) external returns (address config) {
+    config = configByHash[paramsHash];
+    if (config == address(0)) {
+      config = address(new Cfg(params));
+      configByHash[paramsHash] = config;
+    }
+  }`, '  mapping(bytes32 => address) public configByHash;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a slot fill without the zero check stays flagged (round 163)', () => {
+  const f = finding(contract(`
+  function setConfig(bytes32 paramsHash, uint256 params) external returns (address config) {
+    config = configByHash[paramsHash];
+    config = address(new Cfg(params));
+    configByHash[paramsHash] = config;
+  }`, '  mapping(bytes32 => address) public configByHash;'));
+  assert.equal(f.evidence[0].operation.variable, 'configByHash');
+});
+
+test('access-control: a zero-checked fill storing a caller-chosen address stays flagged (round 163)', () => {
+  const f = finding(contract(`
+  function setConfig(bytes32 paramsHash, address chosen) external returns (address config) {
+    config = configByHash[paramsHash];
+    if (config == address(0)) {
+      config = chosen;
+      configByHash[paramsHash] = config;
+    }
+  }`, '  mapping(bytes32 => address) public configByHash;'));
+  assert.equal(f.evidence[0].operation.variable, 'configByHash');
 });

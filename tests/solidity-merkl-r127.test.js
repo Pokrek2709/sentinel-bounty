@@ -98,9 +98,16 @@ test('merkl-r127: DistributionCreator findings match the round-127 manual review
   // (creatorBalance :613). All four are public-by-design
   // self-service functions, the same FP kind as the two
   // direct ones.
+  // Round 163 (G-12): `initialize` is a one-shot init
+  // (R1) and `acceptConditions` writes only the caller's
+  // own slot (R2), so both are suppressed; the four
+  // cross-function entries stay flagged (no sound
+  // suppression: the campaign create is gated only by a
+  // tx.origin whitelist, and increaseTokenBalance pays
+  // only on the non-governor branch).
   assert.deepEqual(
     functionsOf(results['solidity-access-control']),
-    ['acceptConditions', 'createCampaign', 'createCampaigns', 'increaseTokenBalance', 'initialize', 'signAndCreateCampaign'],
+    ['createCampaign', 'createCampaigns', 'increaseTokenBalance', 'signAndCreateCampaign'],
   );
   assert.equal(results['solidity-tx-origin'].findings.length, 2);
   assert.deepEqual(
@@ -121,16 +128,21 @@ test('merkl-r127: Distributor parses for every Solidity detector (round 128)', (
   }
 });
 
-test('merkl-r127: Distributor access-control gains 1 cross-function candidate (round 158)', () => {
+test('merkl-r127: Distributor access-control findings are all suppressed by the round-163 narrowing (round 163)', () => {
   const results = runAll(load('merkl-Distributor.sol'));
-  // Round 158 (G-07): setClaimRecipient reaches a state
+  // Round 158 (G-07): setClaimRecipient reached a state
   // write through an internal call — _setClaimRecipient
-  // writes claimRecipient[msg.sender][token] :541. It is
-  // public-by-design (anyone may set their own claim
-  // recipient), the same FP kind as the two direct ones.
+  // writes claimRecipient[msg.sender][token] :541.
+  // Round 163 (G-12) suppresses all three: `initialize`
+  // is a one-shot init (R1), `setClaimRecipient` writes
+  // only the caller's own slot (R2, via the callee
+  // parameter bound to msg.sender), and `disputeTree`
+  // pulls the dispute stake from the caller up front
+  // (R7) — its only remaining write is the disputer slot
+  // the caller just paid for.
   assert.deepEqual(
     functionsOf(results['solidity-access-control']),
-    ['disputeTree', 'initialize', 'setClaimRecipient'],
+    [],
   );
   // The 9 fixed false positives must NOT reappear:
   // the seven onlyGovernor functions, the in-body

@@ -359,3 +359,159 @@ ${MERKL_HELPERS}
     { guarded: true, via: 'auth-call:_onlyGovernor' },
   );
 });
+
+// --- round 163 (G-12): sender-check helpers, _checkAuthorized, onlyRecoverer, ecrecover ---
+
+const SENDER_HELPERS = `
+  mapping(address => mapping(address => bool)) public isAuthorized;
+  uint256 public totalSupply;
+  function _isSenderAuthorized(address onBehalf) internal view returns (bool) {
+    return msg.sender == onBehalf || isAuthorized[onBehalf][msg.sender];
+  }
+  function _isOpen() internal view returns (bool) {
+    return totalSupply > 0;
+  }
+`;
+
+test('sol-guards: require / if-revert on a sender-check helper guards; a negated require does not (round 163)', () => {
+  const required = fnIn(`contract C {
+  address public owner;
+${SENDER_HELPERS}
+  function withdraw(address onBehalf) external {
+    require(_isSenderAuthorized(onBehalf));
+    owner = onBehalf;
+  }
+}`, 'withdraw');
+  assert.deepEqual(
+    hasAccessControl(required.fn, { contract: required.contract, byName: required.byName }),
+    { guarded: true, via: 'require:_isSenderAuthorized' },
+  );
+
+  const reverted = fnIn(`contract C {
+  address public owner;
+${SENDER_HELPERS}
+  function heartbeat(address onBehalf) external {
+    if (!_isSenderAuthorized(onBehalf)) revert Unauthorized();
+    owner = onBehalf;
+  }
+}`, 'heartbeat');
+  assert.deepEqual(
+    hasAccessControl(reverted.fn, { contract: reverted.contract, byName: reverted.byName }),
+    { guarded: true, via: 'if-revert' },
+  );
+
+  // Negated inside require: the require demands the
+  // caller NOT pass the helper — backwards, not a guard.
+  const negated = fnIn(`contract C {
+  address public owner;
+${SENDER_HELPERS}
+  function withdraw(address onBehalf) external {
+    require(!_isSenderAuthorized(onBehalf));
+    owner = onBehalf;
+  }
+}`, 'withdraw');
+  assert.deepEqual(
+    hasAccessControl(negated.fn, { contract: negated.contract, byName: negated.byName }),
+    { guarded: false, via: null },
+  );
+
+  // A helper whose body never mentions msg.sender is not
+  // a sender-check helper — the body is examined, not
+  // the name.
+  const open = fnIn(`contract C {
+  address public owner;
+${SENDER_HELPERS}
+  function withdraw(address onBehalf) external {
+    require(_isOpen());
+    owner = onBehalf;
+  }
+}`, 'withdraw');
+  assert.deepEqual(
+    hasAccessControl(open.fn, { contract: open.contract, byName: open.byName }),
+    { guarded: false, via: null },
+  );
+});
+
+test('sol-guards: a bare _checkAuthorized() call guards only when no same-file definition exists (round 163)', () => {
+  // No definition in this file: the name-based rule
+  // applies (the real definition lives in a base
+  // contract in another file).
+  const bare = fnIn(`contract C {
+  address public owner;
+  function setMarketIrm(address irm) external {
+    _checkAuthorized();
+    owner = irm;
+  }
+}`, 'setMarketIrm');
+  assert.deepEqual(
+    hasAccessControl(bare.fn, { contract: bare.contract, byName: bare.byName }),
+    { guarded: true, via: 'auth-call:_checkAuthorized' },
+  );
+
+  // A visible same-file definition with a body that
+  // does NOT check msg.sender wins over the name — the
+  // call guards nothing.
+  const defined = fnIn(`contract C {
+  address public owner;
+  function _checkAuthorized() internal {
+  }
+  function setMarketIrm(address irm) external {
+    _checkAuthorized();
+    owner = irm;
+  }
+}`, 'setMarketIrm');
+  assert.deepEqual(
+    hasAccessControl(defined.fn, { contract: defined.contract, byName: defined.byName }),
+    { guarded: false, via: null },
+  );
+});
+
+test('sol-guards: onlyRecoverer is an access-control modifier (round 163)', () => {
+  const guarded = fn(`
+  function f() external onlyRecoverer {
+    owner = msg.sender;
+  }`);
+  assert.deepEqual(hasAccessControl(guarded), { guarded: true, via: 'modifier:onlyRecoverer' });
+});
+
+test('sol-guards: a require equating an ecrecover-recovered address guards; a bare != address(0) does not (round 163)', () => {
+  const signed = fn(`
+  function f(address authorizer) external {
+    bytes32 hash = keccak256(abi.encode(authorizer));
+    address signatory = ecrecover(hash, 27, bytes32(0), bytes32(0));
+    require(signatory != address(0) && authorizer == signatory);
+    owner = authorizer;
+  }`);
+  assert.deepEqual(hasAccessControl(signed), { guarded: true, via: 'require:ecrecover-signature' });
+
+  // The != address(0) check alone only proves the
+  // signature is well-formed, not whose it is.
+  const bare = fn(`
+  function f() external {
+    bytes32 hash = keccak256(abi.encode(1));
+    address signatory = ecrecover(hash, 27, bytes32(0), bytes32(0));
+    require(signatory != address(0));
+    owner = signatory;
+  }`);
+  assert.deepEqual(hasAccessControl(bare), { guarded: false, via: null });
+
+  // ecrecover recovered in ANOTHER function does not
+  // guard this one — the assignment must be in the same
+  // body.
+  const other = fnIn(`contract C {
+  address public owner;
+  function recover(bytes32 hash) internal returns (address) {
+    address signatory = ecrecover(hash, 27, bytes32(0), bytes32(0));
+    return signatory;
+  }
+  function f(address authorizer) external {
+    address signatory = recover(keccak256(abi.encode(authorizer)));
+    require(authorizer == signatory);
+    owner = authorizer;
+  }
+}`, 'f');
+  assert.deepEqual(
+    hasAccessControl(other.fn, { contract: other.contract, byName: other.byName }),
+    { guarded: false, via: null },
+  );
+});

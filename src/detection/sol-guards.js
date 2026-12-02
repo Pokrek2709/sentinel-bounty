@@ -27,15 +27,33 @@
 //   - `require(<role-call>(..., msg.sender))` — hasRole /
 //     isAdmin / isAuthorized / isWhitelisted /
 //     isGovernor / isGovernorOrGuardian (round 128), or
+//   - `require(<sender-check-helper>(...))` — an internal
+//     helper in the same contract (or same-file base) whose
+//     own body contains a `msg.sender == <x>` comparison
+//     (round 163 — e.g. Lido's `_isSenderAuthorized`, which
+//     returns `msg.sender == onBehalf || ...`), or
+//   - `require(<recovered> == <expected>)` where `<recovered>`
+//     is a local assigned from `ecrecover(...)` in the same
+//     body — a signature authorization (round 163, e.g.
+//     Morpho's `setAuthorizationWithSig`), or
 //   - `if (msg.sender != <x>) revert(...)` (or the revert
 //     in the else branch), or
 //   - `if (!<role-call>(..., msg.sender)) revert(...)`
 //     (round 128 — a negated role call; the revert must
 //     sit in the consequent), or
+//   - `if (!<sender-check-helper>(...)) revert(...)` (round
+//     163 — the same negated shape, for a bool-returning
+//     sender-check helper, e.g. GuardianSignals'
+//     `heartbeat`), or
 //   - a call to a known-guarded internal auth helper on
 //     every path in the body (round 128 —
 //     `_onlyGovernor()` / `_onlyGuardian()` as a
-//     statement, or in both branches of an if/else).
+//     statement, or in both branches of an if/else), or
+//   - a call to a reverting auth helper known by name
+//     (`_checkAuthorized`, round 163 — Lido's
+//     OwnerManagerBase helper, defined in a base contract
+//     in another file, so same-file resolution cannot see
+//     its body) on every path in the body.
 //
 // Deliberately NOT guards (pinned by tests in the two
 // detector files):
@@ -60,11 +78,20 @@
 // 128: Merkl's Distributor guards its governance
 // functions with `onlyGovernor`, and the symmetric
 // guardian role (`_onlyGuardian`) is the same shape.
+// `onlyRecoverer` joined in round 163 (G-12): Lido's
+// AssetRecoverer gates every recovery function with
+// `onlyRecoverer`, whose body delegates the permission
+// check to the virtual `_checkRecoverer()` implemented
+// by the inheriting contract (another file), so the
+// check itself is not visible to same-file resolution.
+// The name joins the list on the same basis as the rest
+// of it: a modifier whose name asserts a single
+// authorized role.
 const ACCESS_MODIFIERS = new Set([
   'onlyOwner', 'onlyAdmin', 'onlyRole', 'onlyGovernance',
   'onlyGovernor', 'onlyGuardian',
   'onlyMinter', 'onlyPauser', 'onlyOperator', 'onlyManager',
-  'onlyAuthorized', 'onlyWhitelisted', 'onlySelf',
+  'onlyAuthorized', 'onlyWhitelisted', 'onlySelf', 'onlyRecoverer',
   'authorized', 'requiresAuth',
 ]);
 
@@ -87,6 +114,26 @@ const ROLE_CALLS = new Set([
   'hasRole', 'hasRoleOr', 'isAdmin', 'isAuthorized', 'isWhitelisted',
   'isGovernor', 'isGovernorOrGuardian', 'isEntity',
 ]);
+
+// Internal auth helpers the detector cannot resolve from a
+// body alone, named explicitly because their definitions
+// live in a base contract in ANOTHER file, so same-file
+// resolution never sees them: `_checkAuthorized()` (Lido
+// OwnerManagerBase, `require(msg.sender == owner ||
+// msg.sender == manager)`). A bare-statement call to one
+// counts as a guard, on the same name-based trade-off the
+// set above already accepts for `isEntity` et al.: another
+// codebase could define a helper of this name with
+// different semantics, but the name plus the zero-argument
+// internal-view shape is the Lido two-role base helper.
+// When the helper IS defined in the same file (or a
+// same-file base), the definition wins: the name joins
+// the guarded-helper set only when no visible definition
+// exists, so a visible body is never overruled by the
+// name (see bodyAuthCallGuard). A void helper cannot
+// appear inside a `require` — only the bare-statement
+// path uses this set.
+const REVERTING_AUTH_HELPERS_BY_NAME = new Set(['_checkAuthorized']);
 
 // --- generic walkers -----------------------------------------------------
 
@@ -242,15 +289,136 @@ function containsNegatedRoleCall(node) {
 // only when every operator between the `!` and the call
 // is `&&` (the call is a conjunct, so it is necessary).
 function negatedRoleCallHolds(node) {
+  return negatedCallHolds(node, ROLE_CALLS, true);
+}
+
+// Under a `!`, a call counts only when every operator
+// between the `!` and the call is `&&` (the call is a
+// conjunct, so it is necessary). When `needsSender` is
+// true the call must also mention msg.sender (the role
+// shape); a sender-check helper already proves its
+// sender dependence through its body, so its call sites
+// pass `needsSender: false` and any argument counts.
+function negatedCallHolds(node, names, needsSender) {
   if (!node || typeof node !== 'object') return false;
   if (node.type === 'CallExpression') {
     const name = callName(node);
-    return !!name && ROLE_CALLS.has(name) && mentionsSender(node);
+    if (!name || !names.has(name)) return false;
+    return needsSender ? mentionsSender(node) : true;
   }
   if (node.type === 'BinaryExpression' && node.operator === '&&') {
-    return negatedRoleCallHolds(node.left) || negatedRoleCallHolds(node.right);
+    return negatedCallHolds(node.left, names, needsSender)
+      || negatedCallHolds(node.right, names, needsSender);
   }
   return false;
+}
+
+// Does this expression tree contain a NEGATED call to one
+// of `names` — `!_isSenderAuthorized(x)` (or
+// `!(_isSenderAuthorized(x) && ...)`)? The call must sit
+// under the `!` with only `&&` between them, so it is a
+// necessary condition for proceeding (see
+// containsNegatedRoleCall).
+function containsNegatedCall(node, names) {
+  let found = false;
+  walkExpression(node, (current) => {
+    if (found) return;
+    if (current.type !== 'UnaryExpression' || current.operator !== '!') return;
+    if (negatedCallHolds(current.argument, names, false)) found = true;
+  });
+  return found;
+}
+
+// Does this expression tree contain a call to one of
+// `names` that is NOT under a negation — a `!` flips the
+// sense, so `require(!helper(...))` demands the caller
+// NOT pass the helper and must never count as a guard.
+// `!!` flips back, so the negation flag toggles instead
+// of sticking. Any other operator (`&&`, `||`, `==`) is
+// transparent: the existing role-call rule is equally
+// loose there, and this helper only hardens the `!`
+// case.
+function containsUnnegatedCall(node, names) {
+  let found = false;
+  const visit = (current, negated) => {
+    if (found || !current || typeof current !== 'object') return;
+    if (current.type === 'UnaryExpression' && current.operator === '!') {
+      visit(current.argument, !negated);
+      return;
+    }
+    if (current.type === 'CallExpression') {
+      const name = callName(current);
+      if (name && names.has(name) && !negated) { found = true; return; }
+    }
+    for (const value of Object.values(current)) {
+      if (Array.isArray(value)) {
+        for (const item of value) visit(item, negated);
+      } else if (value && typeof value === 'object' && value.type) {
+        visit(value, negated);
+      }
+    }
+  };
+  visit(node, false);
+  return found;
+}
+
+// The locals of this body that are assigned from an
+// `ecrecover(...)` call — by declaration
+// (`address signatory = ecrecover(...)`) or by assignment
+// (`signatory = ecrecover(...)`). A require that equates
+// one of these locals with an expected address is a
+// signature authorization (round 163): proceeding
+// requires presenting a signature from that party.
+function ecrecoverAssignedNames(body) {
+  const names = new Set();
+  if (!body) return names;
+  const fromValue = (value, add) => {
+    if (!value) return;
+    walkExpression(value, (node) => {
+      if (node.type === 'CallExpression' && callName(node) === 'ecrecover') add();
+    });
+  };
+  walkExpression(body, (node) => {
+    if (node.type === 'VariableDeclarationStatement') {
+      for (const d of node.declarations || []) {
+        if (d && d.name) fromValue(d.initialValue, () => names.add(d.name));
+      }
+      return;
+    }
+    if (node.type === 'AssignmentExpression'
+      && node.left && node.left.type === 'Identifier') {
+      fromValue(node.right, () => names.add(node.left.name));
+    }
+  });
+  return names;
+}
+
+// The internal functions of this contract (or a
+// same-file base) that check the caller by VALUE: their
+// body contains a `msg.sender == <x>` comparison, so
+// their boolean result depends on the caller's identity
+// (round 163 — Lido's `_isSenderAuthorized`, which
+// returns `msg.sender == onBehalf ||
+// isAuthorized[onBehalf][msg.sender]`, and GuardianSignals'
+// twin of the same name). One level only, like the
+// known-guarded set: a helper whose body merely calls
+// another helper does not join. A helper whose body only
+// contains `msg.sender != <x>` does NOT join — a
+// not-equal helper used in a require would demand the
+// caller NOT be that party, which is a deny-list, not an
+// authorization.
+function senderCheckHelperNames(parts) {
+  const names = new Set();
+  if (!parts) return names;
+  for (const [name, fn] of parts.functions) {
+    if (fn.kind !== 'function') continue;
+    // Internal by visibility, or no visibility qualifier
+    // (internal by the language default).
+    if (fn.visibility && fn.visibility !== 'internal') continue;
+    if (!fn.body) continue;
+    if (containsSenderEquality(fn.body)) names.add(name);
+  }
+  return names;
 }
 
 // Collect the modifiers and functions of a contract plus
@@ -290,8 +458,20 @@ function contractParts(contract, byName) {
 // hasAccessControl, factored out so the delegated-guard
 // checks can reuse it without re-entering the modifier
 // loop.
-function directBodyGuard(body) {
+//
+// The optional `opts` ({ senderHelpers, revertingHelpers })
+// supplies the round-163 helper sets: `senderHelpers`
+// are the bool-returning sender-check helpers resolved
+// from the contract (see senderCheckHelperNames), and
+// `revertingHelpers` the name-based reverting helpers
+// (see REVERTING_AUTH_HELPERS_BY_NAME). Without `opts`
+// both default to the name-based set only — the
+// sender-helper rule needs a contract context, the
+// name-based rule does not.
+function directBodyGuard(body, opts) {
   if (!body) return null;
+  const senderHelpers = (opts && opts.senderHelpers) || new Set();
+  const recovered = ecrecoverAssignedNames(body);
   let guard = null;
   walkExpression(body, (node) => {
     if (guard) return;
@@ -311,6 +491,38 @@ function directBodyGuard(body) {
         guard = { guarded: true, via: `require:${name}` };
       }
     });
+    if (guard) return;
+    // A bool-returning sender-check helper, used
+    // unnegated: `require(_isSenderAuthorized(x))`.
+    // `require(!_isSenderAuthorized(x))` demands the
+    // caller NOT pass the helper and is not a guard.
+    if (senderHelpers.size > 0 && containsUnnegatedCall(arg, senderHelpers)) {
+      let helperName = null;
+      walkExpression(arg, (inner) => {
+        if (helperName) return;
+        if (inner.type === 'CallExpression') {
+          const name = callName(inner);
+          if (name && senderHelpers.has(name)) helperName = name;
+        }
+      });
+      guard = { guarded: true, via: `require:${helperName}` };
+      return;
+    }
+    // A signature authorization: the require equates a
+    // local recovered via ecrecover(...) with an expected
+    // address. A bare `!= address(0)` on the recovered
+    // local does not count — it only proves the signature
+    // is well-formed, not whose it is.
+    if (recovered.size > 0) {
+      walkExpression(arg, (inner) => {
+        if (guard) return;
+        if (inner.type !== 'BinaryExpression' || inner.operator !== '==') return;
+        const isRecovered = (side) => !!side && side.type === 'Identifier' && recovered.has(side.name);
+        if (isRecovered(inner.left) || isRecovered(inner.right)) {
+          guard = { guarded: true, via: 'require:ecrecover-signature' };
+        }
+      });
+    }
   });
   if (guard) return guard;
   // if (...) revert(...) guards. The test must prove the
@@ -333,6 +545,15 @@ function directBodyGuard(body) {
       return;
     }
     if (containsNegatedRoleCall(statement.test) && containsRevertCall(statement.consequent)) {
+      revertGuard = { guarded: true, via: 'if-revert' };
+      return;
+    }
+    // Negated sender-check helper, same shape as the
+    // negated role call: `if (!_isSenderAuthorized(x))
+    // revert ...` — proceeding requires passing the
+    // helper (round 163).
+    if (senderHelpers.size > 0 && containsNegatedCall(statement.test, senderHelpers)
+      && containsRevertCall(statement.consequent)) {
       revertGuard = { guarded: true, via: 'if-revert' };
     }
   });
@@ -402,7 +623,14 @@ function statementsGuardedByAuthCall(statements, authNames) {
 // merely by calling another helper does not join the
 // set. External/public functions are entry points, not
 // auth helpers. Returns the `via` string, or null.
-function bodyAuthCallGuard(body, parts) {
+//
+// The `opts` reverting-helper set (round 163) joins the
+// set by NAME only when no visible definition exists — a
+// helper defined in this contract (or a same-file base)
+// is judged by its body, never by its name. A
+// bool-returning sender-check helper never joins: a bare
+// call discards its return value and guards nothing.
+function bodyAuthCallGuard(body, parts, opts) {
   if (!body) return null;
   const authNames = new Set();
   for (const [name, fn] of parts.functions) {
@@ -411,7 +639,11 @@ function bodyAuthCallGuard(body, parts) {
     // (internal by the language default).
     if (fn.visibility && fn.visibility !== 'internal') continue;
     if (!fn.body) continue;
-    if (directBodyGuard(fn.body)) authNames.add(name);
+    if (directBodyGuard(fn.body, opts)) authNames.add(name);
+  }
+  const reverting = (opts && opts.revertingHelpers) || REVERTING_AUTH_HELPERS_BY_NAME;
+  for (const name of reverting) {
+    if (!parts.functions.has(name)) authNames.add(name);
   }
   if (authNames.size === 0) return null;
   const name = statementsGuardedByAuthCall(body.body, authNames);
@@ -423,11 +655,11 @@ function bodyAuthCallGuard(body, parts) {
 // base) and its body must be directly guarded, or call a
 // known-guarded internal auth helper on every path.
 // Returns the `via` string, or null.
-function delegatedModifierGuard(modifierName, parts) {
+function delegatedModifierGuard(modifierName, parts, opts) {
   const definition = parts.modifiers.get(modifierName);
   if (!definition || !definition.body) return null;
-  if (directBodyGuard(definition.body)) return `modifier:${modifierName} (delegated)`;
-  if (bodyAuthCallGuard(definition.body, parts)) return `modifier:${modifierName} (delegated)`;
+  if (directBodyGuard(definition.body, opts)) return `modifier:${modifierName} (delegated)`;
+  if (bodyAuthCallGuard(definition.body, parts, opts)) return `modifier:${modifierName} (delegated)`;
   return null;
 }
 
@@ -441,12 +673,15 @@ function delegatedModifierGuard(modifierName, parts) {
 // `_onlyGovernor()`), a require with a msg.sender
 // equality (or a role call mentioning msg.sender), an
 // if-revert guard on msg.sender inequality or on a
-// negated role call (round 128), or a call to a
-// known-guarded internal auth helper on every path in
-// the body (round 128). It does NOT prove the guard is
-// sufficient — a require on the wrong address still
-// counts; the detector is a candidate generator, and the
-// human reviewer judges sufficiency.
+// negated role call (round 128), a require of a
+// bool-returning sender-check helper or an if-revert on
+// its negation (round 163), a require that equates an
+// ecrecover-recovered address with an expected address
+// (round 163), or a call to a known-guarded internal auth
+// helper on every path in the body (round 128). It does
+// NOT prove the guard is sufficient — a require on the
+// wrong address still counts; the detector is a candidate
+// generator, and the human reviewer judges sufficiency.
 //
 // The optional `context` ({ contract, byName }) supplies
 // the modifier and internal-function definitions the
@@ -460,18 +695,28 @@ function hasAccessControl(fn, context) {
     }
   }
   let parts = null;
+  let opts = null;
   if (context && context.contract) {
     parts = contractParts(context.contract, context.byName);
+    // Round 163 (G-12): the sender-check helpers
+    // resolved from the contract's own (same-file)
+    // definitions, plus the name-based reverting
+    // helpers. Both travel into the direct and delegated
+    // checks below.
+    opts = {
+      senderHelpers: senderCheckHelperNames(parts),
+      revertingHelpers: REVERTING_AUTH_HELPERS_BY_NAME,
+    };
     for (const modifier of fn.modifiers || []) {
-      const via = delegatedModifierGuard(modifier, parts);
+      const via = delegatedModifierGuard(modifier, parts, opts);
       if (via) return { guarded: true, via };
     }
   }
   if (!fn.body) return { guarded: false, via: null };
-  const direct = directBodyGuard(fn.body);
+  const direct = directBodyGuard(fn.body, opts);
   if (direct) return direct;
   if (parts) {
-    const via = bodyAuthCallGuard(fn.body, parts);
+    const via = bodyAuthCallGuard(fn.body, parts, opts);
     if (via) return { guarded: true, via };
   }
   return { guarded: false, via: null };
@@ -559,6 +804,7 @@ function renderExpression(node) {
 module.exports = {
   ACCESS_MODIFIERS,
   ROLE_CALLS,
+  REVERTING_AUTH_HELPERS_BY_NAME,
   walkExpression,
   walkStatements,
   isMsgSender,

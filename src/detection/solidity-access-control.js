@@ -62,6 +62,64 @@
 // id key, so two entries sharing one callee never
 // collide on one id.
 //
+// NARROWING (round 163, G-12): four code facts
+// suppress an operation or a function, all pinned by
+// tests and by the 118-file re-run —
+//   (a) one-shot initialization: a function named
+//     `initialize` carrying the `initializer` /
+//     `reinitializer` modifier, or requiring a flag to
+//     be false and setting it true, belongs to the
+//     unprotected-initializer detector, not this one;
+//   (b) a self-keyed state write: a mapping write whose
+//     index is `msg.sender` (directly, or through a
+//     callee parameter bound to `msg.sender` at the
+//     call site) touches only the caller's own slot —
+//     AND whose shape is a plain assignment of a simple
+//     value (`x[msg.sender] = <identifier|literal>`), a
+//     `delete` of the slot, or an accumulation whose
+//     value derives only from paid ether, the slot's own
+//     value, protocol state, and literals (e.g.
+//     `contributions[msg.sender] += msg.value`,
+//     `balances[msg.sender] += 1`). An accumulation of a
+//     caller-chosen quantity (`+= amount`,
+//     `= <slot> + amount`, `++`) is NOT suppressed: that
+//     is the unprotected-mint-to-self shape, and a mint
+//     is exactly what this detector must keep flagging.
+//     Residual, pinned: a direct assignment of a raw
+//     quantity (`balances[msg.sender] = amount`) is still
+//     suppressed — no syntactic rule separates a quantity
+//     parameter from a choice parameter without type
+//     analysis, and all six clean-set R2 cases use a
+//     simple value. The mint blind spot is therefore
+//     narrowed to direct assignment, not closed. A
+//     decrement (`-= amount`) is NOT suppressed either:
+//     decreasing your own slot is safe for a balance, but
+//     the same shape forgives your own debt, and the
+//     detector cannot tell the two apart — the withdrawal
+//     shape (decrease plus a payout to self) needs a
+//     payout-aware rule the detector does not have.
+//   (c) a direct state write in a self-funded entry: a
+//     top-level unconditional `transferFrom` /
+//     `safeTransferFrom(msg.sender, address(this), ...)`
+//     means the caller paid for the effect (fund calls
+//     are never suppressed by this rule);
+//   (d) an empty-slot deployment fill: a write into a
+//     mapping slot just checked empty, storing a freshly
+//     deployed contract built from the call's own
+//     parameters.
+// What is deliberately NOT narrowed: a write whose
+// VALUE is `msg.sender` (`owner = msg.sender` is the
+// takeover shape); a write keyed by an unbound parameter
+// (`cooldowns[owner]`); a payment hidden inside an `if`
+// (the non-paying branch is unverified); a fund call to
+// `msg.sender` (paying in does not bound the payout).
+// The guard side lives in sol-guards.js: sender-check
+// helpers (`require(_isSenderAuthorized(...))`,
+// `if (!_isSenderAuthorized(...)) revert`), the
+// name-based `_checkAuthorized` reverting helper, the
+// `onlyRecoverer` modifier, and ecrecover signature
+// authorization.
+//
 // This is a SEPARATE analysis path like the reentrancy
 // detector: it runs on the Solidity subset AST from
 // sol-parser.js, NOT on the JavaScript taint engine.
@@ -96,6 +154,8 @@ const {
   walkExpression,
   hasAccessControl,
   effectiveStateVars,
+  isMsgSender,
+  renderExpression,
 } = require('./sol-guards.js');
 
 const DETECTOR_NAME = 'solidity-access-control';
@@ -160,6 +220,18 @@ class ScopeStack {
     return this.stateVars.has(name);
   }
 
+  // Is this name the function's parameter of the same
+  // name — declared in the outermost (parameter) scope
+  // and not shadowed by any inner scope? Used for the
+  // sender-bound check (round 163): an index keyed by a
+  // parameter is only the caller's own slot when that
+  // parameter still denotes the parameter at the write.
+  isParam(name) {
+    if (this.stack.length === 0) return false;
+    if (!this.stack[0].has(name)) return false;
+    return !this.stack.slice(1).some((scope) => scope.has(name));
+  }
+
   push(names) {
     this.stack.push(new Set(names || []));
   }
@@ -177,16 +249,141 @@ class ScopeStack {
 
 // --- sensitive-operation scan --------------------------------------------
 
+// Is this lvalue keyed by the caller — a mapping index
+// that is exactly `msg.sender`, or a parameter bound to
+// `msg.sender` at the call site (round 163, G-12)?
+// A write to the caller's own slot cannot touch another
+// address's state: `userSignatures[msg.sender]`,
+// `delegatedSigner[x][msg.sender]`, and — through an
+// internal call — `claimRecipient[user][token]` where the
+// entry passed `msg.sender` for `user`. A write whose
+// VALUE is `msg.sender` (`owner = msg.sender`) is NOT
+// self-keyed: that is the ownership-takeover shape, and
+// it stays flagged. A key that is a parameter NOT bound
+// to the sender (`cooldowns[owner]`) is not self-keyed
+// either.
+function lvalueSelfKeyed(node, senderBound, scopes) {
+  let found = false;
+  walkExpression(node, (current) => {
+    if (found) return;
+    if (current.type !== 'MemberExpression' || !current.computed) return;
+    const key = current.property;
+    if (isMsgSender(key)) { found = true; return; }
+    if (key && key.type === 'Identifier' && senderBound.has(key.name)
+      && scopes.isParam(key.name)) found = true;
+  });
+  return found;
+}
+
+// Does this value expression derive only from paid
+// ether, the slot's own value, protocol state, and
+// literals — never from a caller-chosen input? (Round
+// 163, coordinator second pass.) `msg.value` is paid
+// ether; `msg.sender` is the caller's identity; the slot
+// variable and unshadowed state variables are protocol
+// state; literals are fixed by the code. A parameter or
+// local identifier fails the check, as does any call:
+// `contributions[msg.sender] + msg.value` passes,
+// `balances[msg.sender] + amount` fails on `amount`.
+function isPaidOnlyValue(node, scopes, slotVar) {
+  if (!node || typeof node !== 'object') return false;
+  switch (node.type) {
+    case 'Literal':
+      return true;
+    case 'Identifier':
+      return node.name === slotVar || scopes.isStateVar(node.name);
+    case 'MemberExpression': {
+      if (rootIdentifier(node) === 'msg') return true;
+      if (!isPaidOnlyValue(node.object, scopes, slotVar)) return false;
+      if (node.computed) return isPaidOnlyValue(node.property, scopes, slotVar);
+      return true;
+    }
+    case 'BinaryExpression':
+      return isPaidOnlyValue(node.left, scopes, slotVar)
+        && isPaidOnlyValue(node.right, scopes, slotVar);
+    case 'UnaryExpression':
+      return isPaidOnlyValue(node.argument, scopes, slotVar);
+    case 'ConditionalExpression':
+      return isPaidOnlyValue(node.test, scopes, slotVar)
+        && isPaidOnlyValue(node.consequent, scopes, slotVar)
+        && isPaidOnlyValue(node.alternate, scopes, slotVar);
+    default:
+      return false;
+  }
+}
+
+// Is this self-keyed write suppressible under R2?
+// (Round 163, coordinator second pass.) A `delete` of
+// the caller's own slot is self-harm only. A plain `=`
+// of a simple value (Identifier or Literal) is a choice
+// the caller makes for their own slot. An accumulation
+// (`+=` / `-=`, or `=` with an arithmetic right-hand
+// side) is suppressible only when its value is paid-only
+// (see isPaidOnlyValue): `+= msg.value` and `+= 1` are
+// fixed by the code or paid by the caller, while
+// `+= amount` credits a caller-chosen quantity for
+// free — the mint shape, which stays flagged. Every
+// other shape (other compound operators, `++` / `--`,
+// a call on the right-hand side) is not suppressible.
+function selfKeyedSuppressible(node, scopes, slotVar) {
+  if (!node || typeof node !== 'object') return false;
+  if (node.type === 'UnaryExpression' && node.operator === 'delete') return true;
+  if (node.type === 'UpdateExpression') return false;
+  if (node.type !== 'AssignmentExpression') return false;
+  if (node.operator === '=') {
+    const rhs = node.right;
+    if (!rhs) return false;
+    if (rhs.type === 'Identifier' || rhs.type === 'Literal') return true;
+    // `slot = slot.saturatingSub(x)`: a call to the
+    // saturating-subtraction method on the slot read
+    // itself can only lower the caller's own slot (the
+    // subtraction floors at zero), never enrich the
+    // caller — the Symbiotic `decreaseLimits` shape. The
+    // method NAME carries the guarantee (the same
+    // name-based trade-off the guard lists already
+    // accept); any other call on the slot read stays
+    // flagged (`slot.add(x)` would increase it).
+    if (rhs.type === 'CallExpression'
+      && rhs.callee && rhs.callee.type === 'MemberExpression'
+      && rhs.callee.property && rhs.callee.property.type === 'Identifier'
+      && rhs.callee.property.name === 'saturatingSub'
+      && renderExpression(rhs.callee.object) === renderExpression(node.left)) return true;
+    return isPaidOnlyValue(rhs, scopes, slotVar);
+  }
+  if (node.operator === '+=' || node.operator === '-=') {
+    return isPaidOnlyValue(node.right, scopes, slotVar);
+  }
+  return false;
+}
+
 // Collect the state writes in a function body,
 // scope-aware: a write counts only when its root
 // identifier is a state variable NOT shadowed by a
 // parameter or a local in scope. Returns
-// [{ variable, line, column }] in source order.
+// [{ variable, line, column, selfKeyed, selfKeyedPlain }] in source order.
+// `senderBound` (round 163) is the set of this
+// function's parameter names bound to `msg.sender` at
+// the internal-call site that reached it (empty for a
+// direct entry body); a write keyed by one of them is
+// flagged `selfKeyed` by lvalueSelfKeyed above.
+// `selfKeyedPlain` (round 163, coordinator second
+// pass): the write is suppressible under R2 — a plain
+// `=` assignment of a simple value (Identifier or
+// Literal right-hand side), a `delete` of the slot, or
+// an accumulation (`+=` / `-=` / `=` with an arithmetic
+// right-hand side) whose value derives only from paid
+// ether (`msg.value`), the slot's own value, protocol
+// state, and literals (see isPaidOnlyValue). A compound
+// assignment or update of a caller-chosen quantity
+// (`+= amount`, `++`, `= <slot> + amount`) is NOT
+// plain: that is the mint-accumulation shape, and it
+// stays flagged (see the R2 note in the header).
 // The walk mirrors the reentrancy detector's statement
 // walker (blocks, branches, loops) minus the
 // segment/event logic — existence is all this detector
 // needs, so a write in any branch counts.
-function collectStateWrites(fn, stateVars) {
+function collectStateWrites(fn, stateVars, senderBound) {
+  const bound = senderBound || new Set();
   const scopes = new ScopeStack(stateVars);
   const writes = [];
 
@@ -196,21 +393,33 @@ function collectStateWrites(fn, stateVars) {
       if (current.type === 'AssignmentExpression') {
         const root = rootIdentifier(current.left);
         if (root && scopes.isStateVar(root)) {
-          writes.push({ variable: root, line: current.left.line, column: current.left.column });
+          writes.push({
+            variable: root, line: current.left.line, column: current.left.column,
+            selfKeyed: lvalueSelfKeyed(current.left, bound, scopes),
+            selfKeyedPlain: selfKeyedSuppressible(current, scopes, root),
+          });
         }
         return;
       }
       if (current.type === 'UpdateExpression') {
         const root = rootIdentifier(current.argument);
         if (root && scopes.isStateVar(root)) {
-          writes.push({ variable: root, line: current.argument.line, column: current.argument.column });
+          writes.push({
+            variable: root, line: current.argument.line, column: current.argument.column,
+            selfKeyed: lvalueSelfKeyed(current.argument, bound, scopes),
+            selfKeyedPlain: selfKeyedSuppressible(current, scopes, root),
+          });
         }
         return;
       }
       if (current.type === 'UnaryExpression' && current.operator === 'delete') {
         const root = rootIdentifier(current.argument);
         if (root && scopes.isStateVar(root)) {
-          writes.push({ variable: root, line: current.argument.line, column: current.argument.column });
+          writes.push({
+            variable: root, line: current.argument.line, column: current.argument.column,
+            selfKeyed: lvalueSelfKeyed(current.argument, bound, scopes),
+            selfKeyedPlain: selfKeyedSuppressible(current, scopes, root),
+          });
         }
       }
     });
@@ -357,12 +566,14 @@ const MAX_CALL_DEPTH = 4;
 
 // Collect the bare-identifier calls in a function body
 // that target functions defined in the same contract:
-// [{ name, line, column }] in source order, one entry
+// [{ name, line, column, args }] in source order, one entry
 // per callee name (first call site wins). Member calls
 // (`token.transfer(...)`, `this.foo(...)`, `Lib.f()`),
 // calls to names with no definition in this contract,
 // and calls to functions without a body are ignored —
-// never an error, never followed.
+// never an error, never followed. `args` is the call-site
+// argument list (round 163: the sender-binding check
+// reads it).
 function collectInternalCalls(fn, functionsByName) {
   const calls = [];
   const seen = new Set();
@@ -375,7 +586,7 @@ function collectInternalCalls(fn, functionsByName) {
     if (!target) return;
     if (seen.has(callee.name)) return;
     seen.add(callee.name);
-    calls.push({ name: callee.name, line: node.line, column: node.column });
+    calls.push({ name: callee.name, line: node.line, column: node.column, args: node.arguments || [] });
   });
   return calls;
 }
@@ -405,6 +616,7 @@ function collectReachableOps(entryFn, functionsByName, stateVars) {
   tag(
     collectStateWrites(entryFn, stateVars).map((w) => ({
       type: 'state-write', variable: w.variable, line: w.line, column: w.column,
+      selfKeyed: w.selfKeyed, selfKeyedPlain: w.selfKeyedPlain,
     })),
     [],
     entryFn.name,
@@ -412,16 +624,22 @@ function collectReachableOps(entryFn, functionsByName, stateVars) {
   tag(
     collectSensitiveCalls(entryFn).map((c) => ({
       type: c.kind, sink: c.sink, line: c.line, column: c.column,
+      selfKeyed: false,
     })),
     [],
     entryFn.name,
   );
 
   const visited = new Set([entryFn.name]);
-  // Queue entries: { fn, depth, via } — depth is the
+  // Queue entries: { fn, depth, via, senderBound } — depth is the
   // hop count from the entry to fn (1 for a direct
-  // callee), via is the hop chain that reaches fn.
-  const queue = [{ fn: entryFn, depth: 0, via: [] }];
+  // callee), via is the hop chain that reaches fn, and
+  // senderBound is the set of fn's parameter names bound
+  // to msg.sender at the call site that reached it
+  // (empty for the entry itself; a callee parameter bound
+  // to a sender-bound parameter of its caller stays
+  // bound, so the binding flows transitively).
+  const queue = [{ fn: entryFn, depth: 0, via: [], senderBound: new Set() }];
   while (queue.length > 0) {
     const current = queue.shift();
     if (current.depth >= MAX_CALL_DEPTH) continue;
@@ -432,9 +650,19 @@ function collectReachableOps(entryFn, functionsByName, stateVars) {
       const via = [...current.via, {
         function: call.name, callLine: call.line, callColumn: call.column,
       }];
+      const senderBound = new Set();
+      (callee.params || []).forEach((param, index) => {
+        if (!param.name) return;
+        const arg = call.args[index];
+        if (!arg) return;
+        if (isMsgSender(arg) || (arg.type === 'Identifier' && current.senderBound.has(arg.name))) {
+          senderBound.add(param.name);
+        }
+      });
       tag(
-        collectStateWrites(callee, stateVars).map((w) => ({
+        collectStateWrites(callee, stateVars, senderBound).map((w) => ({
           type: 'state-write', variable: w.variable, line: w.line, column: w.column,
+          selfKeyed: w.selfKeyed, selfKeyedPlain: w.selfKeyedPlain,
         })),
         via,
         call.name,
@@ -442,11 +670,12 @@ function collectReachableOps(entryFn, functionsByName, stateVars) {
       tag(
         collectSensitiveCalls(callee).map((c) => ({
           type: c.kind, sink: c.sink, line: c.line, column: c.column,
+          selfKeyed: false,
         })),
         via,
         call.name,
       );
-      queue.push({ fn: callee, depth: current.depth + 1, via });
+      queue.push({ fn: callee, depth: current.depth + 1, via, senderBound });
     }
   }
   return ops;
@@ -530,6 +759,199 @@ function makeFinding({ op, functionName, contractName }) {
   };
 }
 
+// --- round-163 (G-12) narrowing ----------------------------------------
+
+// One-shot initialization (round 163, G-12): a function
+// named `initialize` that can run at most once — either
+// it carries the OpenZeppelin `initializer` /
+// `reinitializer` modifier (one-shot by construction:
+// the modifier reverts once the contract is
+// initialized), or its body requires a flag to be false
+// (`require(!isInitialized, ...)`) and sets that flag to
+// `true`. Such a function is the unprotected-initializer
+// detector's domain, not this detector's: that detector
+// already treats the `initializer` modifier as
+// protection (round 109), and it flags the
+// modifier-less flag pattern on its own (LidoLend /
+// IrmRouter `initialize` stay flagged there). The name
+// restriction is deliberate: a one-shot flag on a
+// function NOT named `initialize` is outside the
+// initializer detector's scope, so suppressing it here
+// would lose all coverage of it. `onlyInitializing`
+// is NOT one-shot for the entry — it only permits
+// running during initialization — and stays unguarded
+// here, as pinned by the round-109 tests.
+function isOneShotInit(fn) {
+  if (!fn || fn.name !== 'initialize' || !fn.body) return false;
+  if ((fn.modifiers || []).includes('initializer')
+    || (fn.modifiers || []).includes('reinitializer')) return true;
+  const flags = new Set();
+  walkExpression(fn.body, (node) => {
+    if (node.type !== 'CallExpression') return;
+    if (!node.callee || node.callee.type !== 'Identifier' || node.callee.name !== 'require') return;
+    const arg = (node.arguments || [])[0];
+    if (arg && arg.type === 'UnaryExpression' && arg.operator === '!'
+      && arg.argument && arg.argument.type === 'Identifier') {
+      flags.add(arg.argument.name);
+    }
+  });
+  if (flags.size === 0) return false;
+  let setsFlag = false;
+  walkExpression(fn.body, (node) => {
+    if (setsFlag) return;
+    if (node.type === 'AssignmentExpression' && node.operator === '='
+      && node.left && node.left.type === 'Identifier' && flags.has(node.left.name)
+      && node.right && node.right.type === 'Literal' && node.right.kind === 'boolean'
+      && (node.right.value === true || node.right.value === 'true')) {
+      setsFlag = true;
+    }
+  });
+  return setsFlag;
+}
+
+// Self-funded entry (round 163, G-12): does this function
+// pull a payment from the caller unconditionally — a
+// TOP-LEVEL `transferFrom` / `safeTransferFrom(msg.sender,
+// address(this), ...)` statement? Top-level only: a
+// payment inside an `if` (e.g. "pay unless governor",
+// Merkl's `increaseTokenBalance`) does not establish
+// that every caller pays, so it does not count. A
+// self-funded entry can only credit others with value
+// the caller paid themselves (Morpho `supply` / `repay` /
+// `supplyCollateral` credit `onBehalf` with shares bought
+// with the caller's own tokens; a dispute stake buys the
+// `disputer` slot). The rule covers DIRECT state writes
+// only, never fund calls: a payout to `msg.sender` in
+// the same body stays flagged (Morpho `liquidate` keeps
+// its finding on the `safeTransfer(msg.sender, ...)`).
+// Limit, pinned: the amount correspondence is NOT
+// verified — a function pulling a nominal payment while
+// crediting an unrelated party at a favorable rate would
+// be missed. That shape is an accounting flaw, not a
+// missing-access-control flaw, and no corpus label
+// carries it.
+const SELF_PAYMENT_MEMBERS = new Set(['transferFrom', 'safeTransferFrom']);
+
+function hasUnconditionalSelfPayment(fn) {
+  if (!fn.body) return false;
+  for (const statement of fn.body.body || []) {
+    if (statement.type !== 'ExpressionStatement') continue;
+    const expr = statement.expression;
+    if (!expr || expr.type !== 'CallExpression') continue;
+    const callee = expr.callee;
+    if (!callee || callee.type !== 'MemberExpression' || callee.computed) continue;
+    const member = callee.property && callee.property.type === 'Identifier'
+      ? callee.property.name : null;
+    if (!SELF_PAYMENT_MEMBERS.has(member)) continue;
+    const args = expr.arguments || [];
+    if (args.length < 2) continue;
+    if (isMsgSender(args[0]) && isAddressThis(args[1])) return true;
+  }
+  return false;
+}
+
+// Empty-slot deployment fills (round 163, G-12): a write
+// `M[K] = V` inside `if (V == address(0))`, where V was
+// loaded from the same slot `M[K]` earlier in the
+// function and V was just assigned a freshly deployed
+// contract (`address(new X(...))`) inside the branch.
+// The caller can only populate their own parameters'
+// slot with an equivalent fresh deployment, never
+// overwrite another entry or plant an arbitrary address
+// (the stored value is a fresh deployment, not a
+// caller-chosen address, and the zero-check blocks
+// overwrites). Returns a Set of `variable:line:column`
+// keys for the matching writes (direct ops only — the
+// pattern is an entry-body pattern). Only top-level
+// statements are scanned: the load, the if, and the
+// write all sit at the top level in the factory shape.
+function emptySlotDeploymentFills(fn) {
+  const fills = new Set();
+  if (!fn.body) return fills;
+  const isZeroAddress = (node) => {
+    if (!node) return false;
+    if (node.type === 'Literal' && (node.value === 0 || node.value === '0')) return true;
+    return node.type === 'CallExpression' && node.callee && node.callee.type === 'Identifier'
+      && node.callee.name === 'address' && (node.arguments || []).length === 1
+      && node.arguments[0].type === 'Literal'
+      && (node.arguments[0].value === 0 || node.arguments[0].value === '0');
+  };
+  const isFreshDeployment = (node) => {
+    if (!node) return false;
+    if (node.type === 'NewExpression') return true;
+    return node.type === 'CallExpression' && node.callee && node.callee.type === 'Identifier'
+      && node.callee.name === 'address' && (node.arguments || []).length === 1
+      && node.arguments[0].type === 'NewExpression';
+  };
+  // Locals loaded from a mapping slot so far (in source
+  // order): local name -> { map, key }.
+  const slotLoads = new Map();
+  const recordLoad = (name, value) => {
+    if (!name || !value) return;
+    if (value.type === 'MemberExpression' && value.computed) {
+      const map = rootIdentifier(value);
+      if (map) slotLoads.set(name, { map, key: renderExpression(value.property) });
+    }
+  };
+  for (const statement of fn.body.body || []) {
+    if (!statement) continue;
+    if (statement.type === 'VariableDeclarationStatement') {
+      for (const d of statement.declarations || []) recordLoad(d.name, d.initialValue);
+      continue;
+    }
+    if (statement.type === 'ExpressionStatement'
+      && statement.expression && statement.expression.type === 'AssignmentExpression'
+      && statement.expression.left && statement.expression.left.type === 'Identifier') {
+      recordLoad(statement.expression.left.name, statement.expression.right);
+      continue;
+    }
+    if (statement.type !== 'IfStatement') continue;
+    const test = statement.test;
+    if (!test || test.type !== 'BinaryExpression' || test.operator !== '==') continue;
+    let local = null;
+    if (test.left && test.left.type === 'Identifier' && isZeroAddress(test.right)) {
+      local = test.left.name;
+    } else if (test.right && test.right.type === 'Identifier' && isZeroAddress(test.left)) {
+      local = test.right.name;
+    }
+    if (!local || !slotLoads.has(local)) continue;
+    const slot = slotLoads.get(local);
+    // Scan the consequent in order: the local must be
+    // assigned a fresh deployment before the slot write,
+    // and the slot write must store that same local.
+    let fresh = false;
+    const scan = (list) => {
+      for (const inner of list || []) {
+        if (!inner) continue;
+        if (inner.type === 'BlockStatement') { scan(inner.body); continue; }
+        if (inner.type === 'VariableDeclarationStatement') {
+          for (const d of inner.declarations || []) {
+            if (d && d.name === local && isFreshDeployment(d.initialValue)) fresh = true;
+          }
+          continue;
+        }
+        if (inner.type !== 'ExpressionStatement' || !inner.expression) continue;
+        const expr = inner.expression;
+        if (expr.type !== 'AssignmentExpression') continue;
+        if (expr.left && expr.left.type === 'Identifier' && expr.left.name === local) {
+          if (isFreshDeployment(expr.right)) fresh = true;
+          continue;
+        }
+        if (!fresh) continue;
+        const left = expr.left;
+        if (left && left.type === 'MemberExpression' && left.computed
+          && rootIdentifier(left) === slot.map
+          && renderExpression(left.property) === slot.key
+          && expr.right && expr.right.type === 'Identifier' && expr.right.name === local) {
+          fills.add(`${rootIdentifier(left)}:${left.line}:${left.column}`);
+        }
+      }
+    };
+    scan([statement.consequent]);
+  }
+  return fills;
+}
+
 // --- analysis ------------------------------------------------------------
 
 function analyzeSolidity(source) {
@@ -553,6 +975,10 @@ function analyzeSolidity(source) {
       if (fn.kind !== 'function') continue;
       if (!fn.body) continue;
       if (!EXTERNAL_VISIBILITY.has(fn.visibility)) continue;
+      // One-shot initialization (round 163, G-12) is the
+      // unprotected-initializer detector's domain, not
+      // this detector's — see isOneShotInit.
+      if (isOneShotInit(fn)) continue;
       // The guard check gets the contract context (round
       // 128): a modifier whose body is itself guarded, or
       // a call to a known-guarded internal auth helper,
@@ -560,7 +986,30 @@ function analyzeSolidity(source) {
       // entry alone — never on a callee (round 158).
       const guard = hasAccessControl(fn, { contract, byName });
       if (guard.guarded) continue;
+      // Round 163 (G-12) op filtering: a self-keyed
+      // state write (the caller's own slot) and a direct
+      // state write in a self-funded entry are not
+      // sensitive operations, and neither is an
+      // empty-slot deployment fill. Fund calls are never
+      // filtered by these rules. One finding per entry
+      // function still holds: the finding fires on the
+      // earliest REMAINING operation, if any.
+      const selfFunded = hasUnconditionalSelfPayment(fn);
+      const slotFills = emptySlotDeploymentFills(fn);
       const ops = collectReachableOps(fn, functionsByName, stateVars)
+        .filter((op) => {
+          if (op.type !== 'state-write') return true;
+          // R2 suppresses a self-keyed write only in its
+          // plain shape (plain `=` of a simple value,
+          // `delete`, or an accumulation of a paid-only
+          // value): an accumulation of a caller-chosen
+          // quantity is the mint shape and stays flagged
+          // (coordinator second pass).
+          if (op.selfKeyed && op.selfKeyedPlain) return false;
+          if (op.via.length === 0 && selfFunded) return false;
+          if (slotFills.has(`${op.variable}:${op.line}:${op.column}`)) return false;
+          return true;
+        })
         .sort((a, b) => (
           a.line - b.line || a.column - b.column
         ));

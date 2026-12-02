@@ -166,6 +166,36 @@ One rule, shared with the unprotected-initializer detector
   means an internal function in the same contract (or same-file
   base) whose own body is directly guarded — one level only, so
   the resolution is acyclic.
+- `onlyRecoverer` (round 163 — Lido `AssetRecoverer.recoverEther`).
+- `require(<sender-check-helper>(...))` (round 163): a
+  bool-returning internal helper whose BODY compares
+  `msg.sender` with an address (the body is examined, not the
+  name — a helper whose body never mentions `msg.sender` does
+  not count). `require(!<helper>(...))` does NOT count: it
+  demands the caller fail the check.
+- `if (!<sender-check-helper>(...)) revert(...)` (round 163) —
+  same helper set, same negated shape as the role call.
+- `require(<recovered> == <expected>)` where `<recovered>` is a
+  local assigned from `ecrecover(...)` in the same body (round
+  163 — Lido `setAuthorizationWithSig`): the signature is
+  checked against an expected authorizer. A bare
+  `require(<recovered> != address(0))` does NOT count — it only
+  proves the signature is well-formed, not whose it is. The
+  assignment must be in the same body; an ecrecover in another
+  function does not count.
+- A bare call to a reverting auth helper, by name, when no
+  definition of that name is visible in the file (round 163):
+  `_checkAuthorized()` — defined in Lido's `OwnerManagerBase`
+  in another file, so same-file resolution misses it. A visible
+  same-file definition wins over the name: the helper is then
+  judged by its body, never by its name. The name-based set is
+  `REVERTING_AUTH_HELPERS_BY_NAME` in `sol-guards.js`, kept
+  deliberately small (one entry) and documented like
+  `ROLE_CALLS` — a name is admitted only when body resolution
+  is architecturally impossible and the trade-off is written
+  down. A bool-returning sender-check helper never joins this
+  set: a bare call discards its return value and guards
+  nothing.
 
 Deliberately NOT guards (pinned by tests):
 
@@ -184,6 +214,143 @@ the function counts, even after the sensitive operation (no
 control-flow analysis — a guard placed after the write is a known
 limitation, pinned by a test, not a false negative the detector
 claims to catch).
+
+## Narrowing (round 163, G-12)
+
+Four code facts suppress an operation or a function. All are
+op-level filters except R1, which is function-level; a finding fires
+on the earliest REMAINING operation, if any — one finding per entry
+function still holds.
+
+- **R1 — one-shot initialization.** A function named `initialize`
+  that can run at most once is the unprotected-initializer
+  detector's domain, not this detector's: either it carries the
+  OpenZeppelin `initializer` / `reinitializer` modifier (one-shot
+  by construction), or its body requires a flag to be false
+  (`require(!isInitialized, ...)`) and sets that flag to `true`.
+  The name restriction is deliberate: a one-shot flag on a
+  function NOT named `initialize` is outside the initializer
+  detector's scope, so suppressing it here would lose all
+  coverage of it. `onlyInitializing` is NOT one-shot for the
+  entry and stays unguarded here. Suppresses 9 of the 44
+  round-163 findings (all seven `initializer`-modifier
+  functions plus Lido `LidoLend.initialize` and
+  `IrmRouter.initialize`).
+- **R2 — self-keyed state write.** A mapping write whose index
+  contains `msg.sender` — any index position, directly, or
+  through a callee parameter bound to `msg.sender` at the call
+  site (transitive, first-call-site-wins, same binding rule as
+  G-07) — touches only the caller's own slot. Applies to
+  state writes only, never to fund calls. The write is
+  suppressed only in its plain shape: a plain `=` assignment
+  of a simple value (Identifier or Literal right-hand side),
+  a `delete` of the slot, or an accumulation (`+=` / `-=`, or
+  `=` with an arithmetic right-hand side) whose value derives
+  only from paid ether (`msg.value`), the slot's own value,
+  protocol state, and literals. An accumulation of a
+  caller-chosen quantity (`+= amount`, `= <slot> + amount`,
+  `++`) is NOT suppressed — that is the unprotected-mint-to-self
+  shape, and a mint is exactly what this detector must keep
+  flagging (coordinator second pass; see `isPaidOnlyValue` /
+  `selfKeyedSuppressible`). One narrow exception: a call to the
+  saturating-subtraction method on the slot read itself
+  (`slot = slot.saturatingSub(x)`) can only lower the caller's
+  own slot (the subtraction floors at zero) — the method NAME
+  carries the guarantee, the same name-based trade-off the
+  guard lists already accept. Any other call on the slot read
+  (`slot.add(x)`) stays flagged. A bare decrement (`-= amount`)
+  is NOT suppressed: decreasing your own slot is safe for a
+  balance, but the same shape forgives your own debt, and the
+  detector cannot tell the two apart — the withdrawal shape
+  (decrease plus a payout to self) needs a payout-aware rule
+  the detector does not have. Suppresses 6 of the 44 (Merkl
+  `acceptConditions`, `setClaimRecipient` via
+  `_setClaimRecipient`, Ethena `setDelegatedSigner` /
+  `removeDelegatedSigner`, Lido `setAuthorization`,
+  `setDelegate`), plus 5 Symbiotic FP-corpus patterns
+  (`decreaseLimits`, `setReceiver`, `withdrawToAcquire`,
+  `onRequestConsumed`, and the self-keyed writes in
+  `requestRedeem`). Residual risk, stated plainly and narrowed
+  by the second pass: the rule cannot tell WHAT the slot is.
+  A direct assignment of a raw quantity
+  (`balances[msg.sender] = amount` with an attacker-chosen
+  amount) is syntactically identical to a benign self-service
+  write and is still suppressed — no syntactic rule separates
+  a quantity parameter from a choice parameter without type
+  analysis. The accumulation shapes (`+= amount`,
+  `= <slot> + amount`, `++`) stay flagged, so the mint blind
+  spot is narrowed to direct assignment, not closed. The
+  round-144 corpus doc named the mint shape as the reason not
+  to narrow, and the trade is recorded there
+  (`docs/fp-regression-corpus-v1.md`, round-163 section). No
+  recall label covers the mint shape, so measured recall is
+  unchanged; the blind spot is real and is a coordinator
+  decision, not a hidden one.
+- **R7 — self-funded entry.** A direct state write is
+  suppressed when the entry body has a TOP-LEVEL unconditional
+  `transferFrom` / `safeTransferFrom(msg.sender,
+  address(this), ...)` statement — the caller paid for the
+  effect (Morpho `supply` / `repay` / `supplyCollateral`
+  credit `onBehalf` with shares bought with the caller's own
+  tokens; a dispute stake buys the `disputer` slot). Fund
+  calls are never suppressed by this rule: Morpho `liquidate`
+  keeps its finding, re-pinned on the payout
+  `safeTransfer(msg.sender, ...)`. Suppresses 4 of the 44
+  directly; the four entries' findings re-appear pinned on the
+  shared `_accrueInterest` write (see the residual list
+  below).
+- **R8 — empty-slot deployment fill.** A write `M[K] = V`
+  inside `if (V == address(0))`, where V was loaded from the
+  same slot `M[K]` earlier in the function and was just
+  assigned a freshly deployed contract (`address(new X(...))`)
+  inside the branch. The caller can only populate their own
+  parameters' slot with an equivalent fresh deployment, never
+  overwrite another entry or plant an arbitrary address.
+  Suppresses 2 of the 44 (`IrmConfigFactory.getOrDeploy*`).
+
+Deliberately NOT narrowed:
+
+- A write whose VALUE is `msg.sender` (`owner = msg.sender`
+  is the takeover shape — Ethernaut Fallback/Fallout stay
+  caught on it).
+- A write keyed by an unbound parameter (`cooldowns[owner]`,
+  `creatorBalance[user]`) — the key is caller-chosen.
+- A payment hidden inside an `if` (Merkl
+  `increaseTokenBalance` pays only on the non-governor branch;
+  the other branch is unverified).
+- A fund call to `msg.sender` — paying in does not bound the
+  payout (`SSVStaking.withdrawUnlocked`).
+- The `_accrueInterest` write (`market[id].totalBorrowAssets
+  += interest`, Lido `LidoLend.sol:695`): the interest is a
+  deterministic function of stored state plus elapsed time, but
+  proving that needs value-flow from the write back through the
+  callee to `block.timestamp` — analysis this detector does
+  not do. It is the residual's largest group (4 functions plus
+  `accrueInterest` itself). A transient-lock rule for the
+  `_hook` flag (`_hookInProgress = true` / `= false` in one
+  body, Lido `LidoLend.sol:753`) was considered and NOT
+  implemented: it would suppress exactly 1 finding and would
+  not change the headline outcome.
+- `createCampaign` / `signAndCreateCampaign` /
+  `createCampaigns` (gated only by a `tx.origin` whitelist,
+  which round 110 deliberately does not treat as a guard),
+  `syncQuorumFrontier` (a monotonic ratchet from guardian
+  heartbeats — too heuristic for 1 finding), the ERC4626
+  `settle` / `fallbackExit` allowance checks (live in the
+  OpenZeppelin base in another file, unverified in-record),
+  `Erc4626ExitBook.placeExitRequest` (fresh request id; the
+  caller must own shares and have approved them — no clean
+  general rule).
+
+Measured effect (118-file set, round 163): access-control
+44 → 16 (target ≤12 missed by 4 — the `_accrueInterest`
+re-pins plus the groups above). Total findings 81 → 53,
+FP rate 1.49 → 0.98 per 100 invocations; every other
+detector unchanged (unprotected-initializer still 2,
+rounding 3, tx-origin 3, weak-randomness 1,
+unchecked-erc20-transfer 5, rust-unchecked-arithmetic 23).
+Recall unchanged: 80.0% overall (8/10), Solidity 85.7%
+(6/7), Rust 66.7% (2/3), access-control 4/5.
 
 ## Examples
 

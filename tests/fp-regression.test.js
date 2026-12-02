@@ -13,7 +13,11 @@
 //
 //   - suppressed: the round-144 narrowing in the detector suppresses
 //     the pattern, and the test asserts 0 findings. (Patterns 07, 14,
-//     and 22.)
+//     and 22, plus the round-163 access-control narrowing, patterns
+//     01, 02, 05, 06, 09, 10, 16, 17, 18, and 20. Pattern 19 went back
+//     to known limitation in the round-163 second pass: a bare `-=`
+//     on the caller's own slot also forgives the caller's own debt,
+//     and the withdrawal shape needs a payout-aware rule.)
 //   - known limitation: the pattern still flags, because the narrowing
 //     that would suppress it would also suppress true positives (the
 //     pattern is structurally indistinguishable from a real finding),
@@ -51,28 +55,28 @@ function run(detectorName, content) {
 // verdict 'suppressed' -> 0 findings; 'known limitation' -> exactly 1 finding.
 const CASES = [
   // Merkl (r129) — 8
-  ['01', '01-access-control-distribution-creator-initialize.sol', 'solidity-access-control', 'initialize', 'known limitation'],
-  ['02', '02-access-control-accept-conditions.sol', 'solidity-access-control', 'acceptConditions', 'known limitation'],
+  ['01', '01-access-control-distribution-creator-initialize.sol', 'solidity-access-control', 'initialize', 'suppressed'],
+  ['02', '02-access-control-accept-conditions.sol', 'solidity-access-control', 'acceptConditions', 'suppressed'],
   ['03', '03-tx-origin-has-signed-whitelist.sol', 'solidity-tx-origin', 'modifier hasSigned', 'known limitation'],
   ['04', '04-tx-origin-has-signed-signature.sol', 'solidity-tx-origin', 'modifier hasSigned', 'known limitation'],
-  ['05', '05-access-control-distributor-initialize.sol', 'solidity-access-control', 'initialize', 'known limitation'],
-  ['06', '06-access-control-dispute-tree.sol', 'solidity-access-control', 'disputeTree', 'known limitation'],
+  ['05', '05-access-control-distributor-initialize.sol', 'solidity-access-control', 'initialize', 'suppressed'],
+  ['06', '06-access-control-dispute-tree.sol', 'solidity-access-control', 'disputeTree', 'suppressed'],
   ['07', '07-rounding-revoke-tree.sol', 'solidity-rounding', '_revokeTree', 'suppressed'],
   ['08', '08-tx-origin-distributor-claim.sol', 'solidity-tx-origin', '_claim', 'known limitation'],
   // Ethena (r138) — 4
-  ['09', '09-access-control-set-delegated-signer.sol', 'solidity-access-control', 'setDelegatedSigner', 'known limitation'],
-  ['10', '10-access-control-remove-delegated-signer.sol', 'solidity-access-control', 'removeDelegatedSigner', 'known limitation'],
+  ['09', '09-access-control-set-delegated-signer.sol', 'solidity-access-control', 'setDelegatedSigner', 'suppressed'],
+  ['10', '10-access-control-remove-delegated-signer.sol', 'solidity-access-control', 'removeDelegatedSigner', 'suppressed'],
   ['11', '11-access-control-cooldown-assets.sol', 'solidity-access-control', 'cooldownAssets', 'known limitation'],
   ['12', '12-access-control-cooldown-shares.sol', 'solidity-access-control', 'cooldownShares', 'known limitation'],
   // Symbiotic (r134) — 10
   ['13', '13-access-control-accrue-interest.sol', 'solidity-access-control', 'accrueInterest', 'known limitation'],
   ['14', '14-access-control-deallocatable.sol', 'solidity-access-control', 'deallocatable', 'suppressed'],
   ['15', '14-access-control-deallocatable.sol', 'solidity-unchecked-call', 'deallocatable', 'known limitation'],
-  ['16', '16-access-control-decrease-limits.sol', 'solidity-access-control', 'decreaseLimits', 'known limitation'],
-  ['17', '17-access-control-request-redeem.sol', 'solidity-access-control', 'requestRedeem', 'known limitation'],
-  ['18', '18-access-control-set-receiver.sol', 'solidity-access-control', 'setReceiver', 'known limitation'],
+  ['16', '16-access-control-decrease-limits.sol', 'solidity-access-control', 'decreaseLimits', 'suppressed'],
+  ['17', '17-access-control-request-redeem.sol', 'solidity-access-control', 'requestRedeem', 'suppressed'],
+  ['18', '18-access-control-set-receiver.sol', 'solidity-access-control', 'setReceiver', 'suppressed'],
   ['19', '19-access-control-withdraw-to-acquire.sol', 'solidity-access-control', 'withdrawToAcquire', 'known limitation'],
-  ['20', '20-access-control-on-request-consumed.sol', 'solidity-access-control', 'onRequestConsumed', 'known limitation'],
+  ['20', '20-access-control-on-request-consumed.sol', 'solidity-access-control', 'onRequestConsumed', 'suppressed'],
   ['21', '21-access-control-finalize-request.sol', 'solidity-access-control', 'finalizeRequest', 'known limitation'],
   ['22', '22-access-control-set-max-network-limit.sol', 'solidity-access-control', 'setMaxNetworkLimit', 'suppressed'],
 ];
