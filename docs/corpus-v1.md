@@ -1,0 +1,321 @@
+# Recall-measurement corpus v1 (round 149, Track A)
+
+## Purpose
+
+A labeled set of true-positive files — one known bug per label —
+that the detectors are scored against, so recall is a measured
+number instead of an impression from audit rounds. The harness
+`scripts/measure-recall.cjs` runs each label's expected detector
+in-process over the labeled file and reports caught vs missed
+per detector and per family. This doc is the index for the corpus
+and the reading guide for the harness output.
+
+Status (2026-12-02, round 149): the corpus landed in this
+round — 24 labels over 24 code files plus `labels.json` and
+`SOURCES.md`, 142,431 bytes. Counts, per-entry sources, and the
+"Not checked" section below are filled from Builder A's
+collection report, checked by the coordinator against
+`corpus/labels.json` and the source repos. The first full
+harness run over the corpus is recorded in "First harness run
+(r149 verification)".
+
+## Directory layout
+
+```text
+corpus/
+  labels.json            # every label; the harness reads this file
+  SOURCES.md             # source repos, commits, fetch method, not-checked
+  damn-vulnerable-defi/  # 8 Solidity challenges (.sol)
+  ethernaut/             # 8 Ethernaut levels (.sol)
+  uniswap-c1/            # 1 file: PositionManager.sol
+  relay/                 # 4 files: n1 (.ts), r-e1, d-01, b-01 (.sol)
+  rust/                  # 3 synthetic Rust files (.rs, labeled as such)
+```
+
+Each label's `file` is a path relative to `corpus/`, for
+example `ethernaut/reentrancy/Reentrance.sol`. A label file must stay
+inside `corpus/` — a path that escapes it (`..`, absolute) is
+refused by the harness. The harness's own test data is separate
+and is not part of this corpus:
+`tests/fixtures/measure-recall/` (three Solidity snippets with a
+mini `labels.json`, used by `tests/measure-recall.test.js`).
+
+## Label counts
+
+Counts checked by the coordinator against `corpus/labels.json`
+(24 labels, every `file` present, every non-null
+`detector-expected` in the detector registry).
+
+| Source | Labels | Files | Measured (detector-expected set) | No-detector |
+| --- | --- | --- | --- | --- |
+| damn-vulnerable-defi | 8 | 8 | 0 | 8 |
+| ethernaut | 8 | 8 | 4 | 4 |
+| uniswap-c1 | 1 | 1 | 1 | 0 |
+| relay | 4 | 4 | 2 | 2 |
+| rustsec | 3 | 3 | 3 | 0 |
+| **Total** | **24** | **24** | **10** | **14** |
+
+Honesty notes (from the labels themselves): 16 labels carry
+`function: null` (all DVD + Ethernaut — the challenge prompt
+or level description names no exact function, so none was
+guessed); 1 label carries `cwe: null` (`ethernaut-force` — no
+precise CWE for a forced balance); the 3 Rust files are
+synthetic minimal reproductions of advisory-described patterns
+(each file header and label says so).
+
+## Source of each entry
+
+Every label carries a `source` string (the collection) and a
+`label-source` string (the exact document + repo + commit the
+label came from). The harness groups recall by `source` in the
+`by_source` section of its JSON output, so a weak source shows
+up as a weak row instead of blending into the total. Full
+provenance per source is in `corpus/SOURCES.md`.
+
+| Source | Label source | Repo + commit |
+| --- | --- | --- |
+| damn-vulnerable-defi | each challenge prompt `src/<challenge>/README.md` | theredguild/damn-vulnerable-defi @ 64fddf9f |
+| ethernaut | level descriptions `client/src/gamedata/en/descriptions/levels/*.md` | OpenZeppelin/ethernaut @ d05643a4 |
+| uniswap-c1 | submit text `~/workspace/bugbounty-defi/uniswap/SUBMISSION-C-1.txt` | Uniswap/v4-periphery @ c6e4754d (local copy verified byte-identical) |
+| relay | submit texts `~/workspace/bugbounty-defi/relay/SUBMISSION-{N1,R-E1,D-01,B-01}.txt` | relayprotocol/relay-settlement @ b2f3e0e5 (R-E1, D-01, B-01; local copies verified byte-identical); N1 file from a local copy, commit unverifiable — see "Not checked" |
+| rustsec | advisories `crates/<crate>/RUSTSEC-*.md` | RustSec/advisory-db @ 9f3c50ad |
+
+CWE values are best-match judgements from the label source
+(the README or advisory text), not from reading the contract
+code.
+
+## `labels.json` schema
+
+The file holds a JSON object with a `labels` array (a bare JSON
+array is also accepted). One label per known bug:
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `id` | string, required | Unique across the file. The harness passes it as `asset_id` in the detector input record. |
+| `file` | string, required | Path relative to `corpus/`. Must resolve inside `corpus/`. |
+| `detector-expected` | string or null, required | The detector name the label is measured against, for example `solidity-reentrancy`. Null means the bug has no detector yet — see "no-detector" below. |
+| `function` | string or null | The function holding the bug. Null means any finding from the expected detector on the file counts as a catch. Omit it and it reads as null. |
+| `flaw` | string, required | The flaw in one or two sentences, as stated by the label source. |
+| `cwe` | string or null, required | Best-match CWE from the label source, or null when no precise CWE applies (`ethernaut-force`). |
+| `label-source` | string, required | The exact document + repo + commit the label came from. |
+| `note` | string, optional | Honesty notes: why `function` or `detector-expected` is null, synthetic-file warnings, provenance warnings. |
+| `family` | string, optional | One of `solidity`, `js`, `py`, `php`, `rust`. When omitted, the harness reads it from the file extension (`.sol`, `.js`, `.py`, `.php`, `.rs`), then from the detector name prefix (`solidity-`, `tainted-py-`, `tainted-php-`, `rust-`, else `js`). |
+| `source` | string, optional | Where the labeled bug came from. Omitted reads as `unlabeled-source` in the output. |
+
+Example:
+
+```json
+{
+  "version": 1,
+  "labels": [
+    {
+      "id": "ethernaut-reentrancy",
+      "file": "ethernaut/reentrancy/Reentrance.sol",
+      "detector-expected": "solidity-reentrancy",
+      "function": null,
+      "flaw": "All funds can be stolen from the contract via reentrant calls.",
+      "cwe": "CWE-841",
+      "label-source": "Level description client/src/gamedata/en/descriptions/levels/reentrancy.md in https://github.com/OpenZeppelin/ethernaut @ d05643a40aa98c45d66247c69ffceab8f44dd8cb",
+      "source": "ethernaut"
+    }
+  ]
+}
+```
+
+A label with a duplicate `id`, a missing `id` or `file`, a
+`detector-expected` that is neither a string nor null, or a
+`family` outside the five names is a harness error: the run
+stops with a named error and a non-zero exit instead of
+scoring a broken label set.
+
+## Running the harness
+
+```text
+node scripts/measure-recall.cjs [--labels <path>] [--corpus <dir>] [--out <path>] [--detector <name>]
+node scripts/measure-recall.cjs --help
+```
+
+Defaults: `--labels <repo>/corpus/labels.json`,
+`--corpus <repo>/corpus`. Node stdlib only; the run is local
+and in-process — no network, no signing, no submission.
+
+- `--detector <name>` runs one named detector for every label
+  instead of each label's `detector-expected`. The output
+  records it as `detector_override`. Use it to score one
+  detector across the whole corpus.
+- Output is JSON plus a text table. With no `--out`, the JSON
+  goes to stdout and the table to stderr, so stdout stays pure
+  JSON for piping. With `--out <path>`, the JSON goes to that
+  file and the table goes to stdout.
+- Exit code: 0 when the harness runs. A miss is data, not an
+  error — a run with zero recall still exits 0. Exit 1 means
+  the harness itself failed (labels file missing or invalid,
+  corpus file missing or outside the corpus directory, unknown
+  detector name, output file unwritable). Exit 2 means bad
+  usage (unknown flag, a flag without a value).
+
+## Reading the output
+
+The JSON object:
+
+- `totals` — `labels` (all labels read), `measured`
+  (labels scored, excluding no-detector), `no_detector`,
+  `caught`, `missed`, `recall` (caught / measured, or null
+  when nothing was measured).
+- `by_detector` — one row per detector named in the labels
+  (or the override): `total`, `caught`, `missed`, `recall`.
+- `by_family` — the same rows per family (`solidity`, `js`,
+  `py`, `php`, `rust`).
+- `by_source` — the same rows per label `source` string.
+- `per_bug` — one row per label: `id`, `file`, `detector`,
+  `detector-expected`, `function`, `family`, `source`,
+  `status` (`caught`, `missed`, or `no-detector`), `reason`
+  (null on a catch), `findings` (count of findings the expected
+  detector returned on the file), `matched_finding_ids`,
+  `content_chars`. An `oversize` row also carries
+  `content_limit`; a `detector-error` row carries
+  `detector_error`.
+- `unknown` — every finding on a corpus file that matched no
+  label on that file, with `file`, the detector name,
+  `finding_id`, and `title`. `unknown_by_file` is the same
+  count grouped by file.
+- `warnings` — one entry per over-cap file (see "Content cap"
+  below).
+- `detector_override` — the `--detector` value, or null.
+- `labels_path`, `corpus_dir` — the inputs as resolved.
+
+The text table repeats the same numbers in short form:
+overall recall, recall per detector, recall per family, the
+per-bug rows (`id | detector-expected | function | status |
+reason`), the unknown count per file, warnings, and the
+no-detector labels.
+
+## Match rules
+
+The harness scores one rule, stated in full in the header of
+`scripts/measure-recall.cjs`:
+
+- **caught** — the expected detector yields at least one
+  finding on the labeled file, and the finding text names the
+  labeled function (case-insensitive). Finding text is the
+  finding's title, description, proof of concept, and the JSON
+  form of every evidence entry, joined. When `function` is
+  null, at least one finding from the expected detector on
+  that file is enough.
+- **missed, reason `no-finding`** — the detector stayed
+  silent on the file.
+- **missed, reason `wrong-function`** — the detector returned
+  findings, but none of them names the labeled function.
+- **missed, reason `oversize`** — the file is over the
+  detector's character cap and the detector refused it (see
+  "Content cap" below).
+- **missed, reason `detector-error`** — the detector run
+  itself failed; the error text is kept in the per-bug row.
+- **no-detector** — `detector-expected` is null. The label is
+  listed apart and never counts as a miss; it marks a bug the
+  detectors do not cover yet.
+
+A finding matches a label only when it comes from the label's
+expected detector (or the `--detector` override) and passes
+the function-name rule above. Two labels on one file share
+the file's findings: a finding that matches either label is
+not unknown.
+
+## Unknown is not a false positive
+
+A finding on a corpus file that matches no label on that file
+is recorded as **unknown**. It is not a false positive. The
+harness never labels a finding a false positive on its own:
+that verdict needs a manual read of the finding against the
+file, and it belongs in the audit doc or the FP regression
+corpus (`docs/fp-regression-corpus-v1.md`), not in a recall
+number. An unknown finding is a lead for the next review
+round — it can be a real bug the labels missed, a detector
+overreach, or a second bug in the same file — and the harness
+keeps its finding id and title so the review starts from the
+exact finding.
+
+## Content cap
+
+Detectors refuse content over `MAX_CONTENT_CHARS` (1,000,000
+for the Rust regex detectors and the other capped detectors)
+by skipping the record. The harness never truncates file
+content to fit: an over-cap file is run as written, the
+refusal is recorded as reason `oversize` with the measured
+character count and the cap, and a warning entry is added to
+the output. Truncating silently would score a different file
+than the one labeled, so the honest behavior is to report
+the refusal and let the miss stand. The cap is read back out
+of the detector's own refusal message, never assumed by the
+harness.
+
+## Detector input shape
+
+One record per label, passed as the input and as the defaults
+to `runDetector` from `src/detection/detector.js`:
+
+```json
+{
+  "content": "<corpus file contents>",
+  "session_id": "measure-recall",
+  "target_id": "corpus",
+  "asset_id": "<label id>"
+}
+```
+
+The `language` field is left unset: every detector treats an
+absent language as "scan as written" and only refuses a wrong
+language. The shape was checked against one test per family
+before the harness was written — `solidity-reentrancy`,
+`rust-unwrap-expect`, and `tainted-py-ldap` all accept a
+`{ content, ...IDS }` record.
+
+## Not checked
+
+- **Relay oracle public repo** (`https://github.com/relayprotocol/relay-protocol-oracle`): not fetchable on 2026-12-02 — curl HEAD 404, git clone refused, codeload tarball 404. The repo is private or deleted. The N1 corpus file comes from the local audit-workspace copy with an unverifiable commit; the label records this warning. Do not treat the local copy as the public-repo source.
+- **Old DVD URL** (`https://github.com/tinchoabbate/damn-vulnerable-defi`): 301 to `https://github.com/theredguild/damn-vulnerable-defi`. Followed, not a failure.
+- **Old Relay settlement guess** (`https://github.com/relayprotocol/relay-protocol`): 404. The correct repo is `relayprotocol/relay-settlement`.
+- **Rust advisory DB has advisory text only**: no vulnerable crate source, so the 3 Rust files are synthetic minimal reproductions (labeled as such in each file header and label).
+- **Nothing else failed**: DVD, Ethernaut, v4-periphery, relay-settlement, and the RustSec advisory-db all fetched through the proxy on 2026-12-02.
+
+## First harness run (r149 verification)
+
+Command (run by the coordinator, 2026-12-02):
+
+```text
+node scripts/measure-recall.cjs --out /tmp/recall-r149.json
+```
+
+Result: 24 labels, 10 measured, 14 no-detector, 3 caught, 7
+missed — recall 30.0% over measured labels. Per detector:
+solidity-reentrancy 1/1, solidity-access-control 2/5,
+solidity-weak-randomness 0/1, rust-unchecked-arithmetic 0/2,
+rust-transmute 0/1. Per family: solidity 3/7 (42.9%), rust
+0/3 (0.0%). Unknown findings: 3, all on the Rust synthetic
+files. The two Rust misses carry reason `wrong-function`:
+the detectors fired on the right files, but their finding
+text names no function, so the function-name rule cannot
+confirm the match — a match-rule limit, recorded for the
+R152 Rust recall round. The three solidity-access-control
+misses (uniswap-c1, relay-r-e1, relay-d-01) carry reason
+`no-finding`: the detector stayed silent. Per-bug analysis
+belongs to rounds R150–R152; this section records the first
+measurement only.
+
+## Running the corpus tests
+
+```text
+npx node --test tests/measure-recall.test.js
+```
+
+Twelve tests against the fixture mini-corpus in
+`tests/fixtures/measure-recall/`: one caught, one missed
+(`no-finding`), one missed (`wrong-function`) with its
+finding counted as unknown, the no-detector case, the
+family fallback chain, the match and classify helpers, the
+harness-error cases (unknown detector, missing corpus file,
+path escaping the corpus directory, invalid label), the
+`--detector` override, and the CLI paths (exit 0 with
+`--out` despite the misses, JSON to stdout with the table
+to stderr by default, exit 2 on bad usage, exit 1 on a
+missing labels file). The full suite is `npm test`.

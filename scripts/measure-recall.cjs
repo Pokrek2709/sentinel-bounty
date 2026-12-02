@@ -1,0 +1,594 @@
+// Recall-measurement harness (round 149, Track A).
+//
+// Runs each label's expected detector IN-PROCESS over the labeled
+// corpus file and scores caught vs missed. Node stdlib only. No
+// network, no signing, no submission, no live target.
+//
+// Match rules (the contract — the same rules are stated in
+// docs/corpus-v1.md):
+//   - caught: the expected detector yields >= 1 finding on the
+//     labeled file AND the finding text (title, description,
+//     proof_of_concept, and the JSON form of every evidence entry,
+//     joined) names the labeled function (case-insensitive). When
+//     label.function is null, caught is >= 1 finding from the
+//     expected detector on that file.
+//   - missed: no finding matches. The reason separates two cases:
+//     "no-finding" (the detector stayed silent) and
+//     "wrong-function" (findings exist, on other functions).
+//     Two further reasons exist for detector-side refusals:
+//     "oversize" (content over the detector's character cap) and
+//     "detector-error" (the detector run itself failed).
+//   - unknown: a finding on a corpus file that matches NO label
+//     on that file. Unknown is NOT a false positive — the harness
+//     never labels a finding a false positive on its own; only a
+//     manual verdict can do that.
+//   - no-detector: a label whose detector-expected is null. It is
+//     counted apart and never counts as a miss.
+//   - A miss is DATA, not an error: the harness exits 0 when it
+//     runs. A non-zero exit means the harness itself failed
+//     (labels file missing or invalid, corpus file missing or
+//     outside the corpus directory, unknown detector name, bad
+//     usage).
+//
+// Detector input: one record per label,
+//   { content, session_id: 'measure-recall', target_id: 'corpus',
+//     asset_id: <label id> }
+// passed as the input and as the defaults to runDetector. This is
+// the record shape the detector tests use (solidity-reentrancy,
+// rust-unwrap-expect, and the tainted-* tests all call a detector
+// with { content, ...IDS }); the language field is left unset
+// because every detector treats an absent language as "scan as
+// written" and only refuses a WRONG language.
+//
+// Content cap: detectors refuse content over MAX_CONTENT_CHARS
+// (1,000,000 for the Rust regex detectors and the other capped
+// detectors) by skipping the record. The harness NEVER truncates
+// file content to fit: an over-cap file is run as-is, the refusal
+// is recorded as reason "oversize" with the measured character
+// count and the cap, and a warning entry is added to the output.
+// Truncating silently would measure a different file than the
+// one labeled.
+//
+// Usage:
+//   node scripts/measure-recall.cjs [--labels <path>]
+//       [--corpus <dir>] [--out <path>] [--detector <name>]
+//   node scripts/measure-recall.cjs --help
+//
+// Defaults: --labels <repo>/corpus/labels.json,
+// --corpus <repo>/corpus, JSON to stdout and the text table to
+// stderr. With --out, the JSON goes to that file and the text
+// table goes to stdout. --detector runs one named detector for
+// every label instead of each label's detector-expected
+// (recorded in the output as detector_override).
+//
+// Exit code: 0 the harness ran (misses are data), 1 harness
+// error, 2 usage error.
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { getDetector, runDetector } = require('../src/detection/detector');
+
+const SESSION_ID = 'measure-recall';
+const TARGET_ID = 'corpus';
+const FAMILIES = ['solidity', 'js', 'py', 'php', 'rust'];
+
+const EXTENSION_FAMILY = {
+  '.sol': 'solidity',
+  '.js': 'js',
+  '.mjs': 'js',
+  '.cjs': 'js',
+  '.ts': 'js',
+  '.py': 'py',
+  '.php': 'php',
+  '.rs': 'rust',
+};
+
+function detectorFamily(detectorName) {
+  if (typeof detectorName !== 'string') return 'other';
+  if (detectorName.startsWith('solidity-')) return 'solidity';
+  if (detectorName.startsWith('tainted-py-')) return 'py';
+  if (detectorName.startsWith('tainted-php-')) return 'php';
+  if (detectorName.startsWith('rust-')) return 'rust';
+  return 'js';
+}
+
+function familyForLabel(label) {
+  if (label.family !== undefined && label.family !== null) {
+    if (typeof label.family !== 'string' || !FAMILIES.includes(label.family)) {
+      throw new Error(
+        `MEASURE_RECALL_INVALID_LABEL: label ${JSON.stringify(label.id)} has family ${JSON.stringify(label.family)}; expected one of ${FAMILIES.join(', ')}.`,
+      );
+    }
+    return label.family;
+  }
+  const ext = path.extname(label.file || '').toLowerCase();
+  if (EXTENSION_FAMILY[ext]) return EXTENSION_FAMILY[ext];
+  return detectorFamily(label['detector-expected']);
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validateLabel(raw, index) {
+  if (!isPlainObject(raw)) {
+    throw new Error(`MEASURE_RECALL_INVALID_LABEL: label at index ${index} is not an object.`);
+  }
+  if (typeof raw.id !== 'string' || raw.id.trim() === '') {
+    throw new Error(`MEASURE_RECALL_INVALID_LABEL: label at index ${index} has no non-empty string "id".`);
+  }
+  if (typeof raw.file !== 'string' || raw.file.trim() === '') {
+    throw new Error(`MEASURE_RECALL_INVALID_LABEL: label ${JSON.stringify(raw.id)} has no non-empty string "file".`);
+  }
+  if (raw['detector-expected'] !== null && (typeof raw['detector-expected'] !== 'string' || raw['detector-expected'].trim() === '')) {
+    throw new Error(
+      `MEASURE_RECALL_INVALID_LABEL: label ${JSON.stringify(raw.id)} has detector-expected ${JSON.stringify(raw['detector-expected'])}; expected a detector name string or null.`,
+    );
+  }
+  if (raw.function !== undefined && raw.function !== null && typeof raw.function !== 'string') {
+    throw new Error(`MEASURE_RECALL_INVALID_LABEL: label ${JSON.stringify(raw.id)} has a non-string "function".`);
+  }
+  if (raw.source !== undefined && raw.source !== null && typeof raw.source !== 'string') {
+    throw new Error(`MEASURE_RECALL_INVALID_LABEL: label ${JSON.stringify(raw.id)} has a non-string "source".`);
+  }
+  return {
+    id: raw.id,
+    file: raw.file,
+    'detector-expected': raw['detector-expected'],
+    function: raw.function === undefined ? null : raw.function,
+    family: raw.family === undefined ? null : raw.family,
+    source: raw.source === undefined ? null : raw.source,
+  };
+}
+
+// Read and validate a labels file. Accepts a bare JSON array or an
+// object with a "labels" array. Throws a named error on a missing
+// file, bad JSON, or an invalid label.
+function loadLabels(labelsPath) {
+  let text;
+  try {
+    text = fs.readFileSync(labelsPath, 'utf8');
+  } catch {
+    throw new Error(`MEASURE_RECALL_LABELS_NOT_FOUND: labels file not found: ${labelsPath}.`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`MEASURE_RECALL_INVALID_LABELS: labels file ${labelsPath} is not valid JSON: ${error.message}`);
+  }
+  const rawLabels = Array.isArray(parsed) ? parsed : parsed.labels;
+  if (!Array.isArray(rawLabels)) {
+    throw new Error(`MEASURE_RECALL_INVALID_LABELS: labels file ${labelsPath} must hold a JSON array or an object with a "labels" array.`);
+  }
+  const labels = rawLabels.map((raw, index) => validateLabel(raw, index));
+  const seen = new Set();
+  for (const label of labels) {
+    if (seen.has(label.id)) {
+      throw new Error(`MEASURE_RECALL_INVALID_LABEL: duplicate label id ${JSON.stringify(label.id)}.`);
+    }
+    seen.add(label.id);
+  }
+  return labels;
+}
+
+// Resolve a label's file inside the corpus directory. A path that
+// escapes the corpus directory (absolute, or with "..") is refused
+// rather than read.
+function resolveCorpusFile(corpusDir, relativeFile, labelId) {
+  const resolved = path.resolve(corpusDir, relativeFile);
+  const root = path.resolve(corpusDir);
+  if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) {
+    throw new Error(`MEASURE_RECALL_FILE_OUTSIDE_CORPUS: label ${JSON.stringify(labelId)} file ${JSON.stringify(relativeFile)} resolves outside the corpus directory.`);
+  }
+  return resolved;
+}
+
+// The text a finding is matched against: title, description,
+// proof_of_concept, and the JSON form of every evidence entry.
+// Evidence entries carry the function name for the Solidity
+// detectors (evidence[].function, title, notes); the JSON form
+// keeps the match working for detectors that put the name in a
+// structured field instead of prose.
+function findingText(finding) {
+  const parts = [];
+  if (typeof finding.title === 'string') parts.push(finding.title);
+  if (typeof finding.description === 'string') parts.push(finding.description);
+  if (typeof finding.proof_of_concept === 'string') parts.push(finding.proof_of_concept);
+  if (Array.isArray(finding.evidence)) {
+    for (const entry of finding.evidence) {
+      try {
+        parts.push(JSON.stringify(entry));
+      } catch {
+        parts.push(String(entry));
+      }
+    }
+  }
+  return parts.join('\n');
+}
+
+function findingMatchesLabel(finding, label) {
+  if (finding.discovery_tool !== label['detector-expected']) return false;
+  if (label.function === null || label.function === undefined) return true;
+  return findingText(finding).toLowerCase().includes(label.function.toLowerCase());
+}
+
+// Classify a detector run for one label. Returns
+// { status, reason, matched } where status is 'caught' or
+// 'missed' and reason is null on a catch, else one of
+// 'no-finding', 'wrong-function', 'oversize', 'detector-error'.
+// The oversize check reads the cap back out of the detector's
+// own refusal message, so the harness never assumes a cap.
+function classifyResult(result, label) {
+  const findings = Array.isArray(result.findings) ? result.findings : [];
+  const matched = findings.filter((finding) => findingMatchesLabel(finding, label));
+  if (matched.length > 0) {
+    return { status: 'caught', reason: null, matched };
+  }
+  const errorText = [
+    ...(Array.isArray(result.errors) ? result.errors : []),
+    ...(typeof result.error === 'string' ? [result.error] : []),
+  ].join(' ');
+  const capMatch = /exceeds the (\d+) character limit/.exec(errorText);
+  if (capMatch) {
+    return { status: 'missed', reason: 'oversize', matched, limit: Number(capMatch[1]) };
+  }
+  if (typeof result.error === 'string' && result.error !== '') {
+    return { status: 'missed', reason: 'detector-error', matched };
+  }
+  if (findings.length === 0) {
+    return { status: 'missed', reason: 'no-finding', matched };
+  }
+  return { status: 'missed', reason: 'wrong-function', matched };
+}
+
+function recallFor(total, caught) {
+  if (total === 0) return null;
+  return caught / total;
+}
+
+function tally(map, key) {
+  if (!map[key]) map[key] = { total: 0, caught: 0, missed: 0, recall: null };
+  return map[key];
+}
+
+function finishTally(map) {
+  for (const entry of Object.values(map)) {
+    entry.recall = recallFor(entry.total, entry.caught);
+  }
+  return map;
+}
+
+// Run the harness over parsed labels. Options:
+//   corpusDir — directory the label files are read from.
+//   detectorOverride — a detector name run for every label
+//     instead of each label's detector-expected.
+// Returns the full result object (JSON output shape).
+function measureRecall(rawLabels, options) {
+  const opts = options || {};
+  const corpusDir = opts.corpusDir;
+  const detectorOverride = opts.detectorOverride || null;
+  if (!Array.isArray(rawLabels)) {
+    throw new Error('MEASURE_RECALL_INVALID_LABELS: labels must be an array.');
+  }
+  // Validate here as well as in loadLabels, so a programmatic
+  // caller that skips loadLabels gets the same refusals.
+  const labels = rawLabels.map((raw, index) => validateLabel(raw, index));
+  if (typeof corpusDir !== 'string' || corpusDir === '') {
+    throw new Error('MEASURE_RECALL_INVALID_OPTIONS: corpusDir must be a non-empty string.');
+  }
+
+  // Resolve every detector up front: an unknown name is a
+  // harness error, reported before any file is read.
+  const detectorNames = new Set();
+  for (const label of labels) {
+    if (label['detector-expected'] !== null) detectorNames.add(label['detector-expected']);
+  }
+  if (detectorOverride !== null) detectorNames.add(detectorOverride);
+  const detectors = new Map();
+  for (const name of detectorNames) {
+    let resolved;
+    try {
+      resolved = getDetector(name);
+    } catch (error) {
+      throw new Error(`MEASURE_RECALL_UNKNOWN_DETECTOR: detector ${JSON.stringify(name)} is not known: ${error.message}`);
+    }
+    if (resolved === null || typeof resolved.detector !== 'function') {
+      throw new Error(`MEASURE_RECALL_UNKNOWN_DETECTOR: detector ${JSON.stringify(name)} resolved to no detector function.`);
+    }
+    detectors.set(name, resolved.detector);
+  }
+
+  const perBug = [];
+  const warnings = [];
+  const findingsByFile = new Map();
+  const labelsByFile = new Map();
+
+  for (const label of labels) {
+    const family = familyForLabel(label);
+    const source = label.source === null ? 'unlabeled-source' : label.source;
+    const detectorName = detectorOverride !== null ? detectorOverride : label['detector-expected'];
+    const base = {
+      id: label.id,
+      file: label.file,
+      detector: detectorName,
+      'detector-expected': label['detector-expected'],
+      function: label.function,
+      family,
+      source,
+    };
+    if (!labelsByFile.has(label.file)) labelsByFile.set(label.file, []);
+    labelsByFile.get(label.file).push({ ...label, 'detector-expected': detectorName });
+
+    if (label['detector-expected'] === null && detectorOverride === null) {
+      perBug.push({ ...base, status: 'no-detector', reason: null, findings: 0, matched_finding_ids: [] });
+      continue;
+    }
+
+    const filePath = resolveCorpusFile(corpusDir, label.file, label.id);
+    let content;
+    try {
+      content = fs.readFileSync(filePath, 'utf8');
+    } catch {
+      throw new Error(`MEASURE_RECALL_FILE_NOT_FOUND: label ${JSON.stringify(label.id)} file not found: ${filePath}.`);
+    }
+
+    const ids = { session_id: SESSION_ID, target_id: TARGET_ID, asset_id: label.id };
+    const result = runDetector(detectors.get(detectorName), { content, ...ids }, ids);
+    const classified = classifyResult(result, { ...label, 'detector-expected': detectorName });
+    const findings = Array.isArray(result.findings) ? result.findings : [];
+
+    if (!findingsByFile.has(label.file)) findingsByFile.set(label.file, new Map());
+    const byId = findingsByFile.get(label.file);
+    for (const finding of findings) {
+      if (finding && typeof finding.finding_id === 'string' && !byId.has(finding.finding_id)) {
+        byId.set(finding.finding_id, finding);
+      }
+    }
+
+    const entry = {
+      ...base,
+      status: classified.status,
+      reason: classified.reason,
+      findings: findings.length,
+      matched_finding_ids: classified.matched.map((finding) => finding.finding_id),
+      content_chars: content.length,
+    };
+    if (classified.reason === 'oversize') {
+      entry.content_limit = classified.limit;
+      warnings.push({
+        label: label.id,
+        file: label.file,
+        detector: detectorName,
+        content_chars: content.length,
+        content_limit: classified.limit,
+        message: `content (${content.length} chars) is over the detector cap (${classified.limit} chars); the file was run as-is and the detector refused it — the content was NOT truncated to fit.`,
+      });
+    }
+    if (classified.reason === 'detector-error') {
+      entry.detector_error = typeof result.error === 'string' ? result.error : (result.errors || []).join('; ');
+    }
+    perBug.push(entry);
+  }
+
+  // Unknown findings: a finding on a corpus file that matches NO
+  // label on that file (same detector + function rule). Findings
+  // are deduped by finding_id per file, so two labels on one file
+  // never double-count the same finding.
+  const unknown = [];
+  const unknownByFile = {};
+  for (const [file, byId] of findingsByFile) {
+    const fileLabels = labelsByFile.get(file) || [];
+    for (const finding of byId.values()) {
+      const matchesAny = fileLabels.some((label) => findingMatchesLabel(finding, label));
+      if (!matchesAny) {
+        unknown.push({
+          file,
+          detector: finding.discovery_tool || null,
+          finding_id: finding.finding_id,
+          title: finding.title || null,
+        });
+        unknownByFile[file] = (unknownByFile[file] || 0) + 1;
+      }
+    }
+  }
+
+  const measured = perBug.filter((entry) => entry.status !== 'no-detector');
+  const caughtCount = measured.filter((entry) => entry.status === 'caught').length;
+  const byDetector = {};
+  const byFamily = {};
+  const bySource = {};
+  for (const entry of measured) {
+    const det = tally(byDetector, entry.detector);
+    det.total += 1;
+    if (entry.status === 'caught') det.caught += 1;
+    else det.missed += 1;
+    const fam = tally(byFamily, entry.family);
+    fam.total += 1;
+    if (entry.status === 'caught') fam.caught += 1;
+    else fam.missed += 1;
+    const src = tally(bySource, entry.source);
+    src.total += 1;
+    if (entry.status === 'caught') src.caught += 1;
+    else src.missed += 1;
+  }
+
+  return {
+    tool: 'measure-recall',
+    corpus_dir: path.resolve(corpusDir),
+    detector_override: detectorOverride,
+    totals: {
+      labels: labels.length,
+      measured: measured.length,
+      no_detector: perBug.filter((entry) => entry.status === 'no-detector').length,
+      caught: caughtCount,
+      missed: measured.length - caughtCount,
+      recall: recallFor(measured.length, caughtCount),
+    },
+    by_detector: finishTally(byDetector),
+    by_family: finishTally(byFamily),
+    by_source: finishTally(bySource),
+    per_bug: perBug,
+    unknown,
+    unknown_by_file: unknownByFile,
+    warnings,
+  };
+}
+
+function formatRecall(value) {
+  if (value === null || value === undefined) return 'n/a';
+  return `${(value * 100).toFixed(1)}%`;
+}
+
+function renderTextTable(result) {
+  const lines = [];
+  lines.push('Recall measurement');
+  lines.push(`  labels: ${result.totals.labels}  measured: ${result.totals.measured}  no-detector: ${result.totals.no_detector}  caught: ${result.totals.caught}  missed: ${result.totals.missed}  recall: ${formatRecall(result.totals.recall)}`);
+  lines.push('');
+  lines.push('Recall per detector');
+  for (const [name, entry] of Object.entries(result.by_detector).sort()) {
+    lines.push(`  ${name}: ${entry.caught}/${entry.total} (${formatRecall(entry.recall)})`);
+  }
+  if (Object.keys(result.by_detector).length === 0) lines.push('  (none measured)');
+  lines.push('');
+  lines.push('Recall per family');
+  for (const [name, entry] of Object.entries(result.by_family).sort()) {
+    lines.push(`  ${name}: ${entry.caught}/${entry.total} (${formatRecall(entry.recall)})`);
+  }
+  if (Object.keys(result.by_family).length === 0) lines.push('  (none measured)');
+  lines.push('');
+  lines.push('Per bug');
+  lines.push('  id | detector-expected | function | status | reason');
+  for (const entry of result.per_bug) {
+    lines.push(`  ${entry.id} | ${entry['detector-expected'] === null ? '(none)' : entry['detector-expected']} | ${entry.function === null ? '(any)' : entry.function} | ${entry.status} | ${entry.reason === null ? '-' : entry.reason}`);
+  }
+  lines.push('');
+  lines.push(`Unknown findings (not a false positive — needs a manual verdict): ${result.unknown.length}`);
+  for (const [file, count] of Object.entries(result.unknown_by_file).sort()) {
+    lines.push(`  ${file}: ${count}`);
+  }
+  if (result.unknown.length === 0) lines.push('  (none)');
+  if (result.warnings.length > 0) {
+    lines.push('');
+    lines.push('Warnings');
+    for (const warning of result.warnings) {
+      lines.push(`  ${warning.label}: ${warning.message}`);
+    }
+  }
+  const noDetector = result.per_bug.filter((entry) => entry.status === 'no-detector');
+  if (noDetector.length > 0) {
+    lines.push('');
+    lines.push('No-detector labels (counted apart, never a miss)');
+    for (const entry of noDetector) {
+      lines.push(`  ${entry.id} | ${entry.file} | ${entry.function === null ? '(any)' : entry.function}`);
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+function parseArgs(argv) {
+  const args = {
+    labels: null,
+    corpus: null,
+    out: null,
+    detector: null,
+    help: false,
+  };
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === '--help' || arg === '-h') {
+      args.help = true;
+    } else if (arg === '--labels' || arg === '--corpus' || arg === '--out' || arg === '--detector') {
+      const value = argv[index + 1];
+      if (value === undefined || value.startsWith('--')) {
+        throw new Error(`MEASURE_RECALL_USAGE: flag ${arg} needs a value.`);
+      }
+      args[arg.slice(2)] = value;
+      index += 1;
+    } else if (arg.startsWith('--labels=')) {
+      args.labels = arg.slice('--labels='.length);
+    } else if (arg.startsWith('--corpus=')) {
+      args.corpus = arg.slice('--corpus='.length);
+    } else if (arg.startsWith('--out=')) {
+      args.out = arg.slice('--out='.length);
+    } else if (arg.startsWith('--detector=')) {
+      args.detector = arg.slice('--detector='.length);
+    } else {
+      throw new Error(`MEASURE_RECALL_USAGE: unknown argument ${JSON.stringify(arg)}.`);
+    }
+  }
+  return args;
+}
+
+function printHelp() {
+  process.stdout.write(
+    'Usage:\n'
+    + '  node scripts/measure-recall.cjs [--labels <path>] [--corpus <dir>] [--out <path>] [--detector <name>]\n'
+    + '  node scripts/measure-recall.cjs --help\n'
+    + '\n'
+    + 'Defaults: --labels <repo>/corpus/labels.json, --corpus <repo>/corpus.\n'
+    + 'JSON goes to stdout (or to --out); the text table goes to stderr\n'
+    + '(or to stdout when --out is given). Exit 0 when the harness runs;\n'
+    + 'a miss is data, not an error. Exit 1 on a harness error, 2 on bad usage.\n',
+  );
+}
+
+function main() {
+  let args;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 2;
+    return;
+  }
+  if (args.help) {
+    printHelp();
+    return;
+  }
+  const repoRoot = path.resolve(__dirname, '..');
+  const labelsPath = args.labels ? path.resolve(args.labels) : path.join(repoRoot, 'corpus', 'labels.json');
+  const corpusDir = args.corpus ? path.resolve(args.corpus) : path.join(repoRoot, 'corpus');
+  let result;
+  try {
+    const labels = loadLabels(labelsPath);
+    result = measureRecall(labels, { corpusDir, detectorOverride: args.detector });
+    result.labels_path = labelsPath;
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  const json = `${JSON.stringify(result, null, 2)}\n`;
+  if (args.out) {
+    try {
+      fs.writeFileSync(path.resolve(args.out), json, 'utf8');
+    } catch (error) {
+      process.stderr.write(`MEASURE_RECALL_WRITE_FAILED: cannot write ${args.out}: ${error.message}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(renderTextTable(result));
+  } else {
+    process.stdout.write(json);
+    process.stderr.write(renderTextTable(result));
+  }
+}
+
+if (require.main === module) main();
+
+module.exports = {
+  SESSION_ID,
+  TARGET_ID,
+  FAMILIES,
+  familyForLabel,
+  loadLabels,
+  resolveCorpusFile,
+  findingText,
+  findingMatchesLabel,
+  classifyResult,
+  measureRecall,
+  renderTextTable,
+  parseArgs,
+};

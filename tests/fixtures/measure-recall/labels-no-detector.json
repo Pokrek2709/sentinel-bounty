@@ -1,0 +1,1 @@
+{"labels":[{"detector-expected":null,"family":"solidity","file":"01-reentrancy-withdraw.sol","function":"withdraw","id":"mr-nd-01","source":"fixture"}],"version":1}
