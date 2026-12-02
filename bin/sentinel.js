@@ -128,7 +128,7 @@ function usage() {
     '  sentinel report stats <report.json> [--json]',
     '  sentinel report render <report.json> --format markdown|json|html|csv|summary|jsonl [--out <file>]',
     '  sentinel report-diff <old-report.json> <new-report.json> [--format markdown|json] [--out <diff.md>]',
-    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|all-js|tainted-pickle|tainted-include|tainted-unserialize|tainted-py-command-execution|tainted-py-eval-exec|tainted-php-command-execution|tainted-php-file-upload|tainted-php-sql-injection|tainted-py-ssrf|tainted-php-path-traversal|solidity-unchecked-erc20-transfer|tainted-py-xpath|rust-unwrap-expect|rust-unsafe-block|rust-transmute|rust-static-mut|rust-unchecked-arithmetic|tainted-py-ldap|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
+    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|all-js|tainted-pickle|tainted-include|tainted-unserialize|tainted-py-command-execution|tainted-py-eval-exec|tainted-php-command-execution|tainted-php-file-upload|tainted-php-sql-injection|tainted-py-ssrf|tainted-php-path-traversal|solidity-unchecked-erc20-transfer|tainted-py-xpath|rust-unwrap-expect|rust-unsafe-block|rust-transmute|rust-static-mut|rust-unchecked-arithmetic|tainted-py-ldap|ts-attestor-balance-delta|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
     '  sentinel verify-install [--state-dir <path>] [--skill-dir <path>] [--fix]',
     '',
     'The checker performs no network requests and does not invoke security tools.',
@@ -1835,7 +1835,17 @@ async function runDetect(args) {
   // (`vec![0; n + 1]`) and inside allocation calls
   // (`with_capacity` / `reserve` / `resize` / `repeat`)
   // (CWE-190), one finding per site, never carrying a
-  // literal value; a path loads
+  // literal value;
+  // `ts-attestor-balance-delta` (round 165) is the
+  // forty-seventh real detector and the FIRST TYPESCRIPT
+  // detector — a regex scan over operator-supplied text
+  // (no JS parse path: TypeScript rejects the Acorn
+  // parser), flagging a function that collects order-id
+  // tokens into an orderId-named collection, only warns
+  // when more than one is present, and then returns the
+  // recipient's full balance delta with no split and no
+  // rejection (CWE-841), one finding per function, never
+  // carrying a literal value; a path loads
   // a custom detector module
   // from inside the skill directory (refused with a named
   // DETECTOR_* error when it is missing, malformed, a

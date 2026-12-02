@@ -109,6 +109,7 @@ const rustUnsafeBlockDetector = require('./rust-unsafe-block');
 const rustTransmuteDetector = require('./rust-transmute');
 const rustStaticMutDetector = require('./rust-static-mut');
 const rustUncheckedArithmeticDetector = require('./rust-unchecked-arithmetic');
+const tsAttestorBalanceDeltaDetector = require('./ts-attestor-balance-delta');
 const taintedPhpCommandExecutionDetector = require('./tainted-php-command-execution');
 const taintedPhpFileUploadDetector = require('./tainted-php-file-upload');
 const taintedPhpSqlInjectionDetector = require('./tainted-php-sql-injection');
@@ -522,6 +523,16 @@ function runDetector(detector, input, defaults) {
 //     inside allocation calls (`with_capacity` / `reserve`
 //     / `resize` / `repeat`) (CWE-190), source
 //     'rust-unchecked-arithmetic'.
+//   - 'ts-attestor-balance-delta' -> the forty-seventh
+//     real detector (round 165), the FIRST TYPESCRIPT
+//     detector — a regex scan over operator-supplied text
+//     (no JS parse path: TypeScript rejects the Acorn
+//     parser), flagging a function that collects order-id
+//     tokens into an orderId-named collection, only warns
+//     when more than one is present, and then returns the
+//     recipient's full balance delta with no split and no
+//     rejection (CWE-841), source
+//     'ts-attestor-balance-delta'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -560,6 +571,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'rust-transmute') return { detector: rustTransmuteDetector, source: 'rust-transmute' };
   if (spec === 'rust-static-mut') return { detector: rustStaticMutDetector, source: 'rust-static-mut' };
   if (spec === 'rust-unchecked-arithmetic') return { detector: rustUncheckedArithmeticDetector, source: 'rust-unchecked-arithmetic' };
+  if (spec === 'ts-attestor-balance-delta') return { detector: tsAttestorBalanceDeltaDetector, source: 'ts-attestor-balance-delta' };
   if (spec === 'tainted-php-command-execution') return { detector: taintedPhpCommandExecutionDetector, source: 'tainted-php-command-execution' };
   if (spec === 'tainted-php-file-upload') return { detector: taintedPhpFileUploadDetector, source: 'tainted-php-file-upload' };
   if (spec === 'tainted-php-sql-injection') return { detector: taintedPhpSqlInjectionDetector, source: 'tainted-php-sql-injection' };
