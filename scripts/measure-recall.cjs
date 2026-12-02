@@ -12,9 +12,17 @@
 //     joined) names the labeled function (case-insensitive). When
 //     label.function is null, caught is >= 1 finding from the
 //     expected detector on that file.
-//   - missed: no finding matches. The reason separates two cases:
-//     "no-finding" (the detector stayed silent) and
-//     "wrong-function" (findings exist, on other functions).
+//   - missed: no finding matches. The reason separates the
+//     cases: "silent-empty" (a PHP detector returned an empty
+//     program on content with no '<?' tag),
+//     "language-mismatch" (the label file extension sits
+//     outside the detector family), "parse-failure" (errors[]
+//     holds a parse-failure string), "no-finding" (the detector
+//     stayed silent) and "wrong-function" (findings exist, on
+//     other functions). Precedence, most specific first:
+//     silent-empty > language-mismatch > parse-failure >
+//     oversize > detector-error > no-finding / wrong-function;
+//     the first three apply only when findings are 0.
 //     Two further reasons exist for detector-side refusals:
 //     "oversize" (content over the detector's character cap) and
 //     "detector-error" (the detector run itself failed).
@@ -84,11 +92,42 @@ const EXTENSION_FAMILY = {
   '.rs': 'rust',
 };
 
+// Extension-to-family map used ONLY by the language-mismatch
+// reason (G-03). It differs from EXTENSION_FAMILY in one place:
+// '.ts' maps to null — no detector family claims TypeScript
+// (the JS parser rejects `import type`, so a .ts file is
+// outside every detector family, including js). An extension
+// absent from this map entirely is unknown, not a mismatch: it
+// falls through to the older reasons below.
+const MISMATCH_EXTENSION_FAMILY = {
+  '.sol': 'solidity',
+  '.js': 'js',
+  '.mjs': 'js',
+  '.cjs': 'js',
+  '.ts': null,
+  '.py': 'py',
+  '.php': 'php',
+  '.rs': 'rust',
+};
+
+// Parse-failure strings (G-01). Every parser-based detector in
+// src/detection throws '<name>: failed to parse content as
+// <Language>: ...' into the envelope errors[] (Solidity,
+// JavaScript, Python, PHP alike), so one case-insensitive
+// pattern covers all four. Strings matched in tests:
+//   'failed to parse content as Solidity: expected ...'
+//   'failed to parse content as JavaScript: Unexpected token ...'
+//   'failed to parse content as Python: unexpected character ...'
+//   'failed to parse content as PHP: ...'
+const PARSE_FAILURE_PATTERN = /failed to parse/i;
+
 function detectorFamily(detectorName) {
   if (typeof detectorName !== 'string') return 'other';
   if (detectorName.startsWith('solidity-')) return 'solidity';
   if (detectorName.startsWith('tainted-py-')) return 'py';
+  if (detectorName === 'tainted-pickle') return 'py';
   if (detectorName.startsWith('tainted-php-')) return 'php';
+  if (detectorName === 'tainted-include' || detectorName === 'tainted-unserialize') return 'php';
   if (detectorName.startsWith('rust-')) return 'rust';
   return 'js';
 }
@@ -217,10 +256,42 @@ function findingMatchesLabel(finding, label) {
 // Classify a detector run for one label. Returns
 // { status, reason, matched } where status is 'caught' or
 // 'missed' and reason is null on a catch, else one of
+// 'silent-empty', 'language-mismatch', 'parse-failure',
 // 'no-finding', 'wrong-function', 'oversize', 'detector-error'.
 // The oversize check reads the cap back out of the detector's
 // own refusal message, so the harness never assumes a cap.
-function classifyResult(result, label) {
+//
+// Precedence (round 155, G-01/G-02/G-03 — the most specific
+// signal wins; the new reasons apply ONLY when findings are 0,
+// so a detector that fired keeps its caught / wrong-function
+// verdict whatever the file language):
+//   1. caught (a finding matches the label) — unchanged.
+//   2. silent-empty (G-02): the detector is PHP-family, the
+//      envelope carries parsedStatementCount === 0, and the
+//      content holds no '<?' tag. The count is the contract
+//      field with the PHP detector side (Builder B); without
+//      the count, or without content to check for '<?', this
+//      reason cannot fire and the run falls through.
+//   3. language-mismatch (G-03): the label file extension maps
+//      to a family outside the detector family ('.ts' maps to
+//      no family, so it mismatches under every detector; an
+//      unknown extension is not a mismatch). No detector
+//      change: the reason is derived from extension plus
+//      detector name only.
+//   4. parse-failure (G-01): errors[] holds a parse-failure
+//      string (PARSE_FAILURE_PATTERN). Same-family only in
+//      effect: a cross-family parse failure is already caught
+//      by language-mismatch above.
+//   5. oversize, then detector-error, then no-finding /
+//      wrong-function — the pre-round-155 logic, unchanged.
+//
+// classifyResult(result, label, options): options is optional
+// ({ content, parsedStatementCount }) so existing 2-argument
+// callers keep working. The count may arrive on the result
+// envelope (result.parsedStatementCount) or in options; the
+// options value wins when both are numbers. Content is needed
+// only for the silent-empty '<?' check.
+function classifyResult(result, label, options) {
   const findings = Array.isArray(result.findings) ? result.findings : [];
   const matched = findings.filter((finding) => findingMatchesLabel(finding, label));
   if (matched.length > 0) {
@@ -230,6 +301,40 @@ function classifyResult(result, label) {
     ...(Array.isArray(result.errors) ? result.errors : []),
     ...(typeof result.error === 'string' ? [result.error] : []),
   ].join(' ');
+  const detectorName = label ? label['detector-expected'] : null;
+  const family = detectorFamily(detectorName);
+  if (findings.length === 0) {
+    // G-02 silent-empty: PHP detector, empty program, no PHP tag.
+    const opts = options && typeof options === 'object' ? options : {};
+    const statementCount = typeof opts.parsedStatementCount === 'number'
+      ? opts.parsedStatementCount
+      : result.parsedStatementCount;
+    const content = typeof opts.content === 'string' ? opts.content : null;
+    if (
+      family === 'php'
+      && statementCount === 0
+      && content !== null
+      && !content.includes('<?')
+    ) {
+      return { status: 'missed', reason: 'silent-empty', matched };
+    }
+    // G-03 language-mismatch: file extension outside the
+    // detector family ('.ts' maps to no family, so it
+    // mismatches under every detector; an extension absent
+    // from MISMATCH_EXTENSION_FAMILY is unknown, not a
+    // mismatch — see the map comment).
+    const ext = typeof label.file === 'string' ? path.extname(label.file).toLowerCase() : '';
+    if (Object.hasOwn(MISMATCH_EXTENSION_FAMILY, ext)) {
+      const labelFamily = MISMATCH_EXTENSION_FAMILY[ext];
+      if (labelFamily !== family) {
+        return { status: 'missed', reason: 'language-mismatch', matched };
+      }
+    }
+    // G-01 parse-failure: a parse-failure string in errors[].
+    if (PARSE_FAILURE_PATTERN.test(errorText)) {
+      return { status: 'missed', reason: 'parse-failure', matched };
+    }
+  }
   const capMatch = /exceeds the (\d+) character limit/.exec(errorText);
   if (capMatch) {
     return { status: 'missed', reason: 'oversize', matched, limit: Number(capMatch[1]) };
@@ -336,7 +441,14 @@ function measureRecall(rawLabels, options) {
 
     const ids = { session_id: SESSION_ID, target_id: TARGET_ID, asset_id: label.id };
     const result = runDetector(detectors.get(detectorName), { content, ...ids }, ids);
-    const classified = classifyResult(result, { ...label, 'detector-expected': detectorName });
+    // Third argument carries the file content (for the G-02
+    // silent-empty '<?' check) and the envelope's
+    // parsedStatementCount when the detector side supplies it
+    // (contract field with Builder B; undefined until it lands).
+    const classified = classifyResult(result, { ...label, 'detector-expected': detectorName }, {
+      content,
+      parsedStatementCount: result.parsedStatementCount,
+    });
     const findings = Array.isArray(result.findings) ? result.findings : [];
 
     if (!findingsByFile.has(label.file)) findingsByFile.set(label.file, new Map());

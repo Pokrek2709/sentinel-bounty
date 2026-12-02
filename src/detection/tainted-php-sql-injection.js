@@ -144,6 +144,7 @@
 const { PhpParseError } = require('./php-parser.js');
 const {
   analyzePhp,
+  analyzePhpWithCount,
   memberChain,
   resolveChain,
   MAX_CONTENT_CHARS,
@@ -386,9 +387,16 @@ function analyzePhpSqlInjection(source) {
   return analyzePhp(source, SQL_INJECTION_CONFIG);
 }
 
+// Same analysis, plus `parsedStatementCount`: the number
+// of top-level statements in the parsed program (0 when
+// the content holds no `<?` open tag).
+function analyzePhpSqlInjectionWithCount(source) {
+  return analyzePhpWithCount(source, SQL_INJECTION_CONFIG);
+}
+
 // Scan one content record into raw findings. Throws on a
 // record that cannot be scanned; the caller counts those
-// in `skipped`. Returns { rawFindings, truncated }.
+// in `skipped`. Returns { rawFindings, truncated, parsedStatementCount }.
 //
 // This envelope follows createTaintDetector's pattern
 // (batch / single, content cap, finding cap, ids from
@@ -411,8 +419,11 @@ function scanRecord(record) {
     }
   }
   let rawFindings;
+  let parsedStatementCount = 0;
   try {
-    rawFindings = analyzePhpSqlInjection(record.content);
+    const parsed = analyzePhpSqlInjectionWithCount(record.content);
+    rawFindings = parsed.findings;
+    parsedStatementCount = parsed.parsedStatementCount;
   } catch (error) {
     if (error instanceof PhpParseError) {
       throw new Error(`${DETECTOR_NAME}: failed to parse content as PHP: ${error.message}`);
@@ -429,11 +440,15 @@ function scanRecord(record) {
     if (typeof record.target_id === 'string' && record.target_id.trim() !== '') raw.target_id = record.target_id;
     if (typeof record.asset_id === 'string' && record.asset_id.trim() !== '') raw.asset_id = record.asset_id;
   }
-  return { rawFindings: kept, truncated };
+  return { rawFindings: kept, truncated, parsedStatementCount };
 }
 
 // Build the detector envelope for this detector:
-// detector(input, defaults) -> { findings, skipped, errors }.
+// detector(input, defaults) -> { findings, skipped, errors, parsedStatementCount }.
+// `parsedStatementCount` sums the per-record parsed-statement
+// counts over the records scanned in this invocation; a skipped
+// record adds 0. A single-record invocation carries that record's
+// own count (0 when its content holds no `<?` open tag).
 // A batch record `{ tool, results: [...] }` scans each result
 // with the batch tool forced as discovery_tool (the stub
 // convention); any other object is treated as a single
@@ -460,12 +475,14 @@ function taintedPhpSqlInjectionDetector(input, defaults) {
   const findings = [];
   const errors = [];
   let skipped = 0;
+  let parsedStatementCount = 0;
   for (const record of records) {
     try {
       if (!record || typeof record !== 'object' || Array.isArray(record)) {
         throw new Error(`${DETECTOR_NAME}: each record must be an object with a "content" string.`);
       }
-      const { rawFindings, truncated } = scanRecord(record);
+      const { rawFindings, truncated, parsedStatementCount: recordCount } = scanRecord(record);
+      parsedStatementCount += recordCount;
       for (const raw of rawFindings) {
         const finding = makeFinding(raw);
         if (tool) finding.discovery_tool = tool;
@@ -479,12 +496,13 @@ function taintedPhpSqlInjectionDetector(input, defaults) {
       errors.push(error instanceof Error ? error.message : String(error));
     }
   }
-  return { findings, skipped, errors };
+  return { findings, skipped, errors, parsedStatementCount };
 }
 
 module.exports = taintedPhpSqlInjectionDetector;
 module.exports.taintedPhpSqlInjectionDetector = taintedPhpSqlInjectionDetector;
 module.exports.analyzePhpSqlInjection = analyzePhpSqlInjection;
+module.exports.analyzePhpSqlInjectionWithCount = analyzePhpSqlInjectionWithCount;
 module.exports.DETECTOR_NAME = DETECTOR_NAME;
 module.exports.MAX_CONTENT_CHARS = MAX_CONTENT_CHARS;
 module.exports.MAX_FINDINGS_PER_RECORD = MAX_FINDINGS_PER_RECORD;

@@ -1062,14 +1062,28 @@ class PhpTaintAnalyzer {
 // given per-detector config. Returns the raw sink hits
 // ({ sink, kind, line, column, chain, functionName }).
 function analyzePhp(source, config) {
+  return analyzePhpWithCount(source, config).findings;
+}
+
+// Same analysis as analyzePhp, plus the parsed-statement
+// signal: `parsedStatementCount` is the number of
+// top-level statements in the parsed program
+// (`program.body.length`). Content with no `<?` open tag
+// tokenizes to no statements, so the count is 0 — the
+// program parses clean and stays silent without it. The
+// count is read before the analyzer runs, so the analysis
+// cannot change it.
+function analyzePhpWithCount(source, config) {
   const program = parsePhp(source);
+  const parsedStatementCount = Array.isArray(program.body) ? program.body.length : 0;
   const analyzer = new PhpTaintAnalyzer(program, config);
-  return analyzer.analyze();
+  return { findings: analyzer.analyze(), parsedStatementCount };
 }
 
 module.exports = {
   PhpTaintAnalyzer,
   analyzePhp,
+  analyzePhpWithCount,
   memberChain,
   resolveChain,
   rootVariable,

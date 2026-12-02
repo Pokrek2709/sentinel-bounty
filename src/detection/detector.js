@@ -170,7 +170,11 @@ function runDetectorOnRecords(records, tool, defaults) {
 // re-normalized through normalizeRawFinding() (which proves it
 // conforms to schemas/finding.schema.json and drops any unknown
 // fields the detector smuggled in), `skipped` and `errors` are
-// copied. Throws a named error on any violation: a Promise return,
+// copied. The one exception is the optional envelope signal
+// `parsedStatementCount` (PHP detectors, round 155): when present
+// it must be a non-negative integer and is copied through, so the
+// classifier can read it off a runDetector result; when absent it
+// stays absent. Throws a named error on any violation: a Promise return,
 // a non-object, findings that are not an array, a finding that
 // fails re-normalization, a skipped count that is not a
 // non-negative integer, or errors that are not an array of strings.
@@ -198,7 +202,14 @@ function validateDetectorResult(result) {
       throw new Error(`DETECTOR_INVALID_RESULT: finding at index ${index} is not a valid normalized finding: ${error.message}`);
     }
   }
-  return { findings, skipped: result.skipped, errors: [...result.errors] };
+  const validated = { findings, skipped: result.skipped, errors: [...result.errors] };
+  if (result.parsedStatementCount !== undefined) {
+    if (typeof result.parsedStatementCount !== 'number' || !Number.isInteger(result.parsedStatementCount) || result.parsedStatementCount < 0) {
+      throw new Error('DETECTOR_INVALID_RESULT: detector result parsedStatementCount must be a non-negative integer.');
+    }
+    validated.parsedStatementCount = result.parsedStatementCount;
+  }
+  return validated;
 }
 
 // The built-in stub detector (the default, and the reference
