@@ -73,6 +73,7 @@
 'use strict';
 
 const acorn = require('../../vendor/acorn/acorn.js');
+const { stripTypeScript } = require('./ts-type-strip.js');
 
 class JSParseError extends Error {
   constructor(message, line, column) {
@@ -111,27 +112,59 @@ function parseWith(source, sourceType) {
 
 function parseJavaScript(source) {
   if (typeof source !== 'string') throw new JSParseError('source must be a string', 1, 1);
-  let moduleError = null;
-  let scriptError = null;
+  const attempts = [];
   let ast = null;
   try {
     ast = parseWith(source, 'module');
   } catch (error) {
-    moduleError = error;
+    attempts.push(error);
   }
   if (ast) return convertProgram(ast);
   try {
     ast = parseWith(source, 'script');
   } catch (error) {
-    scriptError = error;
+    attempts.push(error);
   }
   if (ast) return convertProgram(ast);
-  // Both grammars failed: report the attempt that parsed further into
-  // the source (the grammar that got furthest is most likely the
-  // intended one); ties go to the module error. Deterministic.
-  const modulePos = moduleError && typeof moduleError.pos === 'number' ? moduleError.pos : -1;
-  const scriptPos = scriptError && typeof scriptError.pos === 'number' ? scriptError.pos : -1;
-  throw toParseError(scriptPos > modulePos ? scriptError : moduleError);
+  // Both grammars failed on the raw source: it may be TypeScript.
+  // Strip type-only syntax (same length, same newlines, so line
+  // numbers still pin to the source) and retry both grammars. The
+  // stripper never throws on malformed input, but a defensive
+  // catch keeps a stripping failure from masking the real errors.
+  let stripped = null;
+  try {
+    stripped = stripTypeScript(source);
+  } catch (error) {
+    stripped = null;
+  }
+  if (typeof stripped === 'string' && stripped !== source) {
+    try {
+      ast = parseWith(stripped, 'module');
+    } catch (error) {
+      attempts.push(error);
+    }
+    if (ast) return convertProgram(ast);
+    try {
+      ast = parseWith(stripped, 'script');
+    } catch (error) {
+      attempts.push(error);
+    }
+    if (ast) return convertProgram(ast);
+  }
+  // Every attempt failed: report the attempt that parsed further
+  // into the source (the grammar that got furthest is most likely
+  // the intended one); ties go to the earliest attempt (raw module,
+  // raw script, stripped module, stripped script). Deterministic.
+  let best = attempts[0];
+  let bestPos = typeof best.pos === 'number' ? best.pos : -1;
+  for (let i = 1; i < attempts.length; i += 1) {
+    const pos = typeof attempts[i].pos === 'number' ? attempts[i].pos : -1;
+    if (pos > bestPos) {
+      best = attempts[i];
+      bestPos = pos;
+    }
+  }
+  throw toParseError(best);
 }
 
 function convertProgram(ast) {

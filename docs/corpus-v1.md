@@ -228,10 +228,15 @@ matches either label is not unknown.
 
 Beside the name-text rule, a finding matches a label when an
 evidence line of the finding falls inside a function span
-derived from the file content. The path exists because no Rust
-detector emits a function name, so the name-text rule cannot
-confirm Rust findings (`docs/recall-rust-v1.md`, "The
-wrong-function question"). The name-text rule stays as an OR
+derived from the file content. The path was added when no Rust
+detector emitted a function name, so the name-text rule could
+not confirm Rust findings (`docs/recall-rust-v1.md`, "The
+wrong-function question"). Since round 160 (G-09) all five Rust
+detectors emit `enclosing_function`, so the name-text rule now
+confirms Rust findings too; the location path stays as an OR
+branch for findings that carry no function name. (Wording
+corrected in round 167: the earlier sentence was stale since
+r160.) The name-text rule stays as an OR
 branch: a finding that names the function still matches
 without any location check, and callers that pass no content
 keep the name-text-only behavior.
