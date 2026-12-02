@@ -1,0 +1,305 @@
+// First Rust detector family (round 143, Track A, regex layer 1):
+// rust-unchecked-arithmetic scans operator-supplied local text
+// for arithmetic in two directly risky contexts — inside square
+// brackets (index / repeat-count) and as an allocation-sizing
+// argument — and reports one finding per distinct site, never
+// executing the code it scans. No toolchain, no parser, no
+// network, no target: every finding is confidence `potential`.
+//
+// SCOPE (deliberate, by design): general arithmetic such as
+// `let x = a + b;` is NOT flagged — a regex layer 1 cannot know
+// a value's type, and flagging every `+` would be noise. Only
+// the two contexts above are in scope until a parser / type
+// layer exists.
+'use strict';
+
+const assert = require('node:assert/strict');
+const { execFile } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const { promisify } = require('node:util');
+const {
+  rustUncheckedArithmeticDetector,
+  PATTERNS,
+  MAX_CONTENT_CHARS,
+  MAX_FINDINGS_PER_RECORD,
+  findingIdFor,
+} = require('../src/detection/rust-unchecked-arithmetic');
+const { getDetector, runDetector } = require('../src/detection/detector');
+const { validateFinding, dedupeFindings, evidenceChecklistForClass } = require('../src/analysis/validator');
+const { generateReport } = require('../src/report/generator');
+const { makeTempDir } = require('./helpers/temp-dir');
+
+const execFileAsync = promisify(execFile);
+const CLI = path.resolve(__dirname, '..', 'bin', 'sentinel.js');
+const DEFAULTS = { session_id: 'sess-1', target_id: 'tgt-1', asset_id: 'ast-1' };
+
+// Test code excerpts only; no snippet here is executed by the
+// detector or the tests — the detector matches arithmetic text.
+const BRACKET_ADD = 'let y = arr[i + 1];';
+const BRACKET_SUB = 'let y = buf[offset - 1];';
+const BRACKET_MUL = 'let y = v[a * b];';
+const BRACKET_LEN = 'let y = data[idx + len];';
+const VEC_MACRO = 'let v = vec![0; n + 1];';
+const WITH_CAPACITY = 'let v = Vec::with_capacity(n + 1);';
+const RESERVE = 'v.reserve(x * 2);';
+const RESIZE = 'buf.resize(len + 1, 0);';
+const REPEAT = 'let s = s.repeat(n - 1);';
+
+function scan(content, defaults = DEFAULTS, extra = {}) {
+  return rustUncheckedArithmeticDetector({ content, ...extra }, defaults);
+}
+
+test('rust-unchecked-arithmetic: arithmetic inside brackets yields one medium-severity integer-overflow finding', () => {
+  const result = scan(`fn main() {\n${BRACKET_ADD}\n}`);
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.skipped, 0);
+  const finding = result.findings[0];
+  assert.equal(finding.vulnerability_type, 'integer overflow');
+  assert.equal(finding.severity, 'medium');
+  assert.equal(finding.confidence, 'potential');
+  assert.equal(finding.discovery_tool, 'rust-unchecked-arithmetic');
+  assert.equal(finding.cwe_id, 'CWE-190');
+  assert.equal(finding.evidence[0].pattern, 'bracket-arithmetic');
+  assert.equal(finding.evidence[0].line, 2);
+  assert.equal(finding.evidence[0].column, 12);
+  assert.equal(finding.evidence[0].match, '[i + 1]');
+  assert.equal(finding.proof_of_concept, 'Matched bracket-arithmetic at line 2, column 12: [i + 1]');
+  assert.match(finding.description, /line 2, column 12/);
+  // Integer overflow has no dedicated evidence class, so the
+  // validator resolves it to the generic checklist.
+  assert.equal(evidenceChecklistForClass(finding).classId, 'generic');
+});
+
+test('rust-unchecked-arithmetic: each bracket-arithmetic true positive is detected with its own match', () => {
+  const cases = [
+    [BRACKET_ADD, '[i + 1]'],
+    [BRACKET_SUB, '[offset - 1]'],
+    [BRACKET_MUL, '[a * b]'],
+    [BRACKET_LEN, '[idx + len]'],
+  ];
+  for (const [code, match] of cases) {
+    const result = scan(code);
+    assert.equal(result.findings.length, 1, code);
+    const finding = result.findings[0];
+    assert.equal(finding.evidence[0].pattern, 'bracket-arithmetic');
+    assert.equal(finding.vulnerability_type, 'integer overflow');
+    assert.equal(finding.severity, 'medium');
+    assert.equal(finding.cwe_id, 'CWE-190');
+    assert.equal(finding.evidence[0].match, match);
+  }
+});
+
+test('rust-unchecked-arithmetic: vec![0; n + 1] yields exactly one finding, under bracket-arithmetic only', () => {
+  const result = scan(VEC_MACRO);
+  assert.equal(result.findings.length, 1, 'the allocation pattern never touches the vec![...] form — its argument sits in brackets, not call parentheses');
+  assert.equal(result.findings[0].evidence[0].pattern, 'bracket-arithmetic');
+  assert.equal(result.findings[0].evidence[0].match, '[0; n + 1]');
+});
+
+test('rust-unchecked-arithmetic: each allocation-arithmetic true positive is detected with its own match', () => {
+  const cases = [
+    [WITH_CAPACITY, 'with_capacity(n + 1)'],
+    [RESERVE, 'reserve(x * 2)'],
+    [RESIZE, 'resize(len + 1, 0)'],
+    [REPEAT, 'repeat(n - 1)'],
+    // The allocation regex allows commas inside the argument list.
+    ['buf.resize(n + 1, v);', 'resize(n + 1, v)'],
+  ];
+  for (const [code, match] of cases) {
+    const result = scan(code);
+    assert.equal(result.findings.length, 1, code);
+    const finding = result.findings[0];
+    assert.equal(finding.evidence[0].pattern, 'allocation-arithmetic');
+    assert.equal(finding.vulnerability_type, 'integer overflow');
+    assert.equal(finding.severity, 'medium');
+    assert.equal(finding.cwe_id, 'CWE-190');
+    assert.equal(finding.evidence[0].match, match);
+  }
+});
+
+test('rust-unchecked-arithmetic: line numbers are 1-based and the source label is carried into description and evidence', () => {
+  const content = ['first line', 'second line', `run ${BRACKET_ADD}`, 'last line'].join('\n');
+  const result = scan(content, DEFAULTS, { source: 'lab-code.rs' });
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].evidence[0].line, 3);
+  assert.equal(result.findings[0].evidence[0].column, 16);
+  assert.equal(result.findings[0].evidence[0].source, 'lab-code.rs');
+  assert.match(result.findings[0].description, /source "lab-code.rs", line 3, column 16/);
+});
+
+test('rust-unchecked-arithmetic: identity is per site (pattern, line, column, match) — two bracket sites on one line are two findings', () => {
+  const twoSites = scan(`let a = arr[i + 1]; let b = buf[j - 1];`);
+  assert.equal(twoSites.findings.length, 2, 'two arithmetic sites at two columns');
+  assert.equal(twoSites.findings[0].evidence[0].column, 12);
+  assert.equal(twoSites.findings[1].evidence[0].column, 32);
+  const twoLines = scan(`arr[i + 1]\narr[i + 1]`);
+  assert.equal(twoLines.findings.length, 2, 'same arithmetic text on two lines is two sites');
+  assert.notEqual(twoLines.findings[0].finding_id, twoLines.findings[1].finding_id);
+  const mixed = scan(`arr[i + 1]; v.reserve(x * 2)`);
+  assert.equal(mixed.findings.length, 2, 'different patterns on one line are distinct findings');
+});
+
+test('rust-unchecked-arithmetic: finding_id is deterministic per site and stable across runs', () => {
+  const first = scan(BRACKET_ADD);
+  const second = scan(BRACKET_ADD);
+  assert.equal(first.findings[0].finding_id, second.findings[0].finding_id);
+  assert.equal(first.findings[0].finding_id, findingIdFor('bracket-arithmetic', 1, 12, '[i + 1]'));
+  assert.match(first.findings[0].finding_id, /^rust-unchecked-arithmetic-[0-9a-f]{16}$/);
+  const otherLine = scan(`line one\n${BRACKET_ADD}`);
+  assert.notEqual(first.findings[0].finding_id, otherLine.findings[0].finding_id, 'line is part of the identity');
+  const otherColumn = scan(`  ${BRACKET_ADD}`);
+  assert.notEqual(first.findings[0].finding_id, otherColumn.findings[0].finding_id, 'column is part of the identity');
+});
+
+test('rust-unchecked-arithmetic: a record without usable content is skipped, never thrown; a non-object input throws', () => {
+  for (const bad of [{}, { content: '' }, { content: '   ' }, { content: 42 }]) {
+    const result = rustUncheckedArithmeticDetector(bad, DEFAULTS);
+    assert.equal(result.findings.length, 0);
+    assert.equal(result.skipped, 1);
+    assert.equal(result.errors.length, 1);
+    assert.match(result.errors[0], /content/);
+  }
+  assert.throws(() => rustUncheckedArithmeticDetector(null, DEFAULTS), /DETECTOR_INVALID_INPUT/);
+  assert.throws(() => rustUncheckedArithmeticDetector('not an object', DEFAULTS), /DETECTOR_INVALID_INPUT/);
+  assert.throws(() => rustUncheckedArithmeticDetector([{}], DEFAULTS), /DETECTOR_INVALID_INPUT/);
+});
+
+test('rust-unchecked-arithmetic: a record missing its ids is skipped without defaults and filled from defaults', () => {
+  const noDefaults = rustUncheckedArithmeticDetector({ content: BRACKET_ADD }, {});
+  assert.equal(noDefaults.findings.length, 0);
+  assert.equal(noDefaults.skipped, 1);
+  assert.match(noDefaults.errors[0], /session_id|target_id|asset_id/);
+  const withDefaults = rustUncheckedArithmeticDetector({ content: BRACKET_ADD }, DEFAULTS);
+  assert.equal(withDefaults.findings.length, 1);
+  assert.equal(withDefaults.findings[0].session_id, 'sess-1');
+  assert.equal(withDefaults.findings[0].target_id, 'tgt-1');
+  assert.equal(withDefaults.findings[0].asset_id, 'ast-1');
+  const perRecord = rustUncheckedArithmeticDetector(
+    { content: BRACKET_ADD, session_id: 's-9', target_id: 't-9', asset_id: 'a-9' },
+    DEFAULTS,
+  );
+  assert.equal(perRecord.findings[0].session_id, 's-9', 'record ids win over defaults');
+});
+
+test('rust-unchecked-arithmetic: oversized content is skipped, not scanned', () => {
+  const big = rustUncheckedArithmeticDetector({ content: `x${' '.repeat(MAX_CONTENT_CHARS)}` }, DEFAULTS);
+  assert.equal(big.findings.length, 0);
+  assert.equal(big.skipped, 1);
+  assert.match(big.errors[0], /exceeds the 1000000 character limit/);
+});
+
+test('rust-unchecked-arithmetic: the per-record cap truncates visibly, never silently', () => {
+  const lines = [];
+  for (let index = 0; index < MAX_FINDINGS_PER_RECORD + 5; index += 1) {
+    lines.push(`arr[i${index} + 1]`);
+  }
+  const result = scan(lines.join('\n'));
+  assert.equal(result.findings.length, MAX_FINDINGS_PER_RECORD);
+  assert.equal(result.skipped, 0);
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0], /5 additional matches truncated/);
+  assert.match(result.errors[0], /first 100 reported/);
+});
+
+test('rust-unchecked-arithmetic: batch records follow the stub convention — batch tool is authoritative, bad results skipped', () => {
+  const batch = {
+    tool: 'lab-capture',
+    results: [
+      { content: BRACKET_ADD },
+      { content: '' },
+      { content: WITH_CAPACITY },
+    ],
+  };
+  const result = rustUncheckedArithmeticDetector(batch, DEFAULTS);
+  assert.equal(result.findings.length, 2);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.findings[0].discovery_tool, 'lab-capture');
+  assert.equal(result.findings[1].discovery_tool, 'lab-capture');
+  assert.throws(
+    () => rustUncheckedArithmeticDetector({ tool: '  ', results: [{ content: BRACKET_ADD }] }, DEFAULTS),
+    /DETECTOR_INVALID_INPUT: batch tool must be a non-empty string/,
+  );
+});
+
+test('rust-unchecked-arithmetic: getDetector resolves the built-in name and runDetector validates its envelope', () => {
+  const resolved = getDetector('rust-unchecked-arithmetic');
+  assert.equal(resolved.source, 'rust-unchecked-arithmetic');
+  assert.equal(typeof resolved.detector, 'function');
+  const result = runDetector(resolved.detector, { content: BRACKET_ADD }, DEFAULTS);
+  assert.equal(result.findings.length, 1);
+  assert.equal('error' in result, false);
+});
+
+test('rust-unchecked-arithmetic: findings carry the generic checklist, validate as valid, and dedupe per site', () => {
+  const finding = scan(BRACKET_ADD).findings[0];
+  assert.equal(evidenceChecklistForClass(finding).classId, 'generic');
+  assert.equal(validateFinding(finding).verdict, 'valid');
+  const deduped = dedupeFindings([finding, finding]);
+  assert.equal(deduped.groups.length, 1, 'the same arithmetic site dedupes to one finding');
+  assert.equal(deduped.duplicates, 1);
+});
+
+test('rust-unchecked-arithmetic: detect -> validate -> report end to end, JSON carries the evidence checklists', () => {
+  const result = runDetector(rustUncheckedArithmeticDetector, { content: `a\n${BRACKET_ADD}\n${WITH_CAPACITY}` }, DEFAULTS);
+  assert.equal(result.findings.length, 2);
+  const json = generateReport(result.findings, {
+    programName: 'Lab Program',
+    generatedAt: '2026-12-02T10:00:00+07:00',
+    format: 'json',
+  });
+  const report = JSON.parse(json);
+  assert.equal(report.findings.length, 2);
+  const byPattern = {};
+  for (const finding of report.findings) {
+    byPattern[finding.evidence[0].pattern] = finding.evidence_checklist.classId;
+  }
+  assert.equal(byPattern['bracket-arithmetic'], 'generic');
+  assert.equal(byPattern['allocation-arithmetic'], 'generic');
+  const markdown = generateReport(result.findings, {
+    programName: 'Lab Program',
+    generatedAt: '2026-12-02T10:00:00+07:00',
+  });
+  assert.match(markdown, /integer overflow/i);
+});
+
+test('CLI detect with rust-unchecked-arithmetic over a local record: JSON output, detector named, code never executed', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-rust-unchecked-arithmetic-cli-');
+  const inputPath = path.join(directory, 'record.json');
+  fs.writeFileSync(inputPath, JSON.stringify({ content: `notes\n${BRACKET_ADD}\n${WITH_CAPACITY}\n`, source: 'lab.rs' }), 'utf8');
+  const { stdout } = await execFileAsync(process.execPath, [
+    CLI, 'detect', '--detector', 'rust-unchecked-arithmetic', '--input', inputPath,
+    '--session-id', 'sess-1', '--target-id', 'tgt-1', '--asset-id', 'ast-1',
+  ]);
+  const output = JSON.parse(stdout);
+  assert.equal(output.detector, 'rust-unchecked-arithmetic');
+  assert.equal(output.findings.length, 2);
+  assert.equal(output.skipped, 0);
+  assert.equal('error' in output, false);
+  assert.equal(output.findings[0].evidence[0].source, 'lab.rs');
+});
+
+test('rust-unchecked-arithmetic: checked arithmetic, plain arithmetic, and bare indices do not match', () => {
+  const lookalikes = [
+    'let c = a.checked_add(b);', // overflow handled — explicitly out of scope
+    'let c = a.saturating_add(b);', // overflow handled — explicitly out of scope
+    'let c = a.wrapping_mul(b);', // overflow handled — explicitly out of scope
+    // General arithmetic is DELIBERATELY out of scope: a regex
+    // layer 1 cannot know the operand types, and flagging every
+    // `+` would be noise. Only bracket and allocation contexts
+    // are flagged until a parser / type layer exists.
+    'let x = a + b;',
+    'let x = a - b;',
+    'let x = a * b;',
+    'vec![0; 10]', // a repeat-count with no arithmetic
+    'let y = arr[i];', // a bare index with no arithmetic
+    'let v = Vec::with_capacity(10);', // allocation sizing with no arithmetic
+    'the sum a + b is large', // prose, not code — no brackets, no allocation call
+  ];
+  for (const lookalike of lookalikes) {
+    const result = scan(lookalike);
+    assert.equal(result.findings.length, 0, lookalike);
+  }
+  assert.equal(PATTERNS.length, 2, 'the documented pattern set');
+});

@@ -8,25 +8,11 @@ v1.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
-### Round 121: v0.3.0 release packaging (2026-11-29)
+### Round 143: Track A — five Rust regex detectors, layer 1 (40 → 45 detectors) (2026-12-02)
 
-- Third tagged release: rounds 99-120 move out of `[Unreleased]`
-  into `## [0.3.0] — 2026-11-29`, newest first, verbatim (see
-  `docs/release-process-v1.md` for the release notes);
-  `package.json` version aligns to the release line
-  (`0.2.0` -> `0.3.0`); annotated tag `v0.3.0` on this commit.
-- Release verified from a clean clone (fresh `git clone`,
-  `npm test` green, `verify-install` 11/11) before the tag was
-  cut; the full suite (2001 tests: 1996 pass, 0 fail, 5 skip),
-  the win32 simulation, and `verify-install` are green on the
-  release commit.
-- No detector, engine, policy, or kill-switch change in this
-  round: detector total stays 31; `POLICY_VERSION` stays
-  1.0.0; F5 stays 100%; the remaining 1.0 gate is still a first
-  real fetch against a real registered target. The pre-existing
-  `tainted-redos` crash on 4 corpus records (found round 120)
-  is NOT fixed here - it waits for a detector-correctness
-  round, since fixing it changes findings.
+- User decision 2 Dec ~14:39 WIB, "Jalankan" — the approved plan r143–r148 (`~/workspace/sentinel-bounty/plan-r143-r148.md`); round 143 is the first Rust layer. **No Rust toolchain in this VM** (cargo/rustc/semgrep/Docker not installed, verified 2 Dec), so all five detectors are regex scans over operator-supplied text, following the `dangerous-call` module pattern (deterministic `finding_id`, batch `{tool, results}`, `DETECTOR_INVALID_INPUT`, cap 100, `skipped` for bad records): `rust-unwrap-expect` (forty-first, FIRST Rust detector — `.unwrap()` / `.expect(` calls, CWE-754, medium), `rust-unsafe-block` (forty-second — `unsafe` blocks and `unsafe fn` / `extern` / `impl` / `trait`, CWE-693, medium), `rust-transmute` (forty-third — `transmute` / `transmute_copy` with an optional single-level turbofish, CWE-704, high; nested generics in a turbofish are a documented miss), `rust-static-mut` (forty-fourth — `static mut`, CWE-362, medium), `rust-unchecked-arithmetic` (forty-fifth — arithmetic inside brackets, `vec![0; n + 1]`, and inside allocation calls, `with_capacity` / `reserve` / `resize` / `repeat`, CWE-190, medium). **Deliberate narrowing, documented in each doc's Limits:** plain arithmetic such as `let x = a + b;` is out of scope — the regex layer cannot tell whether the operands can overflow. Every finding is confidence `potential`; each detector's `vulnerability_type` has no dedicated checklist, so findings resolve to the generic checklist (`proof_of_concept`, `evidence`, `steps_to_reproduce`).
+- 78 new tests (46 unwrap/unsafe/transmute + 32 static-mut/unchecked-arithmetic), each with true positives, true negatives, `finding_id` determinism, cap/oversize/batch, `getDetector` and CLI end-to-end coverage. Suite 2,423 → 2,501 tests (2,496 pass, 0 fail, 5 skip). Registration in `src/detection/detector.js` + CLI help + `docs/README.md` + SKILL.md (both copies byte-identical). Docs: `docs/detection-rust-*-v1.md` (5 new). `verify-install` 11/11; `npm run pre-push` green (suite 2,496 pass, 0 fail, 5 skip; win32 simulation 2,485 pass, 0 fail, 16 skip; changelog rule).
+- Housekeeping in this round: the Round 121 entry is folded out of `[Unreleased]` into the top of `## [0.3.0]` (verbatim — r121 was the v0.3.0 packaging, so `[Unreleased]` is empty between releases again); the Round 140 entry below is belated (added in this round — the r140 commit carried no CHANGELOG.md entry, the same miss as r141, fixed belated in r142).
 
 ## [1.0.0] — 2026-12-02
 
@@ -40,6 +26,10 @@ The first 1.0 release. It covers rounds 122–142.
 ### Round 141: Track A — ratify NIM minimax AI verifier (F6) + close F7 reporting tail (2026-12-02) — belated entry, added in round 142
 
 - User decision 2 Dec ~10:50 WIB, "Boleh juga" — ratify the NIM adapter (`minimax-m3.1-flash`, free tier, built r117) as the automatic AI verifier, annotation-only, default OFF; Muse stays the in-round second-pass reviewer (it cannot be the CLI-callable verifier — no API endpoint). F6 and F7 both reach 100% under local-scope criteria, so all nine phases (F0–F8) stand at 100% locally; the v1.0 gate has been open since F4 hit 100% and the release itself still awaits the user's decision. 4 new tests pin the ratified verifier behavior; 27 new tests close the F7 reporting tail (no source change, no real bug found). Live adapter call not done (the connector rule forbids the key in an environment variable); behavior pinned by injected-client tests. Suite 2423 tests (2418 pass, 0 fail, 5 skip); `verify-install` 11/11. (This entry is belated: the round-141 commit carried no CHANGELOG.md entry.)
+
+### Round 140: Track C — Usual UsualM audit (test-only), honestly empty (2026-12-02) — belated entry, added in round 143
+
+- User decision 2 Dec ~02:03 WIB (TEST-ONLY, no submit) — Usual (Sherlock). **Program verified live** (Usual Labs #56, payout 16,000,000 USDC; Fira UZR #227, 7,500,000 USDC); **stake confirmed from program data: 250 USDC for Critical AND High** on both programs (closes the old contradiction — only Critical and High exist as severities in these programs' data). **Fetch — the round's limiting fact:** the pegasus repo is gone from GitHub (404) and Sherlock serves only its tree, so only UsualM — 1 of 16 Usual Labs contracts — is auditable; **UsualM fetched and blob-SHA-verified 26/26** (`m0-platform/usual-m`, branch `main`). **Audit honestly empty — NO submission:** 33 detector invocations (11 Solidity detectors x 3 files) with zero findings; full manual review of all 3 source files (797 lines). **One unconfirmed observation (NOT a finding):** `UsualMV2.disableEarning()` (`UsualMV2.sol:237-243`) is permissionless with no re-enable path, but whether it matters depends on UsualM's TTG approved-earner status — the read-only on-chain check hit an approval timeout and was **not retried** (needs the user's word). Suite stays 2,392 tests (2,387 pass, 0 fail, 5 skip); `verify-install` 11/11. (This entry is belated: the round-140 commit carried no CHANGELOG.md entry.) Audit record: `docs/usual-usualm-audit-r140.md`.
 
 ### Round 139: Track A — solidity-unchecked-erc20-transfer + tainted-py-xpath detectors (eleventh Solidity + fifth Python detectors) (2026-12-02)
 
@@ -200,7 +190,27 @@ The first 1.0 release. It covers rounds 122–142.
 
 ## [0.3.0] — 2026-11-29
 
-The third tagged release. It covers rounds 99–120.
+The third tagged release. It covers rounds 99–121.
+
+### Round 121: v0.3.0 release packaging (2026-11-29)
+
+- Third tagged release: rounds 99-120 move out of `[Unreleased]`
+  into `## [0.3.0] — 2026-11-29`, newest first, verbatim (see
+  `docs/release-process-v1.md` for the release notes);
+  `package.json` version aligns to the release line
+  (`0.2.0` -> `0.3.0`); annotated tag `v0.3.0` on this commit.
+- Release verified from a clean clone (fresh `git clone`,
+  `npm test` green, `verify-install` 11/11) before the tag was
+  cut; the full suite (2001 tests: 1996 pass, 0 fail, 5 skip),
+  the win32 simulation, and `verify-install` are green on the
+  release commit.
+- No detector, engine, policy, or kill-switch change in this
+  round: detector total stays 31; `POLICY_VERSION` stays
+  1.0.0; F5 stays 100%; the remaining 1.0 gate is still a first
+  real fetch against a real registered target. The pre-existing
+  `tainted-redos` crash on 4 corpus records (found round 120)
+  is NOT fixed here - it waits for a detector-correctness
+  round, since fixing it changes findings.
 
 ### Round 120: performance and determinism pass — shared-parse `all-js`, fresh-object Acorn adapter, no finding changed (2026-11-29)
 

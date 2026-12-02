@@ -1,0 +1,271 @@
+// First Rust detector family (round 143, Track A, regex layer 1):
+// rust-transmute.
+//
+// This is the third of five regex-layer Rust detectors (round
+// 143). There is NO Rust toolchain in the VM (no cargo, no
+// rustc), so detection is regex over operator-supplied local
+// text only — the same discipline as dangerous-call (round 87),
+// with the detector name changed. It scans the `content`
+// string of a local input record — text the operator already
+// holds (for example Rust source code or a code excerpt
+// captured in the lab) and hands to `sentinel detect
+// --detector rust-transmute --input <record.json>`. It never
+// reads a file itself, never makes a request, and never
+// executes the code it scans: a match proves the transmute
+// call text is present in the supplied text; it does not prove
+// the call is reachable, the layouts actually differ, or the
+// conversion is exploitable. Every finding therefore carries
+// the default confidence `potential`, and exploitability must
+// be verified out of band before reporting.
+//
+// Patterns (both type-punning calls, word-boundary anchored
+// so lookalikes such as `my_transmute(` or `transmuted` do
+// not match, and with an optional turbofish
+// `::<A, B>` so qualified and generic calls match too; no
+// type or layout analysis, which would need a compiler and is
+// out of scope for this detector):
+//   transmute               transmute( / ::<A, B>(          CWE-704, high
+//   transmute-copy          transmute_copy( / ::<A, B>(   CWE-704, high
+// A documentation example (for instance `mem::transmute(x)`
+// in a how-to, or a test fixture calling
+// `transmute::<u32, f32>(x)`) WILL match — the detector
+// reports what it sees in the text; the operator triages it,
+// and the validator's `false_positive` verdict exists for
+// exactly that. A match in a comment or a string literal is
+// the same: the detector has no parser and cannot tell code
+// from prose, so a match is a lead, never a verdict.
+//
+// HONEST LIMIT (also in docs/detection-rust-transmute-v1.md):
+// the regex cannot tell whether the two types have the same
+// layout — a transmute between same-sized, same-layout types
+// can be sound — and the turbofish matcher is a single-level
+// `[^>\n]*`, so a nested generic such as
+// `transmute::<Vec<u8>, u32>(x)` does not match in full.
+// A match is a lead to review, not a verdict that the
+// conversion is wrong.
+//
+// Safety properties (tested, not assumed):
+// - A finding carries only the matched call text (for example
+//   `transmute(` or `transmute::<u32, f32>(`), never the whole
+//   source line: the line could hold adjacent sensitive data,
+//   and the call itself is the evidence. No secret can leak
+//   through this detector — it matches call syntax, not
+//   credential formats — but the same discipline as
+//   dangerous-call applies: evidence is the match, not the
+//   surrounding text.
+// - `finding_id` is deterministic: `rust-transmute-` + the
+//   first 16 hex chars of SHA-256
+//   (`rust-transmute:<pattern>:<line>:<column>:<match>`).
+//   The same call text on the same line at a different column
+//   is a different finding (a different call site); the same
+//   call on a different line is a different finding; only the
+//   exact same (pattern, line, column, match) would dedupe,
+//   which cannot occur twice in one scan — the identity is
+//   per call site, not per call text (like dangerous-call,
+//   unlike secret-scan, where the secret value IS the
+//   identity).
+// - One finding per distinct (pattern, line, match) per
+//   record; the first occurrence line is reported. At most
+//   MAX_FINDINGS_PER_RECORD (100) findings per record;
+//   further matches are dropped and the drop is recorded in
+//   `errors` so a truncated scan is visible, never silent.
+// - Content over MAX_CONTENT_CHARS (1,000,000) is skipped,
+//   not scanned; the CLI already bounds the input file to
+//   10 MiB, this bound keeps the scan itself bounded.
+// - A record without a non-empty string `content` is counted
+//   in `skipped` with its error recorded, never thrown; a bad
+//   record never aborts a batch. A non-object input throws
+//   DETECTOR_INVALID_INPUT, exactly like the stub detector.
+// - Batch records `{ tool, results: [...] }` follow the stub
+//   convention: the batch `tool`, when present, is forced as
+//   `discovery_tool` on every finding; otherwise the finding
+//   carries `discovery_tool: 'rust-transmute'`.
+// - session_id / target_id / asset_id come from the record
+//   itself, else from `defaults` (the CLI --session-id /
+//   --target-id / --asset-id options); a record missing an id
+//   after defaults is counted in `skipped`, never invented.
+//
+// Node stdlib only. Synchronous, deterministic, no I/O.
+'use strict';
+
+const crypto = require('node:crypto');
+const { normalizeRawFinding } = require('./normalized-record');
+
+const MAX_CONTENT_CHARS = 1_000_000;
+const MAX_FINDINGS_PER_RECORD = 100;
+
+// pattern id -> { label, regex (global), vulnerability_type,
+// severity, cwe_id, title, impact, remediation }.
+// Both patterns are high: transmute bypasses the type system
+// entirely, so a wrong layout is type confusion / memory
+// unsafety by construction, not merely a risky primitive. The
+// class 'incorrect type conversion' has no dedicated
+// evidence-checklist class and resolves to the generic
+// checklist; that mapping is the validator's, not this
+// module's.
+const PATTERNS = [
+  {
+    id: 'transmute',
+    label: 'transmute() call',
+    regex: /\btransmute\s*(?:::<[^>\n]*>)?\s*\(/g,
+    vulnerability_type: 'incorrect type conversion',
+    severity: 'high',
+    cwe_id: 'CWE-704',
+    impact: 'transmute() reinterprets the bits of one type as another with no check that the layouts match; a wrong layout is type confusion and can become memory unsafety (invalid values, out-of-bounds access).',
+    remediation: 'Use a safe conversion (`as`, `from`/`into`, or `bytemuck`/`zerocopy` when a bit reinterpretation is genuinely needed) or `ptr::read` with a layout proven identical.',
+  },
+  {
+    id: 'transmute-copy',
+    label: 'transmute_copy() call',
+    regex: /\btransmute_copy\s*(?:::<[^>\n]*>)?\s*\(/g,
+    vulnerability_type: 'incorrect type conversion',
+    severity: 'high',
+    cwe_id: 'CWE-704',
+    impact: 'transmute_copy() reinterprets the bits of one type as another with no check that the layouts match, and reads the source without moving it; a wrong layout is type confusion and can become memory unsafety, including aliasing violations.',
+    remediation: 'Use a safe conversion (`as`, `from`/`into`, or `bytemuck`/`zerocopy` when a bit reinterpretation is genuinely needed) or `ptr::read` with a layout proven identical.',
+  },
+];
+
+function isNonEmptyString(value) {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+function findingIdFor(patternId, lineNumber, column, match) {
+  const digest = crypto
+    .createHash('sha256')
+    .update(`rust-transmute:${patternId}:${lineNumber}:${column}:${match}`, 'utf8')
+    .digest('hex');
+  return `rust-transmute-${digest.slice(0, 16)}`;
+}
+
+// Scan one content record into raw findings. Throws on a record
+// that cannot be scanned (no usable content, oversized content,
+// wrong-typed `source`); the caller counts those in `skipped`.
+// Returns { rawFindings, truncated } where `truncated` is the
+// count of matches dropped by the per-record cap (0 when none).
+function scanRecord(record, tool) {
+  if (!isNonEmptyString(record.content)) {
+    throw new Error('rust-transmute: record has no non-empty string "content" to scan.');
+  }
+  if (record.content.length > MAX_CONTENT_CHARS) {
+    throw new Error(`rust-transmute: content exceeds the ${MAX_CONTENT_CHARS} character limit.`);
+  }
+  if (record.source !== undefined && record.source !== null && !isNonEmptyString(record.source)) {
+    throw new Error('rust-transmute: "source" must be a non-empty string when present.');
+  }
+  const source = isNonEmptyString(record.source) ? record.source : null;
+
+  const lines = record.content.split('\n');
+  const seen = new Set();
+  const rawFindings = [];
+  let truncated = 0;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const lineNumber = index + 1;
+    const line = lines[index];
+    for (const pattern of PATTERNS) {
+      pattern.regex.lastIndex = 0;
+      let match;
+      while ((match = pattern.regex.exec(line)) !== null) {
+        const value = match[0];
+        const column = match.index + 1;
+        const key = `${pattern.id}:${lineNumber}:${column}:${value}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (rawFindings.length >= MAX_FINDINGS_PER_RECORD) {
+          truncated += 1;
+          continue;
+        }
+        const where = source
+          ? `source "${source}", line ${lineNumber}, column ${column}`
+          : `line ${lineNumber}, column ${column}`;
+        rawFindings.push({
+          finding_id: findingIdFor(pattern.id, lineNumber, column, value),
+          title: `Rust ${pattern.label} in supplied text`,
+          vulnerability_type: pattern.vulnerability_type,
+          description: `A ${pattern.label} (${pattern.id}) was found in operator-supplied local text at ${where}. The detector scans only the text it is handed and never executes it; whether the call is reachable or the two layouts actually differ is unproven — verify out of band before reporting. The regex cannot tell whether the types have the same layout, so a match is a lead, not a verdict.`,
+          impact: pattern.impact,
+          remediation: pattern.remediation,
+          severity: pattern.severity,
+          cwe_id: pattern.cwe_id,
+          steps_to_reproduce: [
+            'Run `sentinel detect --detector rust-transmute --input <record.json>` over the record carrying the text.',
+            `Observe the finding for ${pattern.id} at ${where}.`,
+            'Verify out of band whether the source and target types have the same layout and whether the call is reachable — the detector never executes the code, so exploitability is unproven.',
+          ],
+          proof_of_concept: `Matched ${pattern.id} at ${where}: ${value}`,
+          evidence: [
+            {
+              type: 'pattern-match',
+              pattern: pattern.id,
+              line: lineNumber,
+              column,
+              match: value,
+              ...(source ? { source } : {}),
+            },
+          ],
+          discovery_tool: tool || 'rust-transmute',
+          ...(isNonEmptyString(record.session_id) ? { session_id: record.session_id } : {}),
+          ...(isNonEmptyString(record.target_id) ? { target_id: record.target_id } : {}),
+          ...(isNonEmptyString(record.asset_id) ? { asset_id: record.asset_id } : {}),
+        });
+      }
+    }
+  }
+
+  return { rawFindings, truncated };
+}
+
+// The detector: rustTransmuteDetector(input, defaults) ->
+// { findings, skipped, errors }. A batch record
+// `{ tool, results: [...] }` scans each result with the batch
+// tool forced as discovery_tool (the stub convention); any other
+// object is treated as a single content record. A non-object
+// input throws DETECTOR_INVALID_INPUT. Bad records are counted
+// in `skipped`, never thrown.
+function rustTransmuteDetector(input, defaults) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('DETECTOR_INVALID_INPUT: detector input must be an object (a content record or a { tool, results } batch).');
+  }
+  let records;
+  let tool;
+  if (Array.isArray(input.results)) {
+    if (input.tool !== undefined && input.tool !== null && !isNonEmptyString(input.tool)) {
+      throw new Error('DETECTOR_INVALID_INPUT: batch tool must be a non-empty string when present.');
+    }
+    records = input.results;
+    tool = isNonEmptyString(input.tool) ? input.tool : undefined;
+  } else {
+    records = [input];
+    tool = undefined;
+  }
+
+  const findings = [];
+  const errors = [];
+  let skipped = 0;
+  for (const record of records) {
+    try {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) {
+        throw new Error('rust-transmute: each record must be an object with a "content" string.');
+      }
+      const { rawFindings, truncated } = scanRecord(record, tool);
+      for (const raw of rawFindings) {
+        findings.push(normalizeRawFinding(raw, defaults));
+      }
+      if (truncated > 0) {
+        errors.push(`rust-transmute: ${truncated} additional match${truncated === 1 ? '' : 'es'} truncated in this record (first ${MAX_FINDINGS_PER_RECORD} reported).`);
+      }
+    } catch (error) {
+      skipped += 1;
+      errors.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  return { findings, skipped, errors };
+}
+
+module.exports = rustTransmuteDetector;
+module.exports.rustTransmuteDetector = rustTransmuteDetector;
+module.exports.PATTERNS = PATTERNS;
+module.exports.MAX_CONTENT_CHARS = MAX_CONTENT_CHARS;
+module.exports.MAX_FINDINGS_PER_RECORD = MAX_FINDINGS_PER_RECORD;
+module.exports.findingIdFor = findingIdFor;

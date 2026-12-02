@@ -103,6 +103,11 @@ const taintedPyCommandExecutionDetector = require('./tainted-py-command-executio
 const taintedPyEvalExecDetector = require('./tainted-py-eval-exec');
 const taintedPySsrfDetector = require('./tainted-py-ssrf');
 const taintedPyXpathDetector = require('./tainted-py-xpath');
+const rustUnwrapExpectDetector = require('./rust-unwrap-expect');
+const rustUnsafeBlockDetector = require('./rust-unsafe-block');
+const rustTransmuteDetector = require('./rust-transmute');
+const rustStaticMutDetector = require('./rust-static-mut');
+const rustUncheckedArithmeticDetector = require('./rust-unchecked-arithmetic');
 const taintedPhpCommandExecutionDetector = require('./tainted-php-command-execution');
 const taintedPhpFileUploadDetector = require('./tainted-php-file-upload');
 const taintedPhpSqlInjectionDetector = require('./tainted-php-sql-injection');
@@ -467,6 +472,32 @@ function runDetector(detector, input, defaults) {
 //     in py-taint.js, flagging tainted data reaching
 //     XPath evaluation sinks (CWE-643), source
 //     'tainted-py-xpath'.
+//   - 'rust-unwrap-expect' -> the forty-first real detector
+//     (round 143), the FIRST RUST detector — a regex scan
+//     over operator-supplied text (no parser, no toolchain),
+//     flagging `.unwrap()` / `.expect(` calls (CWE-754),
+//     source 'rust-unwrap-expect'.
+//   - 'rust-unsafe-block' -> the forty-second real detector
+//     (round 143), the SECOND RUST detector — a regex scan
+//     over operator-supplied text, flagging `unsafe` blocks
+//     and `unsafe fn` / `extern` / `impl` / `trait`
+//     declarations (CWE-693), source 'rust-unsafe-block'.
+//   - 'rust-transmute' -> the forty-third real detector
+//     (round 143), the THIRD RUST detector — a regex scan
+//     over operator-supplied text, flagging `transmute` /
+//     `transmute_copy` calls, with an optional single-level
+//     turbofish (CWE-704), source 'rust-transmute'.
+//   - 'rust-static-mut' -> the forty-fourth real detector
+//     (round 143), the FOURTH RUST detector — a regex scan
+//     over operator-supplied text, flagging `static mut`
+//     declarations (CWE-362), source 'rust-static-mut'.
+//   - 'rust-unchecked-arithmetic' -> the forty-fifth real
+//     detector (round 143), the FIFTH RUST detector — a
+//     regex scan over operator-supplied text, flagging
+//     arithmetic inside brackets (`vec![0; n + 1]`) and
+//     inside allocation calls (`with_capacity` / `reserve`
+//     / `resize` / `repeat`) (CWE-190), source
+//     'rust-unchecked-arithmetic'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -499,6 +530,11 @@ function getDetector(spec, skillRoot) {
   if (spec === 'tainted-py-eval-exec') return { detector: taintedPyEvalExecDetector, source: 'tainted-py-eval-exec' };
   if (spec === 'tainted-py-ssrf') return { detector: taintedPySsrfDetector, source: 'tainted-py-ssrf' };
   if (spec === 'tainted-py-xpath') return { detector: taintedPyXpathDetector, source: 'tainted-py-xpath' };
+  if (spec === 'rust-unwrap-expect') return { detector: rustUnwrapExpectDetector, source: 'rust-unwrap-expect' };
+  if (spec === 'rust-unsafe-block') return { detector: rustUnsafeBlockDetector, source: 'rust-unsafe-block' };
+  if (spec === 'rust-transmute') return { detector: rustTransmuteDetector, source: 'rust-transmute' };
+  if (spec === 'rust-static-mut') return { detector: rustStaticMutDetector, source: 'rust-static-mut' };
+  if (spec === 'rust-unchecked-arithmetic') return { detector: rustUncheckedArithmeticDetector, source: 'rust-unchecked-arithmetic' };
   if (spec === 'tainted-php-command-execution') return { detector: taintedPhpCommandExecutionDetector, source: 'tainted-php-command-execution' };
   if (spec === 'tainted-php-file-upload') return { detector: taintedPhpFileUploadDetector, source: 'tainted-php-file-upload' };
   if (spec === 'tainted-php-sql-injection') return { detector: taintedPhpSqlInjectionDetector, source: 'tainted-php-sql-injection' };

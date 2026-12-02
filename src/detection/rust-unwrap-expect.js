@@ -1,0 +1,266 @@
+// First Rust detector family (round 143, Track A, regex layer 1):
+// rust-unwrap-expect.
+//
+// This is the first Rust detector in Sentinel and the first of
+// five regex-layer Rust detectors (round 143). There is NO Rust
+// toolchain in the VM (no cargo, no rustc), so detection is
+// regex over operator-supplied local text only — the same
+// discipline as dangerous-call (round 87), with the detector
+// name changed. It scans the `content` string of a local input
+// record — text the operator already holds (for example Rust
+// source code or a code excerpt captured in the lab) and hands
+// to `sentinel detect --detector rust-unwrap-expect --input
+// <record.json>`. It never reads a file itself, never makes a
+// request, and never executes the code it scans: a match proves
+// the call text is present in the supplied text; it does not
+// prove the call is reachable, the value is untrusted, or a
+// panic is exploitable. Every finding therefore carries the
+// default confidence `potential`, and exploitability must be
+// verified out of band before reporting.
+//
+// Patterns (both panicking accessors, word-boundary anchored
+// on the leading dot so lookalikes such as `unwrap_or(`,
+// `unwrap_or_else(`, `unwrap_or_default(`, or `my_unwrap(`
+// do not match; no data-flow analysis, which would need a
+// parser and is out of scope for this detector):
+//   unwrap-call               .unwrap()                  CWE-754, medium
+//   expect-call               .expect(                   CWE-754, medium
+// A documentation example (for instance `opt.unwrap()` in a
+// how-to, or a test fixture calling `.expect("boom")`) WILL
+// match — the detector reports what it sees in the text; the
+// operator triages it, and the validator's `false_positive`
+// verdict exists for exactly that. A match in a comment or a
+// string literal is the same: the detector has no parser and
+// cannot tell code from prose, so a match is a lead, never a
+// verdict.
+//
+// HONEST LIMIT (also in docs/detection-rust-unwrap-expect-v1.md):
+// the regex cannot tell whether the value was already checked
+// with `is_some()` / `is_ok()` (or `is_none()` / `is_err()`)
+// before the call — `if opt.is_some() { opt.unwrap() }` is
+// safe code that still matches. A match is a lead to review,
+// not a verdict that the code panics.
+//
+// Safety properties (tested, not assumed):
+// - A finding carries only the matched call text (for example
+//   `.unwrap()`), never the whole source line: the line could
+//   hold adjacent sensitive data, and the call itself is the
+//   evidence. No secret can leak through this detector — it
+//   matches call syntax, not credential formats — but the same
+//   discipline as dangerous-call applies: evidence is the
+//   match, not the surrounding text.
+// - `finding_id` is deterministic: `rust-unwrap-expect-` +
+//   the first 16 hex chars of SHA-256
+//   (`rust-unwrap-expect:<pattern>:<line>:<column>:<match>`).
+//   The same call text on the same line at a different column
+//   is a different finding (a different call site); the same
+//   call on a different line is a different finding; only the
+//   exact same (pattern, line, column, match) would dedupe,
+//   which cannot occur twice in one scan — the identity is
+//   per call site, not per call text (like dangerous-call,
+//   unlike secret-scan, where the secret value IS the
+//   identity).
+// - One finding per distinct (pattern, line, match) per
+//   record; the first occurrence line is reported. At most
+//   MAX_FINDINGS_PER_RECORD (100) findings per record;
+//   further matches are dropped and the drop is recorded in
+//   `errors` so a truncated scan is visible, never silent.
+// - Content over MAX_CONTENT_CHARS (1,000,000) is skipped,
+//   not scanned; the CLI already bounds the input file to
+//   10 MiB, this bound keeps the scan itself bounded.
+// - A record without a non-empty string `content` is counted
+//   in `skipped` with its error recorded, never thrown; a bad
+//   record never aborts a batch. A non-object input throws
+//   DETECTOR_INVALID_INPUT, exactly like the stub detector.
+// - Batch records `{ tool, results: [...] }` follow the stub
+//   convention: the batch `tool`, when present, is forced as
+//   `discovery_tool` on every finding; otherwise the finding
+//   carries `discovery_tool: 'rust-unwrap-expect'`.
+// - session_id / target_id / asset_id come from the record
+//   itself, else from `defaults` (the CLI --session-id /
+//   --target-id / --asset-id options); a record missing an id
+//   after defaults is counted in `skipped`, never invented.
+//
+// Node stdlib only. Synchronous, deterministic, no I/O.
+'use strict';
+
+const crypto = require('node:crypto');
+const { normalizeRawFinding } = require('./normalized-record');
+
+const MAX_CONTENT_CHARS = 1_000_000;
+const MAX_FINDINGS_PER_RECORD = 100;
+
+// pattern id -> { label, regex (global), vulnerability_type,
+// severity, cwe_id, title, impact, remediation }.
+// Both patterns are medium: `.unwrap()` / `.expect()` panics
+// only on an Err/None value, and whether that value is
+// attacker-reachable is unproven by a text match. The class
+// 'unhandled exception' has no dedicated evidence-checklist
+// class and resolves to the generic checklist; that mapping is
+// the validator's, not this module's.
+const PATTERNS = [
+  {
+    id: 'unwrap-call',
+    label: '.unwrap() call',
+    regex: /\.unwrap\s*\(\)/g,
+    vulnerability_type: 'unhandled exception',
+    severity: 'medium',
+    cwe_id: 'CWE-754',
+    impact: 'Calling .unwrap() on an Err or None value panics and aborts the current thread; when the value comes from untrusted input, a reachable panic is a denial of service.',
+    remediation: 'Replace .unwrap() with the `?` operator, `ok_or`/`map_err` to turn the failure into a handled error, or check `is_some()`/`is_ok()` before unwrapping.',
+  },
+  {
+    id: 'expect-call',
+    label: '.expect() call',
+    regex: /\.expect\s*\(/g,
+    vulnerability_type: 'unhandled exception',
+    severity: 'medium',
+    cwe_id: 'CWE-754',
+    impact: 'Calling .expect() on an Err or None value panics (with the supplied message) and aborts the current thread; when the value comes from untrusted input, a reachable panic is a denial of service — the message does not make the panic safe.',
+    remediation: 'Replace .expect() with the `?` operator, `ok_or`/`map_err` to turn the failure into a handled error, or check `is_some()`/`is_ok()` before unwrapping.',
+  },
+];
+
+function isNonEmptyString(value) {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+function findingIdFor(patternId, lineNumber, column, match) {
+  const digest = crypto
+    .createHash('sha256')
+    .update(`rust-unwrap-expect:${patternId}:${lineNumber}:${column}:${match}`, 'utf8')
+    .digest('hex');
+  return `rust-unwrap-expect-${digest.slice(0, 16)}`;
+}
+
+// Scan one content record into raw findings. Throws on a record
+// that cannot be scanned (no usable content, oversized content,
+// wrong-typed `source`); the caller counts those in `skipped`.
+// Returns { rawFindings, truncated } where `truncated` is the
+// count of matches dropped by the per-record cap (0 when none).
+function scanRecord(record, tool) {
+  if (!isNonEmptyString(record.content)) {
+    throw new Error('rust-unwrap-expect: record has no non-empty string "content" to scan.');
+  }
+  if (record.content.length > MAX_CONTENT_CHARS) {
+    throw new Error(`rust-unwrap-expect: content exceeds the ${MAX_CONTENT_CHARS} character limit.`);
+  }
+  if (record.source !== undefined && record.source !== null && !isNonEmptyString(record.source)) {
+    throw new Error('rust-unwrap-expect: "source" must be a non-empty string when present.');
+  }
+  const source = isNonEmptyString(record.source) ? record.source : null;
+
+  const lines = record.content.split('\n');
+  const seen = new Set();
+  const rawFindings = [];
+  let truncated = 0;
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const lineNumber = index + 1;
+    const line = lines[index];
+    for (const pattern of PATTERNS) {
+      pattern.regex.lastIndex = 0;
+      let match;
+      while ((match = pattern.regex.exec(line)) !== null) {
+        const value = match[0];
+        const column = match.index + 1;
+        const key = `${pattern.id}:${lineNumber}:${column}:${value}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (rawFindings.length >= MAX_FINDINGS_PER_RECORD) {
+          truncated += 1;
+          continue;
+        }
+        const where = source
+          ? `source "${source}", line ${lineNumber}, column ${column}`
+          : `line ${lineNumber}, column ${column}`;
+        rawFindings.push({
+          finding_id: findingIdFor(pattern.id, lineNumber, column, value),
+          title: `Rust ${pattern.label} in supplied text`,
+          vulnerability_type: pattern.vulnerability_type,
+          description: `A ${pattern.label} (${pattern.id}) was found in operator-supplied local text at ${where}. The detector scans only the text it is handed and never executes it; whether the call is reachable or the value is attacker-controlled is unproven — verify out of band before reporting. The regex cannot tell whether the value was already checked with is_some()/is_ok(), so a match is a lead, not a verdict.`,
+          impact: pattern.impact,
+          remediation: pattern.remediation,
+          severity: pattern.severity,
+          cwe_id: pattern.cwe_id,
+          steps_to_reproduce: [
+            'Run `sentinel detect --detector rust-unwrap-expect --input <record.json>` over the record carrying the text.',
+            `Observe the finding for ${pattern.id} at ${where}.`,
+            'Verify out of band whether the value can be Err/None with attacker-controlled input, and whether it was already checked with is_some()/is_ok() before the call — the detector never executes the code, so exploitability is unproven.',
+          ],
+          proof_of_concept: `Matched ${pattern.id} at ${where}: ${value}`,
+          evidence: [
+            {
+              type: 'pattern-match',
+              pattern: pattern.id,
+              line: lineNumber,
+              column,
+              match: value,
+              ...(source ? { source } : {}),
+            },
+          ],
+          discovery_tool: tool || 'rust-unwrap-expect',
+          ...(isNonEmptyString(record.session_id) ? { session_id: record.session_id } : {}),
+          ...(isNonEmptyString(record.target_id) ? { target_id: record.target_id } : {}),
+          ...(isNonEmptyString(record.asset_id) ? { asset_id: record.asset_id } : {}),
+        });
+      }
+    }
+  }
+
+  return { rawFindings, truncated };
+}
+
+// The detector: rustUnwrapExpectDetector(input, defaults) ->
+// { findings, skipped, errors }. A batch record
+// `{ tool, results: [...] }` scans each result with the batch
+// tool forced as discovery_tool (the stub convention); any other
+// object is treated as a single content record. A non-object
+// input throws DETECTOR_INVALID_INPUT. Bad records are counted
+// in `skipped`, never thrown.
+function rustUnwrapExpectDetector(input, defaults) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('DETECTOR_INVALID_INPUT: detector input must be an object (a content record or a { tool, results } batch).');
+  }
+  let records;
+  let tool;
+  if (Array.isArray(input.results)) {
+    if (input.tool !== undefined && input.tool !== null && !isNonEmptyString(input.tool)) {
+      throw new Error('DETECTOR_INVALID_INPUT: batch tool must be a non-empty string when present.');
+    }
+    records = input.results;
+    tool = isNonEmptyString(input.tool) ? input.tool : undefined;
+  } else {
+    records = [input];
+    tool = undefined;
+  }
+
+  const findings = [];
+  const errors = [];
+  let skipped = 0;
+  for (const record of records) {
+    try {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) {
+        throw new Error('rust-unwrap-expect: each record must be an object with a "content" string.');
+      }
+      const { rawFindings, truncated } = scanRecord(record, tool);
+      for (const raw of rawFindings) {
+        findings.push(normalizeRawFinding(raw, defaults));
+      }
+      if (truncated > 0) {
+        errors.push(`rust-unwrap-expect: ${truncated} additional match${truncated === 1 ? '' : 'es'} truncated in this record (first ${MAX_FINDINGS_PER_RECORD} reported).`);
+      }
+    } catch (error) {
+      skipped += 1;
+      errors.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  return { findings, skipped, errors };
+}
+
+module.exports = rustUnwrapExpectDetector;
+module.exports.rustUnwrapExpectDetector = rustUnwrapExpectDetector;
+module.exports.PATTERNS = PATTERNS;
+module.exports.MAX_CONTENT_CHARS = MAX_CONTENT_CHARS;
+module.exports.MAX_FINDINGS_PER_RECORD = MAX_FINDINGS_PER_RECORD;
+module.exports.findingIdFor = findingIdFor;
