@@ -27,6 +27,15 @@ analyzer. A Python LDAP detector would need a
 method-resolution capability the analyzer does not
 have; it stays future work, not this round.
 
+> Update (round 144): superseded — `tainted-py-ldap` has
+> since shipped. Method resolution arrived in round 144
+> (minimal `connectionConstructors` tracking in the shared
+> analyzer), so the LDAP sinks above now resolve. See
+> `docs/detection-tainted-py-ldap-v1.md`. The reasoning in
+> this section stands as the round-139 record of why XPath
+> was chosen first; only the "future work" status is
+> superseded.
+
 ## Sinks
 
 | Sink | Judged argument |
@@ -180,6 +189,10 @@ cannot be an XPath expression is safe to compile:
   SSRF detector (round 137) and `requests.Session().get`.
   Closing it needs method resolution in the shared
   analyzer, not a detector-level change.**
+  (Note, round 144: method resolution has since arrived
+  for LDAP only — `tainted-py-ldap`, opt-in per detector
+  via `connectionConstructors`. `.xpath()` is still
+  unresolved; see `docs/detection-tainted-py-ldap-v1.md`.)
 - `lxml.etree.XPathEvaluator` — its constructor takes a
   document, not an expression; the expression is
   supplied later to the returned evaluator, which the
@@ -269,3 +282,10 @@ resolution: `.xpath()`, `ldap3.Connection.search`,
 and `python-ldap` search methods are all unreachable
 until the shared analyzer can resolve methods on
 locally created objects.
+
+Update (round 144): method resolution has since arrived
+for LDAP — `tainted-py-ldap` shipped in round 144, so
+`ldap3.Connection.search` and the python-ldap search
+methods now resolve (see
+`docs/detection-tainted-py-ldap-v1.md`). `.xpath()` is
+still unreachable.

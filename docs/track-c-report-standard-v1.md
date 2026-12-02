@@ -92,6 +92,34 @@ inherited dependencies taken as standard implementations,
 deployed bytecode vs fetched source, out-of-scope contracts,
 anything the audit did not touch. Silence about an unchecked
 area is not allowed — the reader must know the boundary.
+The scope-completeness checklist below records, per audit,
+whether each of these areas was checked and how; a "Not
+checked" entry with no matching checklist line is incomplete.
+
+## Scope-completeness checklist (v2, mandatory for every audit)
+
+Fill in for each audit, in the round report, next to the
+"Not checked" list. Every line takes a concrete answer, never
+a blank:
+
+- **Deployed bytecode vs source** — compared / not compared.
+  If compared: method (tool and command), contracts compared,
+  block number, result (match, or mismatch with file:line).
+  If not compared: the reason, in one sentence.
+- **Test files swept** — count of test and mock files swept,
+  detector set run, invocations, findings, verdict per finding.
+  If a test file was not swept: name it and give the reason,
+  in one sentence. A test file that encodes intended behavior
+  is read where it bears on a finding.
+- **Read-only on-chain reads** — parameters read, values,
+  block number, source (RPC or explorer). If no read was made:
+  state that no on-chain read was made.
+- **Off-chain boundary** — what was left out (daemon, website,
+  governance, operators) and why it sits outside this audit.
+
+An audit with a blank line in this checklist is incomplete:
+the reader cannot tell whether an area was checked clean or
+never touched.
 
 ## Length rule (v2)
 
@@ -146,6 +174,9 @@ Before any report leaves, the coordinator ticks each item:
 9. [ ] Payout address appears ONLY in the submission email,
     nowhere in the repo.
 10. [ ] No emoji, no hype, no self-praise, no AI mention.
+11. [ ] Scope-completeness checklist filled in: every line
+    answered (compared / not compared, counts, values,
+    boundary).
 
 ## When there is no confirmed finding
 

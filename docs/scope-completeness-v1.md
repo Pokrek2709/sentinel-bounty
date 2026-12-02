@@ -1,0 +1,384 @@
+# Scope completeness v1 — deployed bytecode vs source + read-only on-chain state
+
+Status: **procedure v1, proven on Lido Lend (round 146, Builder A)**.
+Date: 2026-12-02. Target: Lido Lend on Immunefi (test-only audit round 145,
+honestly empty — see docs/lido-lend-audit-r145.md). This doc records the
+repeatable procedure for the two scope-completeness checks that a source-only
+audit cannot do: (a) confirm the code actually deployed on-chain is the code
+that was audited, and (b) confirm the live market configuration on-chain
+instead of trusting a deployment report. Both checks are read-only; no
+transaction, no signing, no submit.
+
+## 1. RPC reachability through the egress proxy
+
+All on-chain reads in this round went through the platform egress proxy.
+The proxy allows HTTPS CONNECT to public RPC endpoints; direct egress is
+not assumed.
+
+```sh
+export HTTPS_PROXY=http://hatch-egress-proxy:3128
+cast block-number --rpc-url <url>   # cast 1.9.0, ~/.foundry/bin/cast
+```
+
+Measured 2026-12-02 (25 s timeout per endpoint):
+
+| RPC URL | Result | Latency / note |
+|---|---|---|
+| `https://ethereum.publicnode.com` | responds | 477 ms, block 26541576 |
+| `https://eth.llamarpc.com` | timeout, no output | 25 s (`timeout` rc 124) |
+| `https://rpc.ankr.com/eth` | timeout, no output | 25 s (rc 124) |
+| `https://cloudflare-eth.com` | timeout, no output | 25 s (rc 124) |
+| `https://eth.drpc.org` | timeout, no output | 25 s (rc 124) |
+
+Only `ethereum.publicnode.com` was usable, so every measurement below
+uses it. If it stops responding, re-run this table before trusting any
+other endpoint, and do not silently fall back to an untested one.
+
+Archive limitation (measured): `cast code --block 26428631` against
+publicnode fails for every address with HTTP 403
+`{"code":-32602,"message":"Archive requests require a personal token..."}`.
+Historical-block reads therefore need a personal-token RPC, which was not
+provisioned in this round. All code/state reads below are at latest block
+unless stated otherwise.
+
+## 2. Deployed bytecode vs source
+
+### 2.1 Method (exact commands)
+
+```sh
+export HTTPS_PROXY=http://hatch-egress-proxy:3128
+RPC=https://ethereum.publicnode.com
+cast code <address> --rpc-url $RPC > <name>.hex   # raw runtime hex, 0x-prefixed
+cast keccak "$(cat <name>.hex)"                    # keccak256 of the full runtime
+```
+
+Byte length is `(len(hex) - 2) / 2`. The keccak is over the **complete**
+runtime bytecode, metadata trailer included — that is the comparison
+Cyfrin used (see §2.3), so the numbers are directly comparable to the
+verification report. Do not compare lengths alone: two builds can share a
+length and differ in content.
+
+For proxies, also read the EIP-1967 implementation slot:
+
+```sh
+cast storage <proxy> 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc --rpc-url $RPC
+```
+
+The last 20 bytes are the implementation address. A proxy whose slot
+points at an unverified implementation fails the check even if the proxy
+code itself matches.
+
+### 2.2 Local compilation (repeatable procedure — NOT executed in round 146)
+
+Independent local compilation was **not performed** in this round. The
+fetched clone content failed an execution-risk check in this session, and
+processing it (build, test, import, or copy into the repo) needs the
+user's explicit go-ahead first. The comparison actually performed is §2.4
+(independent re-fetch + keccak against Cyfrin's recorded hashes). The
+procedure below is recorded so a later round can run it exactly, once the
+go-ahead exists. Do not claim a local-compile match until it has run.
+
+1. Check out the deployment commit and its pinned dependencies at their
+   recorded git revisions. Pinned source commits for Lido Lend
+   (Cyfrin verification §2): `lidofinance/lend` @
+   `4d55f1dd98a0f7712543965c66e03c963a004263`,
+   `lidofinance/lend-irm` @
+   `97af4c39c51f1e023d8025319f34a1658036066c`,
+   `lidofinance/lend-markets` @
+   `23416c43c4038ea3c00a13d6203949c8f88905cc`; deployment checkout
+   `9c0ba34580ab5cff4354be8cb701419fb02b65d5`. Verify every source file
+   against its pinned git blob before compiling; never substitute
+   explorer source for checked-out source.
+2. Compile with the exact settings (Cyfrin verification §3): Solidity
+   `0.8.36+commit.8a079791`, EVM target Cancun, optimizer enabled
+   200 runs, `viaIR` false, `bytecodeHash = none`, `appendCBOR = true`.
+   Exception: `EthereumGeneralAdapter1` uses `0.8.28+commit.7893614a`
+   with the same remaining settings. Dependency deployments use
+   `0.8.28` (Bundler3) and `0.8.34` (CircuitBreaker).
+3. Handle immutables: 11 of the 14 Stage-1 contracts differ from the
+   raw compiler output only at the exact byte offsets declared in the
+   compiler output's `immutableReferences`. Do not zero arbitrary bytes
+   and do not strip metadata to force a match. The correct check is
+   Cyfrin's: execute each locally compiled creation code with the
+   recorded constructor arguments on a local Anvil fork of the pinned
+   block, using the original sender and value, and compare the returned
+   runtime byte-for-byte with the on-chain runtime. The three contracts
+   without runtime immutables (`LidoLend`, `IrmConfigFactory`,
+   `GuardianSignals`) must match the unpatched compiler output exactly.
+4. Handle metadata: keep the CBOR trailer in the comparison (full
+   bytecode keccak). If — and only if — two builds differ solely in the
+   trailer, use the offline helper to compare stripped digests instead
+   (see §5). A stripped match is weaker than a full match and must be
+   labelled as such.
+
+### 2.3 Metadata handling
+
+solc appends a CBOR map (typically `a2 64 "ipfs" 58 22 <34 bytes>
+64 "solc" 43 <3 bytes>`) plus a 2-byte big-endian length of that map.
+With `bytecodeHash = none` there is no map. Two builds of identical
+source can therefore differ only in the trailer (different IPFS hash if
+any input changed, e.g. a comment). The helper
+`scripts/verify-bytecode.cjs` strips the trailer only when the last two
+bytes name a length whose bytes start with a CBOR map marker
+(`0xa0`–`0xbf`); anything else is left untouched and reported as not
+stripped, so stripping can never silently eat code. Never use Node's
+`crypto` SHA3-256 as the comparison hash: it is the NIST variant, not
+keccak-256, and gives a different digest. The helper implements
+keccak-256 in pure JS and is checked against `cast keccak` vectors in
+`tests/verify-bytecode.test.js`.
+
+### 2.4 What was actually compared in round 146
+
+Independent re-fetch of all 24 deployed runtimes at latest block
+(block 26541632), keccak256 of the complete runtime (metadata retained),
+compared against the keccak values Cyfrin recorded in the deployment
+verification (§4, §5, §6, §7). Raw outputs are in the round work files
+(`r146-a/code/`, `r146-a/code-summary.txt`, `r146-a/comparison.csv` —
+work files, not part of the repo). Result: **24/24 match, 0 mismatch.**
+
+| Contract | Address | Bytes | keccak256 (measured = Cyfrin-recorded) | Verdict |
+|---|---|---|---|---|
+| LidoLend (impl) | `0xa40Bd2281F54A2D3845F9535b74D2abD946E1911` | 20548 | `0xf882bc080060c8f2a619c2cd6a18798243fdc8cec893f757fdf33be6ee253123` | match |
+| LidoLendOwner | `0x85378a1073E8f338e11A97E090E47e2F0FdD3D5a` | 6055 | `0xe878a8ccd518374a253b27602c049c1594a0179ac87d6ddb92cb4caa768130b7` | match |
+| IrmRouter (impl) | `0x683eA34c29658fb6cDeCc92Eb4B4e7f766979868` | 3764 | `0x234c06178f1949759a33dd95b351860a2db9ce81509e02ca7444a07ed3e8a97a` | match |
+| AdaptiveCurveIrm | `0xf6f1565F4fD3d29E6bDAb86764A50BCde381422f` | 3627 | `0x883a7881d3ca49825fdbfd0c85fed8649517b7445705e6417e99f2b2a90ca3d0` | match |
+| IrmConfigFactory | `0xE7ce129Eb67970C4d71e1456ad50f84B43C35496` | 5138 | `0x4b9b843759fb083de73c96f187b136d27c3cdb564c18ff27ce965bb7361db38f` | match |
+| RiskStewardDashboard | `0xC3C241bC213EF3ba16234A7c689999209cE515D7` | 5306 | `0x056f70ff33c41e7c8a86818b5f7b8a06e7c92e6c5ecb4d7e7ecf9fed30921914` | match |
+| LidoLendMarketFactory | `0xBe1C1eaBda3eD8a93D3CE3246cf4EeF8111c76C7` | 15697 | `0xf00672169018c0773fa3b278b311442950c6a3ecaab1b652c5b9df45d46d5d29` | match |
+| LidoLendMarketController (template) | `0x69136Ab2be05194C0b2773f6E2Cb944bCeb1D6b8` | 24482 | `0x3dd65bcface2718985297052fc6c1a8699f65afdff60b90a03045e2d44179a06` | match |
+| LidoLendERC4626 (template) | `0x8549736900BF3e643D7660E6DfDd09B0FBa2E286` | 13311 | `0xa62d4eb77ce4b31fcd493c129347ceb31adcb8d7cdc14ffe3c0783cd5bc25d17` | match |
+| GuardianSignals (template) | `0x66aFC8Bb3aB2f01127fDdEb05425bAD77923091f` | 12526 | `0x759b65fd142cd8ed2bb819ff9ab76f81a60a30f18bce79e1bb057fe2b68a24b4` | match |
+| EthereumGeneralAdapter1 | `0x0C6151F0205A6Edf143b42C4f7B4E97a8f099260` | 13148 | `0xd55e084bd2b7768c448709be0e6c6291d94f9cc53b189033a9d5a2c6bd049786` | match |
+| LidoLendVaultAdapter | `0xb1A64663B5390Ecf1a582df7e19d0a6753d1B84A` | 2179 | `0xb0306c273145c8fa059e3c7bcdb4afe5a8bd68718fc6aa6d7f39b51e70667701` | match |
+| MorphoExitBook | `0xAd28EFa8f2ef56a68b0Eb6836f4aE1d2D6459Ecd` | 14272 | `0xc06774590c76dc5f94f4d0abf1b6c176d63a5d524dcb6826392cec44dcc66f23` | match |
+| Erc4626ExitBook | `0x0d2580e4c9b20507eDFAeFC7777d760F12Ad55D4` | 11805 | `0xcc74151f3af88ef22034b38f9c225cf54c39e29a1069c8a8b09a402374f0aec5` | match |
+| LidoLend proxy | `0x026a770badc7126c7252Ef8d407E5b9C56147491` | 2018 | `0x489816a1b58525daf440b9ea0e39235cbee14f6647a47285dad65bda0c0fe056` | match |
+| IrmRouter proxy | `0x81b7cc9523b30429110282d90db2fa90ff443d91` | 2018 | `0x489816a1b58525daf440b9ea0e39235cbee14f6647a47285dad65bda0c0fe056` | match |
+| Bundler3 | `0x0056b888E90a1b783311351B54B782dE5de61e87` | 1365 | `0x94f57c1dd1fd8a4d8b095693f49bc71c4c926cba9f5ae01d8e6f3d5cdeac7d66` | match |
+| CircuitBreaker | `0xd0A81A130a303237d338A0b5835edcB011Ab3afd` | 3413 | `0x8d4f4df9319d212c0dc3b1a843a5fcab3225e0f75df5e8c656cad49810b0b02c` | match |
+| WstEthRateOracle | `0xEA67847D37069bF385983c6f58e59dD6011A59a0` | 338 | `0xffd4001480794d11926736ae241463cd4ecf161e3c4fd6c4a8384c80a211df5a` | match |
+| Oracle proxy | `0x20a078F9940dC05C46De4153D1bCbd54D2b5b151` | 2018 | `0x489816a1b58525daf440b9ea0e39235cbee14f6647a47285dad65bda0c0fe056` | match |
+| GuardianSignals proxy | `0xc8a8CBBF4c55980F85332fD8470DF0fC52d690aC` | 2018 | `0x489816a1b58525daf440b9ea0e39235cbee14f6647a47285dad65bda0c0fe056` | match |
+| Market controller proxy | `0xCF1B266d320CA9c0d4e13eF2C46465962F040e88` | 2018 | `0x489816a1b58525daf440b9ea0e39235cbee14f6647a47285dad65bda0c0fe056` | match |
+| ERC-4626 vault proxy | `0xd8765FA896be3D30A49B9a7d95453E34E2c7A056` | 2018 | `0x489816a1b58525daf440b9ea0e39235cbee14f6647a47285dad65bda0c0fe056` | match |
+| AdaptiveCurveConfig | `0x6076f89f5Cd68c526C73eA1F730d9ce8f05301a6` | 872 | `0x5e8c6c84cb7cf7618db53e82a48be79079f5fc10f2032501ece81e7464930f76` | match |
+
+"Match" here means: the independently re-fetched current runtime hashes
+exactly to the keccak Cyfrin recorded. It is NOT an independent local
+recompilation — see §2.2. The pinned-block re-fetch (block 26428631) was
+attempted and failed on the archive limitation in §1, so this comparison
+proves the code is unchanged *now*, not that it was unchanged at the
+pinned block. (Code at an address can only change via proxy upgrade or
+redeploy; the proxy slots below are unchanged, and no implementation
+address changed.)
+
+Proxy implementation slots (EIP-1967, all read at blocks 26541635–26541637):
+
+| Proxy | Implementation (slot value) | Expected | Verdict |
+|---|---|---|---|
+| LidoLend proxy `0x026a770b…` | `0xa40Bd2281F54A2D3845F9535b74D2abD946E1911` | LidoLend impl | match |
+| IrmRouter proxy `0x81b7cc95…` | `0x683eA34c29658fb6cDeCc92Eb4B4e7f766979868` | IrmRouter impl | match |
+| Oracle proxy `0x20a078F9…` | `0xEA67847D37069bF385983c6f58e59dD6011A59a0` | WstEthRateOracle | match |
+| GuardianSignals proxy `0xc8a8CBBF…` | `0x66aFC8Bb3aB2f01127fDdEb05425bAD77923091f` | GuardianSignals template | match |
+| Market controller proxy `0xCF1B266d…` | `0x69136Ab2be05194C0b2773f6E2Cb944bCeb1D6b8` | Controller template | match |
+| ERC-4626 vault proxy `0xd8765FA8…` | `0x8549736900BF3e643D7660E6DfDd09B0FBa2E286` | Vault template | match |
+
+## 3. Read-only on-chain state
+
+### 3.1 Method (exact commands)
+
+Market ID (WETH loan / wstETH collateral):
+`0xe4af8961b4e5a779b85d8c461be1007e4b78a7933976e0a5f23121682020de29`
+
+```sh
+export HTTPS_PROXY=http://hatch-egress-proxy:3128
+RPC=https://ethereum.publicnode.com
+MID=0xe4af8961b4e5a779b85d8c461be1007e4b78a7933976e0a5f23121682020de29
+CORE=0x026a770badc7126c7252Ef8d407E5b9C56147491       # LidoLend proxy
+IRM=0x81b7cc9523b30429110282d90db2fa90ff443d91        # IrmRouter proxy
+ORACLE=0x20a078F9940dC05C46De4153D1bCbd54D2b5b151    # oracle proxy
+GUARD=0xc8a8CBBF4c55980F85332fD8470DF0fC52d690aC     # GuardianSignals proxy
+CTRL=0xCF1B266d320CA9c0d4e13eF2C46465962F040e88      # controller proxy
+VAULT=0xd8765FA896be3D30A49B9a7d95453E34E2c7A056     # vault proxy
+
+cast call $CORE "idToMarketParams(bytes32)(address,address,address,address,uint256)" $MID --rpc-url $RPC
+cast call $CORE "market(bytes32)(uint128,uint128,uint128,uint128,uint128,uint128)" $MID --rpc-url $RPC
+cast call $CORE "marketController(bytes32)(address)" $MID --rpc-url $RPC
+cast call $CORE "isSettlementEnabled(bytes32)(bool)" $MID --rpc-url $RPC
+cast call $VAULT "totalSupply()(uint256)" --rpc-url $RPC
+cast call $VAULT "totalAssets()(uint256)" --rpc-url $RPC
+cast call $VAULT "marketId()(bytes32)" --rpc-url $RPC
+cast call $VAULT "marketParams()(address,address,address,address,uint256)" --rpc-url $RPC
+cast call $VAULT "maxDeposit(address)(uint256)" 0x0000000000000000000000000000000000000000 --rpc-url $RPC
+cast call $CTRL "supplyCap()(uint256)" --rpc-url $RPC
+cast call $CTRL "isFrozen()(bool)" --rpc-url $RPC
+cast call $CTRL "isPaused()(bool)" --rpc-url $RPC
+cast call $CTRL "collateralActivationConfig()(uint40,uint40,uint128,uint128,uint40,uint128,uint40,uint40)" --rpc-url $RPC
+cast call $CTRL "maxDeposit()(uint256)" --rpc-url $RPC
+cast call $CTRL "guardianSignals()(address)" --rpc-url $RPC
+cast call $IRM "marketIrm(bytes32)(address)" $MID --rpc-url $RPC
+cast call $GUARD "getQuorum()(uint256)" --rpc-url $RPC
+cast call $GUARD "getSuspectWindow()(uint256)" --rpc-url $RPC
+cast call $GUARD "getGuardianCount()(uint256)" --rpc-url $RPC
+cast call $GUARD "getGuardians()(address[],address[])" --rpc-url $RPC
+cast call $ORACLE "price()(uint256)" --rpc-url $RPC
+```
+
+Notes on the signatures (source-pinned, not guessed):
+
+- The core exposes `idToMarketParams`, not `marketParams` — the mapping
+  is named `idToMarketParams` in `LidoLend.sol`. `market(bytes32)`
+  returns `(totalSupplyAssets, totalSupplyShares, totalBorrowAssets,
+  totalBorrowShares, lastUpdate, fee)` as six `uint128`s.
+- The vault exposes `marketParams()` (no argument) returning the same
+  five fields, plus `marketId()`; `maxDeposit(address)` is the
+  controller-capped deposit limit and returns 0 while paused.
+- The controller exposes `supplyCap()` and `isFrozen()` as public
+  getters; `isPaused()` comes from `PausableUntil`.
+  `collateralActivationConfig()` returns `(minActivationDelay,
+  maxActivationDelay, maxDelayInflow, minDepositAmount,
+  activatingLockDuration, minActivationAmount, maxGuardiansQuorumDelay,
+  delayPerStrike)`.
+- The router exposes the public mapping `marketIrm(bytes32)`; the
+  guardian registry exposes `getQuorum()`, `getSuspectWindow()`,
+  `getGuardianCount()`, `getGuardians()`.
+- `price()` on the oracle proxy is `WstEthRateOracle.price()`, i.e.
+  `getStETHByWstETH(10**36)` — the value is stETH per wstETH scaled by
+  1e36, not a USD price.
+
+Record the block number before and after the reads (`cast block-number
+--rpc-url $RPC`) and keep the raw outputs. Always read `market` and the
+vault totals in the same session: values move between blocks once the
+market is live.
+
+### 3.2 Results (blocks 26541635–26541637, 2026-12-02)
+
+Raw outputs: round work files, `r146-a/calls.txt`.
+
+| # | Call | Raw value | Decoded / interpreted |
+|---|---|---|---|
+| 1 | core `idToMarketParams` | `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2`, `0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0`, `0x20a078F9940dC05C46De4153D1bCbd54D2b5b151`, `0x81B7cC9523B30429110282d90db2fa90ff443d91`, `980000000000000000` | loan WETH, collateral wstETH, oracle proxy, IRM router proxy, LLTV 98% |
+| 2 | core `market` | `3200604252590728`, `3200600051724264953165`, `0`, `0`, `1796203595`, `100000000000000000` | supplyAssets 0.003200604252590728 WETH; supplyShares 3200600051724264953165; borrowAssets 0; borrowShares 0; lastUpdate 2026-12-02 09:26:35 UTC; fee 10% |
+| 3 | core `marketController` | `0xCF1B266d320CA9c0d4e13eF2C46465962F040e88` | controller proxy — market IS registered (Stage 2: unset) |
+| 4 | core `isSettlementEnabled` | `true` | settlement enabled (Stage 2: unset) |
+| 5 | vault `totalSupply` | `3199996798405519` | vault shares outstanding |
+| 6 | vault `totalAssets` | `3200001000001314` | 0.003200001000001314 WETH |
+| 7 | vault `marketId` | `0xe4af8961b4e5a779b85d8c461be1007e4b78a7933976e0a5f23121682020de29` | matches the supplied market ID |
+| 8 | vault `marketParams` | same five values as #1 | vault and core agree |
+| 9 | vault `maxDeposit(0x0)` | `4999996799395747409272` | 4999.996799395747409272 WETH |
+| 10 | controller `supplyCap` | `5000000000000000000000` | 5000 WETH |
+| 11 | controller `isFrozen` | `false` | not frozen |
+| 12 | controller `isPaused` | `false` | not paused |
+| 13 | controller `collateralActivationConfig` | `7200`, `28800`, `1000000000000000000000`, `1000000000000000000`, `0`, `10000000000000000000`, `172800`, `43200` | min delay 7200 s (2 h); max delay 28800 s (8 h); maxDelayInflow 1000 WETH; minDeposit 1 WETH; activatingLockDuration 0; minActivationAmount 10 WETH; maxGuardiansQuorumDelay 172800 s (48 h); delayPerStrike 43200 s (12 h) |
+| 14 | controller `maxDeposit` | `4999996799395747409272` | agrees with vault #9 |
+| 15 | controller `guardianSignals` | `0xc8a8CBBF4c55980F85332fD8470DF0fC52d690aC` | guardian registry proxy |
+| 16 | IRM `marketIrm` | `0xf6f1565F4fD3d29E6bDAb86764A50BCde381422f` | AdaptiveCurveIrm — route IS set (Stage 2: unset) |
+| 17 | guardian `getQuorum` | `1` | quorum 1 |
+| 18 | guardian `getSuspectWindow` | `86400` | 86400 s (24 h) |
+| 19 | guardian `getGuardianCount` | `1` | one guardian |
+| 20 | guardian `getGuardians` | `[0x1011E8a0668da8bbED925cB5A6DA5aa128C2BB5E]`, `[0xB3779664CeE33Df484D7e610eD600fe1A2983651]` | guardian + delegate, as in Stage 2 |
+| 21 | oracle `price` | `1250597899917282118969715273452425288` | ≈ 1.2506e36 (≈ 1.2506 stETH per wstETH) |
+
+Consistency checks performed on the read values:
+
+- `maxDeposit` (#9/#14) equals `supplyCap − market.totalSupplyAssets`
+  exactly: 5,000,000,000,000,000,000,000 − 3,200,604,252,590,728 =
+  4,999,996,799,395,747,409,272. The cap arithmetic closes.
+- Vault `marketParams` (#8) equals core `idToMarketParams` (#1) field
+  for field; vault `marketId` (#7) equals the supplied market ID.
+- Controller `guardianSignals` (#15) is the guardian proxy whose
+  quorum/guardian/delegate (#17–#20) match the Stage-2 table.
+
+### 3.3 What changed since Cyfrin Stage 2 (block 26428631, 16 Nov 2026)
+
+Four Stage-2 statements are now stale, all in the direction of "the
+market has since been activated":
+
+| Stage-2 statement (block 26428631) | Observed now (blocks 26541635–26541637) |
+|---|---|
+| Core market / controller registration: unset / zero address | `marketController` = controller proxy; registration set |
+| IRM route / adaptive curve assignment: unset / zero address | `marketIrm` = AdaptiveCurveIrm |
+| Vault supply / total assets: 0/0 | `totalSupply` 3199996798405519 shares; `totalAssets` 3200001000001314 wei (~0.0032 WETH) |
+| Market not yet enabled for lending/borrowing | Market registered, settlement enabled, IRM set, dust supply present, interest last accrued 2026-12-02 09:26:35 UTC |
+
+Unchanged: LLTV 98%, supply cap 5000 WETH, activation delay range
+7200–28800 s, guardian quorum 1 / suspect window 86400 s, guardian and
+delegate addresses, paused/frozen false/false, oracle proxy, all proxy
+implementation slots.
+
+Two further observations, recorded without a claim attached:
+
+- `activatingLockDuration` is **0** on-chain (#13). The round-145
+  manual review already noted that with a zero lock the M-8 zero-time
+  round trip works exactly as in the PoC — but it still requires an
+  instant-activation caller, the acknowledged premise of M-2/M-8. The
+  on-chain read confirms the config value; it does not add a finding.
+- `market.totalSupplyAssets` (3200604252590728 wei) and vault
+  `totalAssets` (3200001000001314 wei) differ by 603252589414 wei
+  (~0.0000006 WETH). The cause was not investigated in this round
+  (would need accrual/fee accounting, not a further read); recorded as
+  observed, cause unquantified — not measured.
+
+Impact note: none of this changes the round-145 honest-empty verdict —
+no finding is claimed here, and the funds-at-risk ceiling is still the
+5000 WETH supply cap. What changes is the *status premise* of that
+audit: any future round must start from "market live with dust supply",
+not "market not yet enabled". The submission-report standard still
+applies (docs/track-c-report-standard-v1.md): a state change is not a
+finding without a PoC and a duplicate check.
+
+## 4. Offline helper
+
+`scripts/verify-bytecode.cjs` implements the comparison logic offline
+(strip CBOR metadata trailer + keccak-256 compare, optional immutable
+masking). It takes file paths only and never calls an RPC:
+
+```sh
+node scripts/verify-bytecode.cjs --deployed <name>.hex --compiled <local-build.hex>
+node scripts/verify-bytecode.cjs --deployed <name>.hex --compiled <local-build.hex> \
+  --immutable-ranges '[{"offset": 1234, "length": 20}]'
+node scripts/verify-bytecode.cjs --deployed <name>.hex --compiled <local-build.hex> --strip-only
+```
+
+Exit 0 on any match verdict (`byte-identical`,
+`match-after-metadata-strip`, `match-after-immutable-mask`), 1 on
+`mismatch`, 2 on usage/IO error. The JSON output records full and
+stripped keccaks, byte lengths, and whether metadata was stripped on
+each side. Tests: `tests/verify-bytecode.test.js` (13 tests, fixture
+bytecodes only, no network).
+
+## 5. Limitations — what this round did NOT measure
+
+- Independent local compilation: not done (§2.2 — needs the user's
+  go-ahead after the execution-risk check on the fetched clone content).
+  Every "match" in §2.4 is against Cyfrin's recorded hashes, not a local
+  build. A local build could in principle disagree with Cyfrin; that
+  possibility is open, not closed.
+- Pinned-block code: not re-fetched (§1 — archive RPC needs a personal
+  token). The code comparison is at latest block.
+- Deposit provenance: the ~0.0032 WETH supply was observed, not traced
+  (no transaction/event history lookup was done). Who supplied it and
+  why is unquantified — not measured.
+- Oracle staleness: `price()` is one point read. No Chainlink staleness
+  or price-manipulation check was performed; the oracle's documented
+  no-staleness-check property (round-145 observation 8) is unchanged.
+- Only one RPC endpoint worked (§1). A single provider is a single
+  point of trust for these reads; cross-checking the same reads against
+  a second provider is still open work for a later round.
+
+## 6. Reproduction checklist (for the next round)
+
+1. Re-run the §1 RPC table; record which endpoint responded and the
+   block number.
+2. Re-fetch `cast code` for the 24 addresses in §2.4; recompute keccak;
+   compare against the table (expect identical hashes unless a proxy
+   was upgraded — check the §2.4 slot table first if anything differs).
+3. Re-run the §3.1 reads; record the block range; diff against the §3.2
+   table. Any change in `marketController`, `marketIrm`,
+   `isSettlementEnabled`, `supplyCap`, `isPaused`, `isFrozen`, or the
+   guardian set is a state change worth reporting, not a finding by
+   itself.
+4. If the local-compile go-ahead exists, run §2.2 and compare the local
+   build against the fetched runtimes with §4; report the verdict per
+   contract (full match / stripped match / masked match / mismatch) and
+   never upgrade a stripped/masked match to "byte-identical" in prose.

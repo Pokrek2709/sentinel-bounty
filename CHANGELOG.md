@@ -8,6 +8,53 @@ v1.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 146 — Scope completeness: deployed bytecode vs source + test-file sweep + read-only on-chain reads (2026-12-02)
+
+Track A — scope completeness. Approved by the user 2026-12-02 ~14:39 WIB
+("Jalankan") as part of the round 143–148 plan. Proven on the round-145
+Lido Lend target.
+
+- **RPC reachability through the egress proxy**: only
+  `ethereum.publicnode.com` responded (477 ms, block 26541576); four
+  other public RPCs timed out (llamarpc, ankr, cloudflare-eth, drpc).
+  Archive reads need a personal token (publicnode returns HTTP 403 for
+  pinned-block reads).
+- **Deployed bytecode vs source**: independent re-fetch of all 24
+  deployed runtimes at block 26541632; keccak256 of the complete runtime
+  matches Cyfrin's recorded hashes 24/24, 0 mismatch; all six proxy
+  EIP-1967 implementation slots point at the verified implementations.
+  Independent local compilation NOT done — the fetched clone content
+  failed an execution-risk check, so it needs the user's explicit
+  go-ahead; the exact repeatable compile procedure (solc 0.8.36/0.8.28,
+  Cancun, optimizer 200 runs, immutable handling via Anvil fork) is
+  recorded in `docs/scope-completeness-v1.md` instead. Every "match" is
+  against Cyfrin's hashes, not a local build, and the pinned-block
+  re-fetch failed on the archive limitation — the comparison proves the
+  code is unchanged now, not at the pinned block.
+- **Read-only on-chain state** (blocks 26541635–26541637): 21 reads
+  verify the Stage-2 table, with four changes — the market has since
+  been activated (controller registered, settlement enabled, IRM route
+  set to AdaptiveCurveIrm, dust supply ~0.0032 WETH);
+  `activatingLockDuration` is 0 on-chain; supply cap 5,000 WETH, LLTV
+  98%, paused/frozen false/false, guardian quorum 1 unchanged. No
+  finding claimed; the round-145 honest-empty verdict stands, but its
+  "market not yet enabled" premise is stale.
+- **Test-file sweep**: 207 test/mock files (58,216 lines) across the
+  three repos at the pinned commits, blob-SHA-1-verified 207/207; 11
+  Solidity detectors × 207 files = 2,277 invocations, 332 findings, 0
+  crashes, 332/332 false positive with a verdict per finding (test-only
+  code, never deployed; program out-of-scope for test files).
+  `script/*.sol` (30 files), Certora specs/confs, and submodule pointers
+  not swept, with reasons recorded.
+- **Standard**: `docs/track-c-report-standard-v1.md` gains a mandatory
+  scope-completeness checklist section + pre-submit item 11; stale
+  round-139 LDAP lines in `docs/detection-tainted-py-xpath-v1.md` and
+  `docs/parser-taint-scope-v1.md` corrected (tainted-py-ldap shipped in
+  round 144).
+- **Offline helper**: `scripts/verify-bytecode.cjs` (pure-JS keccak-256,
+  CBOR metadata strip, optional immutable masking; no network) +
+  `tests/verify-bytecode.test.js` (13 tests, fixtures only).
+
 ### Round 145 — Track C audit: Lido Lend (test-only, honestly empty) (2026-12-02)
 
 Track C — young-target audit. Approved by the user 2026-12-02 ~14:39 WIB

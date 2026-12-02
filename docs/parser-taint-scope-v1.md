@@ -1880,7 +1880,10 @@ reproducible benchmark `scripts/bench-detect.cjs`:
   connection object, so no LDAP sink resolves — it
   stays future work pending method resolution in the
   analyzer. Documented in
-  `docs/detection-tainted-py-xpath-v1.md`. Total
+  `docs/detection-tainted-py-xpath-v1.md`. Update (round
+  144): superseded — `tainted-py-ldap` shipped in round
+  144 once method resolution arrived; see
+  `docs/detection-tainted-py-ldap-v1.md`. Total
   detectors 40 (5 regex + 13 JavaScript + 11 Solidity
   + 5 Python + 6 PHP); `all-js` remains a
   pseudo-detector, not a forty-first one.
