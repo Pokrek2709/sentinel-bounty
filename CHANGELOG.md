@@ -8,6 +8,48 @@ v1.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 147 — Fork-based PoC: Anvil mainnet fork + re-run of the SSV O-1 PoC (2026-12-02)
+
+Track A — fork-PoC capability. Approved by the user 2026-12-02
+~14:39 WIB ("Jalankan") as part of the round 143–148 plan. Closes
+plan gap #6 (PoC without Docker/devnet) for EVM targets; the
+measured loss figures it produces feed the manual economic-impact
+assessment (gap #3), which stays manual.
+
+- **Workflow**: `docs/fork-poc-v1.md` — Anvil as a fork node
+  (`anvil --fork-url https://ethereum.publicnode.com --port 8545
+  --host 127.0.0.1`) + `forge test --fork-url
+  http://127.0.0.1:8545`, with the direct-forge path as a recorded
+  fallback; re-run procedure for the SSV O-1 PoC; read-only
+  exposure quantification on the fork; honest limits (latest-block
+  only, EVM only, one RPC provider).
+- **Proof run (Builder A)**: re-run of the round-142 SSV O-1 PoC on
+  the fork — Path A (Anvil node) fork block 26541758, Path B
+  (direct) block 26541799; attack test FAIL with the same
+  `StateChangeDuringStaticCall` revert as the local run, control
+  test PASS with all counts == 1; O-1 exposure figure: 383 of
+  2,364 operators use an external whitelisting contract
+  (counterfactual ceiling; realized loss 0). Coordinator
+  re-ran independently (helper `--run`, block 26541904, and
+  direct `-vvv`, block 26541908) with the identical verdict.
+  Anvil fork-sync ≈16 s (derived); forge test 5.9 s via the
+  fresh Anvil node, 1.7–1.9 s direct.
+- **Offline helper**: `scripts/fork-poc.cjs` (validates the fork
+  configuration — RPC allowlist of exactly
+  `ethereum.publicnode.com`, `HTTPS_PROXY` pinned to
+  `hatch-egress-proxy:3128`, latest-block mode only with any
+  `--block` refused — prints the exact commands dry-run by
+  default, `--run` executes anvil + forge test and stops anvil;
+  never signs or sends a mainnet transaction) +
+  `tests/fork-poc.test.js` (20 tests, offline only). Coordinator
+  fix: `--remappings` passthrough added (the O-1 PoC needs
+  `forge-std/=/tmp/forge-std/src/`, which the working copy's
+  `foundry.toml` does not list).
+- **Limits**: latest-block only (archive reads need a personal-token
+  RPC — publicnode returns HTTP 403, measured in round 146);
+  non-EVM devnets remain out of reach; single RPC provider is a
+  single point of trust for the forked state.
+
 ### Round 146 — Scope completeness: deployed bytecode vs source + test-file sweep + read-only on-chain reads (2026-12-02)
 
 Track A — scope completeness. Approved by the user 2026-12-02 ~14:39 WIB
