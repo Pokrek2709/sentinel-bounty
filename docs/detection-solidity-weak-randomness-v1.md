@@ -5,7 +5,8 @@ detector and the SIXTH Solidity detector. It flags
 block-derived entropy used as randomness: `block.timestamp`,
 `block.number`, `blockhash(...)`, `block.difficulty` /
 `block.prevrandao`, `block.coinbase` feeding a hash, a
-modulo, or a seed variable. One finding per
+modulo, a seed variable, or a division whose result
+decides a branch. One finding per
 entropy-source site, with the context named in the
 evidence.
 
@@ -80,7 +81,7 @@ scanned approximately.
 ## What counts as weak randomness
 
 A block-entropy source is flagged ONLY when it sits in a
-randomness context — one of three:
+randomness context — one of four:
 
 - **(a) Inside a hash call** — `keccak256(...)`,
   `sha256(...)`, `sha3(...)` (the classic
@@ -98,17 +99,74 @@ randomness context — one of three:
   target name matches `/seed|random|rand|entropy/i`
   (`uint256 seed = block.timestamp;`). The name match is
   case-insensitive.
+- **(d) Division-as-bit-extraction** (round 162, G-11)
+  — a `/` whose dividend is entropy-derived, and whose
+  result reaches a branch condition or a comparison.
+  "Entropy-derived" is tracked by a limited
+  single-function value flow, not by a name list: a
+  variable initialized or assigned from a block-entropy
+  source (any shape the detector already knows, casts
+  included) is entropy-derived, taint follows
+  re-assignment in the same function to a fixpoint, and
+  a division result flows through further assignments
+  the same way. The dividend may hold the source
+  directly (`uint256(blockhash(block.number - 1)) /
+  FACTOR`) or through a tainted variable (`blockValue /
+  FACTOR`). The divisor side is not checked: dividing
+  BY entropy is not the bit-extraction shape. The
+  branch use may be a branch condition (`if` / `while`
+  / `for` / `do-while` test, ternary test) or any
+  comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`), and
+  may sit behind further derived variables
+  (`coinFlip = blockValue / FACTOR; bool side =
+  coinFlip == 1 ? true : false; if (side == _guess)`).
+  The evidence pins all three lines: source line,
+  division line (`divisionLine`), branch line
+  (`branchLine`); `kind` is `block-entropy-division`.
 
 When more than one context applies (a hash inside a
 modulo, a seed that is a hash), the evidence names the
-first in priority order hash, then modulo, then seed —
+first in priority order hash, then modulo, then seed,
+then division —
 `kind` is `block-entropy-hash`, `block-entropy-modulo`,
-or `block-entropy-seed`. A `blockhash(...)` call's
+`block-entropy-seed`, or `block-entropy-division`. A `blockhash(...)` call's
 arguments are NOT scanned for further sources: the
 argument is a block SELECTOR (`blockhash(block.number -
 1)`), not entropy — the blockhash result is the
 randomness, the number inside it is not. That keeps one
 `blockhash` site to one finding.
+
+### Round 162 (G-11): why the division context exists
+
+Ethernaut CoinFlip (`corpus/ethernaut/coinflip/CoinFlip.sol`)
+hid its entropy behind a cast and a division, not behind
+a hash / modulo / seed shape:
+
+```solidity
+uint256 blockValue = uint256(blockhash(block.number - 1));  // line 14
+uint256 coinFlip = blockValue / FACTOR;                     // line 21, FACTOR = 2^255
+bool side = coinFlip == 1 ? true : false;                   // line 22
+if (side == _guess) { ... }                                 // line 24
+```
+
+All three original contexts miss at once: `blockhash`
+is the outermost call, not a hash argument; the code
+divides, it never takes a modulo; the names used
+(`blockValue`, `lastHash`, `coinFlip`) match no seed
+pattern. Division by 2^255 extracts the top bit of the
+blockhash as the coin side, and the blockhash is public
+before the flip transaction executes — the outcome is
+predictable. The gap plan offered two fixes: add the
+three CoinFlip names to the seed list, or track the
+value flow instead. The round took the second option:
+names tied to one file would overfit and miss the next
+file that spells its variables differently, while the
+flow catches the shape wherever it appears. The seed
+list is unchanged — `blockValue`, `lastHash`, and
+`coinFlip` are not in it. The flow never leaves the
+function body: a division result passed to another
+function, or returned and branched on by a caller, is
+not traced.
 
 ## What is NOT a finding
 
@@ -127,6 +185,15 @@ restriction is the whole point of this detector:
 - **`block.gaslimit`** — not in the source list, never a
   finding (it is a block property, not an entropy source
   this detector models).
+- **A division with no branch behind it** —
+  `uint256 q = blockValue / FACTOR; return q;` — the
+  quotient is only stored or returned, never used in a
+  branch or a comparison.
+- **A comparison with no division behind it** —
+  `if (lastHash == blockValue) { revert(); }` — an
+  anti-replay check on an entropy-derived variable, not
+  randomness. The comparison leg alone never flags;
+  only the division leg does.
 
 ## Deliberate exclusions, pinned by tests
 
@@ -134,7 +201,11 @@ restriction is the whole point of this detector:
   `uint256 seed = block.timestamp;` is flagged by rule
   (c), but a later `keccak256(seed)` is not traced back
   to the seed — that needs data flow, not one expression.
-  A documented limitation.
+  A documented limitation. The division context (d) is
+  the one place this detector does trace a value, and
+  only inside a single function body, only from a
+  division to a branch — never across functions, and
+  never from a seed or hash use.
 - **Modifier bodies are not scanned** — randomness does
   not live in modifiers (unlike authorization checks,
   which do — see the tx.origin detector).
