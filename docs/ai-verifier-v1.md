@@ -95,6 +95,35 @@ test suite. A helper chat call would prove the
 model/endpoint only, not the adapter, and was not run
 in this round.
 
+## Live smoke test decision (round 148, 2026-12-02): Option C — skipped
+
+The user decided on 2026-12-02 (~19:30 WIB): **Option C — skip the
+live smoke test.** F6 stays annotation-only, default OFF, and is
+never live-verified.
+
+Reason: the live test needs the real NIM key in `NIM_API_KEY`, and
+the registered NIM connector forbids placing the key in an
+environment variable — the key is held by the connection and swapped
+in only on approved requests to registered hosts, via the
+`nvidia_nim.py` helper. Round 148 ran with no key handling at all:
+no key was requested, no key was placed in an environment variable,
+and the adapter was not run with a real key. Nothing in the adapter
+or its defaults changed in this round.
+
+What stays true: the adapter's HTTPS path is verified with an
+injected stub client only, as in the test suite
+(`tests/ai-verifier.test.js`). The manual procedure under "Live
+smoke test (manual, not in CI)" below stays documented for a future
+round, but it was not run, and this decision does not authorize
+running it.
+
+What would change it: a future explicit user decision naming an
+approved key flow — for example a card-approved helper invocation
+that supplies the key without it entering an environment variable,
+or another key-handling route the connector supports. Enforcement
+stays with the user: no round decides this on its own.
+`POLICY_VERSION` stays 1.0.0.
+
 ## The key
 
 The API key comes from the `NIM_API_KEY` environment
@@ -207,6 +236,11 @@ first and feed the annotated findings to `report`
 schema and renders in all six formats).
 
 ## Live smoke test (manual, not in CI)
+
+Skipped by user decision in round 148 (Option C — see "Live smoke
+test decision (round 148)" above). The procedure below is kept for
+a future round only; it was not run and the decision does not
+authorize running it.
 
 No live call runs in the test suite. To smoke-test
 against the real free tier (needs a key):

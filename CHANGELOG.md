@@ -8,6 +8,36 @@ v1.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 148 — F6 decision (Option C: skip live smoke test) + flaky drill test + plan r143–r148 closeout (2026-12-02)
+
+Track A — plan closeout. The user chose Option C on 2026-12-02
+~19:30 WIB for the round-148 AI-verifier live smoke test: F6 stays
+annotation-only, default OFF, never live-verified. No NIM key
+handling in this round — no key requested, no key placed in an
+environment variable, no adapter run with a real key. Adjusted
+scope for r148 (per the updated plan): flaky drill test (reproduce
+or close), F6 decision documentation, and this plan closeout.
+
+- **F6 decision recorded**: `docs/ai-verifier-v1.md` gains a "Live
+  smoke test decision (round 148)" section: Option C, the reason
+  (the registered NIM connector forbids placing the key in an
+  environment variable), the consequence (annotation-only, default
+  OFF, never live-verified; the adapter's HTTPS path verified with
+  an injected stub client only), and what would change it (a future
+  explicit user decision naming an approved key flow). The "Live
+  smoke test (manual, not in CI)" section now states the test was
+  skipped and the procedure is kept for a future round only. No
+  adapter behavior or default changed; `POLICY_VERSION` stays
+  1.0.0.
+- **Flaky drill test — not reproduced; closed as known-flaky with a defensive mitigation**: `tests/public-fetch-activation-drill.test.js:409` ("drill kill-switch 4: in-flight cancellation") failed once in r141 with ENOTEMPTY from the `t.after` teardown and never reproduced — 0x in r142, 0x in the v1.0.0 release run, 0x in r148 after 50 iterations (20 sequential + 25 across 5 parallel processes + 5 with `--test-concurrency=4`, all green 8/8). Defensive mitigation only in `tests/helpers/temp-dir.js`: bounded retry on ENOTEMPTY/EBUSY/EPERM (4 retries, 10/25/50/100 ms backoff); a persistent failure still throws, so a real leak is never masked. This is NOT a fix for a reproduced cause. Strongest unproven candidate: the adapter's 100 ms kill-switch poller (`src/http/public-http-adapter.js:521`) — `cleanup()` clears the interval but an in-flight async tick keeps running and its `assertNotTriggered()` takes the kill-switch lock, creating `kill-switch.json.lock` inside the state dir. Documented as known-flaky in `docs/public-fetch-activation-drill-v1.md`; if the flake recurs, the next step is evidence (log the dir listing on teardown failure), not a bigger retry.
+- **Plan closeout**: `docs/plan-r143-r148-closeout.md` (new) —
+  per-round results r143–r147 grounded in the round reports, what
+  the plan closed, and what stays open (Rust detectors unproven on
+  real code; FP→0 not met in full; independent local compilation
+  needs user go-ahead; token-gated archive RPC; Usual O-1
+  unconfirmed; Lombard undecided; F6 annotation-only without a live
+  test; `sentinel fetch` card path still unproven).
+
 ### Round 147 — Fork-based PoC: Anvil mainnet fork + re-run of the SSV O-1 PoC (2026-12-02)
 
 Track A — fork-PoC capability. Approved by the user 2026-12-02

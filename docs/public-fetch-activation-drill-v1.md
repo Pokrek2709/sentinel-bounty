@@ -92,6 +92,43 @@ it (additive only; the refusal reason stays the contract). The
 drill tests pin the propagated field for both the direct-cancel
 and the poller path.
 
+### Known flaky: teardown ENOTEMPTY (round 141, unresolved)
+
+Once, in round 141, `drill kill-switch 4`
+(`tests/public-fetch-activation-drill.test.js:409`) failed with
+`ENOTEMPTY` from the `t.after` temp-dir removal in
+`tests/helpers/temp-dir.js`. The failure never reproduced:
+0x in round 142, 0x in the v1.0.0 release run, and 0x in round
+148 after 50 iterations (20 sequential, 25 across 5 parallel
+processes, 5 with `--test-concurrency=4` — all green, 8/8
+tests each). The line number points at the test's `makeTempDir`
+call because node:test attributes a `t.after` hook failure to
+the test, not to the `rm` itself.
+
+Likely mechanism (unproven): `force: true` ignores `ENOENT`
+but not `ENOTEMPTY`, and Node's recursive `rm` lists a
+directory before removing it — a file created in the dir
+between the listing and the `rmdir` fails the removal.
+Strongest candidate is the adapter's 100 ms kill-switch
+poller (`src/http/public-http-adapter.js`): `cleanup()` clears
+the interval, but an async poll tick already in flight keeps
+running, and its `assertNotTriggered()` takes the kill-switch
+lock, creating `kill-switch.json.lock` inside the state dir
+after the listing. Every audit append and every
+`snapshot()`/`reset()` on the drill path is awaited inside the
+test body, so the in-flight poller tick is the only writer
+known to be able to outlive the test body.
+
+Round 148 added a defensive, behavior-preserving mitigation
+only — a bounded retry (`ENOTEMPTY`/`EBUSY`/`EPERM`, 4
+retries, 10/25/50/100 ms backoff) in the helper's teardown.
+It is explicitly not a fix for a reproduced cause: a
+persistent failure still throws, so a real leak is never
+masked. If the flake recurs, the next step is evidence, not a
+bigger retry: instrument the teardown to log the dir listing
+on failure, and consider making `cleanup()` await any
+in-flight poller tick instead of only clearing the interval.
+
 ## What the drill does not prove
 
 - **No real-target execution.** Same boundary as round 93: the
