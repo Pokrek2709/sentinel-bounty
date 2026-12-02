@@ -250,3 +250,28 @@ test('generator: vector-only finding with a wrong severity throws the mismatch',
     /severity\/score mismatch: severity is "critical" but cvss_vector \(computed score 7\.5\) maps to "high"/,
   );
 });
+
+test('severityForScore returns null outside 0-10 (cvss.js:312)', () => {
+  // A finite number outside the band table matches no band: the
+  // score is unbandable, not an error. (Non-numbers and NaN were
+  // already pinned by the band-table test.)
+  assert.equal(severityForScore(11), null);
+  assert.equal(severityForScore(-1), null);
+  assert.equal(severityForScore(10.05), null);
+});
+
+test('resolveCvss treats a non-object finding as an empty record (cvss.js:376)', () => {
+  const empty = {
+    effectiveScore: null,
+    vectorScore: null,
+    error: null,
+    temporalScore: null,
+    environmentalScore: null,
+    temporalError: null,
+    environmentalError: null,
+  };
+  assert.deepEqual(resolveCvss(null), empty);
+  assert.deepEqual(resolveCvss('not-an-object'), empty);
+  assert.deepEqual(resolveCvss([1, 2]), empty);
+  assert.deepEqual(resolveCvss(7.5), empty);
+});

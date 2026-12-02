@@ -257,3 +257,90 @@ test('malformed percent encoding fails the request URL loudly (round 118, F7 tai
   registry.register(target());
   assert.equal(registry.evaluate('local-lab', 'https://example.test/%zz').reason, 'INVALID_URL');
 });
+
+test('normalizeTarget pins the bracketed-literal, trailing-dot, and shape branches (round 141, F7 tail)', () => {
+  // target-registry.js:40 — a bracketed literal is stripped before
+  // the IP check, so [::1] is refused as an IP, not as a hostname.
+  assert.throws(
+    () => normalizeTarget(target({ allowed_domains: ['[::1]'] })),
+    /must be a DNS hostname or a leading wildcard DNS hostname/,
+  );
+  // A bracket that never closes is not stripped: the URL parse
+  // fails and the domain is refused as not canonical.
+  assert.throws(
+    () => normalizeTarget(target({ allowed_domains: ['[example.test'] })),
+    /is not a canonical DNS hostname/,
+  );
+  // target-registry.js:56 — the root path '/' keeps its single
+  // slash instead of being stripped to ''.
+  const rooted = normalizeTarget(target({ excluded_paths: ['/'] }));
+  assert.ok(rooted.excludedPaths.includes('/'));
+  // target-registry.js:105-106 — a bracketed URL host is stripped
+  // before the IP check, so https://[::1]/ is refused as an IP.
+  assert.throws(
+    () => normalizeTarget(target({ allowed_urls: ['https://[::1]/'] })),
+    /must not contain credentials or an IP address/,
+  );
+  // target-registry.js:113 — a trailing dot in the hostname is
+  // refused outright (lookup strips it, the adapter does not).
+  assert.throws(
+    () => normalizeTarget(target({ allowed_urls: ['https://example.test./'] })),
+    /must not contain a trailing dot in the hostname/,
+  );
+  // target-registry.js:171 — a non-object target fails loudly.
+  assert.throws(() => normalizeTarget(null), /target must be an object/);
+  assert.throws(() => normalizeTarget('not-an-object'), /target must be an object/);
+  assert.throws(() => normalizeTarget([]), /target must be an object/);
+  // target-registry.js:199 — a non-boolean requires_approval fails.
+  assert.throws(
+    () => normalizeTarget(target({ requires_approval: 'yes' })),
+    /requires_approval must be boolean/,
+  );
+});
+
+test('a wildcard excluded domain denies its subdomains (target-registry.js:140)', () => {
+  const explanation = explained({ excluded_domains: ['*.bad.example.test'] }, 'https://sub.bad.example.test/x');
+  assert.equal(explanation.decision.reason, 'EXCLUDED_DOMAIN');
+  assert.equal(explanation.decision.pattern, '*.bad.example.test');
+  // The bare domain itself is not matched by the wildcard.
+  assert.equal(explained({ excluded_domains: ['*.bad.example.test'] }, 'https://bad.example.test/x').decision.reason, 'IN_SCOPE');
+});
+
+test('an overridden default path suggests editing default_excluded_paths (target-registry.js:287)', () => {
+  // The path is on the default list AND the target overrode that
+  // list, so the suggestion names the override instead of the
+  // built-in policy default.
+  const explanation = explained(
+    { default_excluded_paths: ['/logout'] },
+    'https://app.example.test/logout',
+  );
+  assert.equal(explanation.decision.reason, 'EXCLUDED_PATH');
+  assert.match(explanation.suggestion, /Remove "\/logout" from default_excluded_paths/);
+});
+
+test('text rendering covers the allowed decision, the missing target file, and DECIDED (allow) (target-registry.js:391-392, 397)', () => {
+  const inScope = explained({}, 'https://app.example.test/docs');
+  const text = renderScopeExplanationText(inScope);
+  assert.match(text, /Decision: IN_SCOPE \(allowed\)/);
+  assert.match(text, /6\. IN_SCOPE: DECIDED \(allow\)/);
+  // No target file was passed to explain() here, so the policy
+  // source falls back to the placeholder.
+  const registry = new TargetRegistry();
+  registry.register(target());
+  const noFile = registry.explain('local-lab', 'https://app.example.test/docs');
+  assert.match(renderScopeExplanationText(noFile), /Policy source: \(target file path not provided\)/);
+  assert.match(renderScopeExplanationText(noFile), /Decision: IN_SCOPE \(allowed\)/);
+});
+
+test('explain without a source cites the bare registry and the unregistered suggestion (target-registry.js:436, 460, 477)', () => {
+  const registry = new TargetRegistry();
+  registry.register(target());
+  const inScope = registry.explain('local-lab', 'https://app.example.test/docs');
+  assert.equal(inScope.source.targetFile, null);
+  assert.equal(inScope.rules[0].source, 'registry: TargetRegistry');
+  const missing = registry.explain('not-registered', 'https://example.test/');
+  assert.equal(missing.source.targetFile, null);
+  assert.match(missing.suggestion, /Register the target first/);
+  assert.equal(registry.getScopeFingerprint('not-registered'), null);
+  assert.equal(typeof registry.getScopeFingerprint('local-lab'), 'string');
+});

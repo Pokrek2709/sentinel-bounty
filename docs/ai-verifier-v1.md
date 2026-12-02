@@ -64,6 +64,37 @@ because of the model.
   other 4xx, and an unparseable model reply (temperature
   is 0, so a retry would return the same text).
 
+## Ratification (round 141, 2026-12-02)
+
+The model choice above is ratified by user decision
+(2026-12-02 ~10:50 WIB, "Boleh juga"): the adapter NIM
+(`minimaxai/minimax-m3.1-flash`, free tier), built in
+round 117, is the AI verifier — annotation-only,
+default OFF. Nothing in the adapter changed to ratify
+it: the default model id, the `--ai-verify` flag, the
+fail-fast missing-key refusal, and the never-stored key
+are all as built in round 117 and are now pinned by
+tests in `tests/ai-verifier.test.js` (full model id,
+annotation-only preservation, key never in an error,
+prompt, or returned object). The five F6 decisions in
+`docs/policies-f6-v1.md` are unchanged and
+POLICY_VERSION stays 1.0.0. Muse (the main agent)
+remains the second-pass reviewer in each round; it is
+not a verifier the CLI can call (there is no API
+endpoint for it).
+
+Live verification in round 141: no live adapter call
+was made. The adapter needs the real key in
+`NIM_API_KEY`, and the registered NIM connector forbids
+placing the key in an environment variable (the key is
+held by the connection and swapped in only on approved
+requests to registered hosts, via the `nvidia_nim.py`
+helper). The adapter's own HTTPS path is therefore
+verified with an injected stub client only, as in the
+test suite. A helper chat call would prove the
+model/endpoint only, not the adapter, and was not run
+in this round.
+
 ## The key
 
 The API key comes from the `NIM_API_KEY` environment

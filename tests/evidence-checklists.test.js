@@ -373,6 +373,56 @@ test('generator names the generic fallback in Markdown for an unmatched class', 
   assert.match(report, /- \[x\] proof_of_concept \(required\)/);
 });
 
+test('loader throws on every other malformed spec shape (round 141, F7 tail)', () => {
+  // Round 118 left the loadEvidenceChecklists shape guards unpinned
+  // (validator.js:704-733); each is reachable through a temp spec
+  // file, so each gets its own case here.
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-checklists-r141-'));
+  try {
+    const write = (name, value) => {
+      const file = path.join(directory, name);
+      fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
+      return file;
+    };
+    const base = () => ({
+      version: 1,
+      generic: { required: ['proof_of_concept'], recommended: [] },
+      classes: [{ id: 'x', match: ['x'], required: ['proof_of_concept'], recommended: [] }],
+    });
+    assert.throws(() => loadEvidenceChecklists(write('array.json', [])), /spec must be an object/);
+    assert.throws(() => loadEvidenceChecklists(write('string.json', '"just a string"')), /spec must be an object/);
+    const noGeneric = base();
+    delete noGeneric.generic;
+    assert.throws(() => loadEvidenceChecklists(write('no-generic.json', noGeneric)), /generic required\/recommended missing or not arrays/);
+    const genericNotArray = base();
+    genericNotArray.generic.recommended = 'impact';
+    assert.throws(() => loadEvidenceChecklists(write('generic-not-array.json', genericNotArray)), /generic required\/recommended missing or not arrays/);
+    const noClasses = base();
+    delete noClasses.classes;
+    assert.throws(() => loadEvidenceChecklists(write('no-classes.json', noClasses)), /classes missing or not an array/);
+    const noId = base();
+    noId.classes = [{ match: ['x'], required: [], recommended: [] }];
+    assert.throws(() => loadEvidenceChecklists(write('no-id.json', noId)), /every class needs a non-empty id/);
+    const blankId = base();
+    blankId.classes = [{ id: '   ', match: ['x'], required: [], recommended: [] }];
+    assert.throws(() => loadEvidenceChecklists(write('blank-id.json', blankId)), /every class needs a non-empty id/);
+    const noMatch = base();
+    noMatch.classes = [{ id: 'x', match: [], required: [], recommended: [] }];
+    assert.throws(() => loadEvidenceChecklists(write('no-match.json', noMatch)), /needs a non-empty match list/);
+    const blankAlias = base();
+    blankAlias.classes = [{ id: 'x', match: ['  '], required: [], recommended: [] }];
+    assert.throws(() => loadEvidenceChecklists(write('blank-alias.json', blankAlias)), /needs a non-empty match list/);
+    const noRequired = base();
+    delete noRequired.classes[0].required;
+    assert.throws(() => loadEvidenceChecklists(write('no-required.json', noRequired)), /required\/recommended missing or not arrays/);
+    const recommendedNotArray = base();
+    recommendedNotArray.classes[0].recommended = 'impact';
+    assert.throws(() => loadEvidenceChecklists(write('recommended-not-array.json', recommendedNotArray)), /required\/recommended missing or not arrays/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('generator renders the round-57 and round-65 classes in Markdown and JSON', () => {
   const NEW_CLASSES = [
     ['class-xxe-full', 'XML External Entity (XXE)', ['request_log', 'response_log']],

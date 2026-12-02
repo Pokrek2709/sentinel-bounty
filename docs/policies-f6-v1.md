@@ -125,8 +125,12 @@ unchanged).
 What would change it: a future user decision naming the
 override rule (for example "only downgrade valid to
 needs_evidence, never upgrade") plus the code to enforce
-exactly that rule. A model choice is a separate open
-decision (no model is plugged in today).
+exactly that rule. A model choice was a separate open
+decision; it is now decided — see the ratification note
+under "What this round does not decide" below. (A model
+was already plugged in as an adapter by round 117; round
+141 ratifies that choice. The ratification changes no
+decision here and POLICY_VERSION stays 1.0.0.)
 
 ## 4. Detection never auto-runs
 
@@ -162,13 +166,39 @@ That is a future architecture decision, not a flag.
 
 ## What this round does not decide
 
-- No model is chosen for the AI verifier (still open).
+- The AI-verifier model — decided separately in round
+  141 (see the ratification note below), not by this
+  round.
 - No detector is added or removed here (see
   `docs/detection-policy-v1.md` for the detector-set
   decision).
 - No public-target execution is authorized (see
   `docs/public-http-adapter-v1.md` — the adapter exists
   behind the activation gate; nothing invokes it yet).
+
+## Ratification note (round 141, 2026-12-02)
+
+The model for the AI verifier is now CHOSEN:
+`minimaxai/minimax-m3.1-flash` on the free NVIDIA NIM
+tier, as built by round 117
+(`src/verification/ai-verifier.js`,
+`sentinel detect --ai-verify`). Decided by the user on
+2026-12-02 (~10:50 WIB, "Boleh juga").
+
+What the ratification confirms, unchanged from round
+117: the annotation is advisory-only (decision 3 above
+— the AI verdict never overrides the rule verdict),
+`--ai-verify` is OFF by default (without the flag,
+`sentinel detect` output is byte-identical to the
+deterministic output), and the key comes from the
+`NIM_API_KEY` environment variable and is never stored
+(no config file, no state file, no log line, no
+returned object carries it). No decision above changes
+and POLICY_VERSION stays 1.0.0.
+
+Muse (the main agent) remains the second-pass reviewer
+in each round; it is not a verifier the CLI can call
+(there is no API endpoint for it).
 
 ## Round 96 enforcement note (policy hardening, 2026-11-28)
 

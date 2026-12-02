@@ -253,3 +253,142 @@ test('non-object and meaningless evidence entries never count as shared (round 1
   firstWithSameLeaf.evidence = [{ request: '', response: '', notes: '', trace_id: 'trace-7' }];
   assert.equal(semanticallyDuplicates(firstWithSameLeaf, stringLeaf), true);
 });
+
+test('validateFinding with a non-object options value returns the rule verdict only (validator.js:320)', () => {
+  // The options argument is `options.verifier`; a null or
+  // non-object options value means "no verifier configured", so the
+  // rule result is returned unchanged, exactly like the no-options call.
+  const finding = clone(loadFixture('confirmed-full'));
+  assert.deepEqual(validateFinding(finding, null), validateFinding(finding));
+  assert.deepEqual(validateFinding(finding, 'stub'), validateFinding(finding));
+  assert.deepEqual(validateFinding(finding, 42), validateFinding(finding));
+});
+
+test('rootCauseKey uses (no-steps) for an empty first step (validator.js:353)', () => {
+  const { rootCauseKey } = require('../src/analysis/validator');
+  assert.equal(
+    rootCauseKey({ vulnerability_type: 'Cross-Site Scripting', asset_id: 'lab-asset-01', steps_to_reproduce: [''] }),
+    'cross-site scripting|lab-asset-01|(no-steps)',
+  );
+  assert.equal(
+    rootCauseKey({ vulnerability_type: 'Cross-Site Scripting', asset_id: 'lab-asset-01', steps_to_reproduce: ['   '] }),
+    'cross-site scripting|lab-asset-01|(no-steps)',
+  );
+});
+
+test('semanticallyDuplicates refuses non-objects and missing type/asset before any other rule (validator.js:515, 518-519, 421)', () => {
+  // The guard: a non-object argument never merges (validator.js:515).
+  assert.equal(semanticallyDuplicates(null, {}), false);
+  assert.equal(semanticallyDuplicates('not-an-object', {}), false);
+  assert.equal(semanticallyDuplicates({}, null), false);
+  // A missing vulnerability_type normalizes to '' and never matches
+  // (validator.js:421).
+  const typed = { vulnerability_type: 'x', asset_id: 'a', severity: 'high' };
+  assert.equal(semanticallyDuplicates({}, typed), false);
+  assert.equal(semanticallyDuplicates(typed, {}), false);
+  // A missing asset_id normalizes to '' and never matches
+  // (validator.js:518-519).
+  const noAssetA = { vulnerability_type: 'x', severity: 'high' };
+  const withAsset = { vulnerability_type: 'x', asset_id: 'a', severity: 'high' };
+  assert.equal(semanticallyDuplicates(noAssetA, withAsset), false);
+  assert.equal(semanticallyDuplicates(withAsset, noAssetA), false);
+});
+
+test('semantic dedup keys a null member as empty type, asset, and band (validator.js:420, 535, 540)', () => {
+  // semanticKeyFor is only reached through semanticDedupeFindings;
+  // a null member becomes its own group with the all-empty key, and
+  // a later finding never merges into it (the null representative
+  // fails the guard in semanticallyDuplicates).
+  const result = semanticDedupeFindings([null]);
+  assert.deepEqual(result, { groups: [{ key: '||band:', findings: [null], merged: null }], duplicates: 0 });
+  const [first] = mergeablePair();
+  assert.equal(semanticDedupeFindings([null, first]).groups.length, 2);
+});
+
+test('AST-style evidence with array values is meaningful and merges (validator.js:468, 475)', () => {
+  // Round-96 fallback entries (no request/response/notes) carrying
+  // an array value: stableStringify takes the array branch and
+  // hasNonEmptyStringLeaf takes the array branch, so two findings
+  // sharing the entry merge.
+  const entry = { type: 'sink', tags: ['a', 'b'] };
+  const first = { vulnerability_type: 'SQL Injection', asset_id: 'a', severity: 'high', evidence: [entry] };
+  const second = { vulnerability_type: 'SQL Injection', asset_id: 'a', severity: 'high', evidence: [{ type: 'sink', tags: ['a', 'b'] }] };
+  assert.equal(semanticallyDuplicates(first, second), true);
+  const nested = { vulnerability_type: 'SQL Injection', asset_id: 'a', severity: 'high', evidence: [{ type: 'sink', matrix: [['x']] }] };
+  const nestedTwin = { vulnerability_type: 'SQL Injection', asset_id: 'a', severity: 'high', evidence: [{ type: 'sink', matrix: [['x']] }] };
+  assert.equal(semanticallyDuplicates(nested, nestedTwin), true);
+});
+
+test('a finding without an evidence array can never be the shared-evidence side (validator.js:495)', () => {
+  const [first] = mergeablePair();
+  const noEvidence = clone(first);
+  delete noEvidence.evidence;
+  assert.equal(semanticallyDuplicates(noEvidence, first), false);
+  assert.equal(semanticallyDuplicates(first, noEvidence), false);
+  const nonArray = clone(first);
+  nonArray.evidence = 'not-an-array';
+  assert.equal(semanticallyDuplicates(nonArray, first), false);
+});
+
+test('merge keeps non-array steps, non-string steps and references, and the max temporal/environmental scores (validator.js:583-587, 601, 606)', () => {
+  // All three members merge (same type/asset/severity, shared
+  // request entry, no vectors): the member with a non-array steps
+  // value contributes nothing, a non-string step is keyed by its
+  // JSON form but kept as-is, a missing references list contributes
+  // nothing, a non-string reference is keyed by its JSON form but
+  // kept as-is, and the temporal/environmental scores are the max
+  // of the declared values present.
+  const shared = { request: 'POST https://lab.local/comments' };
+  const first = {
+    finding_id: 'F-MRG-A',
+    vulnerability_type: 'SQL Injection',
+    asset_id: 'a',
+    severity: 'high',
+    cvss_temporal_score: 5.0,
+    cvss_environmental_score: 4.0,
+    evidence: [shared],
+    steps_to_reproduce: ['s1'],
+    references: ['https://example.test/1'],
+  };
+  const second = {
+    finding_id: 'F-MRG-B',
+    vulnerability_type: 'SQL Injection',
+    asset_id: 'a',
+    severity: 'high',
+    cvss_temporal_score: 6.0,
+    evidence: [shared],
+    steps_to_reproduce: [42],
+    references: [{ url: 'https://example.test/2' }],
+  };
+  const third = {
+    finding_id: 'F-MRG-C',
+    vulnerability_type: 'SQL Injection',
+    asset_id: 'a',
+    severity: 'high',
+    evidence: [shared],
+    steps_to_reproduce: 'not-an-array',
+  };
+  const result = semanticDedupeFindings([first, second, third]);
+  assert.equal(result.groups.length, 1);
+  assert.equal(result.duplicates, 2);
+  const merged = result.groups[0].merged;
+  assert.deepEqual(merged.steps_to_reproduce, ['s1', 42]);
+  assert.deepEqual(merged.references, ['https://example.test/1', { url: 'https://example.test/2' }]);
+  assert.equal(merged.cvss_temporal_score, 6.0);
+  assert.equal(merged.cvss_environmental_score, 4.0);
+  assert.deepEqual(merged.merged_from, ['F-MRG-A', 'F-MRG-B', 'F-MRG-C']);
+});
+
+test('AST evidence with an undefined array item still canonicalizes and merges (validator.js:468, 475)', () => {
+  // The round-96 fallback entry whose only string leaf sits inside
+  // an array: hasNonEmptyStringLeaf must take the array branch
+  // (L475) — the earlier AST test never reached it because .some()
+  // short-circuited on the non-empty 'type' string first — and
+  // stableStringify must map the undefined item to 'null' (L468).
+  // The entry is built in JS, not JSON, so the undefined survives.
+  const entry = { type: '', tags: [undefined, 'a'] };
+  const first = { vulnerability_type: 'SQL Injection', asset_id: 'a', severity: 'high', evidence: [entry] };
+  const second = { vulnerability_type: 'SQL Injection', asset_id: 'a', severity: 'high', evidence: [{ type: '', tags: [undefined, 'a'] }] };
+  assert.equal(semanticallyDuplicates(first, second), true);
+  assert.equal(semanticDedupeFindings([first, second]).duplicates, 1);
+});

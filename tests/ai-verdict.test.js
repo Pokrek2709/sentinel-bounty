@@ -346,3 +346,26 @@ test('loadVerifier pins every named load failure and the name trim (round 118, F
   assert.equal(getVerifier(null, skillRoot), null);
   assert.equal(getVerifier(undefined, skillRoot), null);
 });
+
+test('runVerifier treats a thenable function as a Promise return (ai-verdict.js:76)', () => {
+  // isThenable accepts objects AND functions with a .then method:
+  // a verifier returning such a function is refused exactly like a
+  // Promise return, because the result cannot be used synchronously.
+  const thenableFunction = Object.assign(() => {}, { then() {} });
+  const result = runVerifier(() => thenableFunction, {});
+  assert.equal(result.verdict, 'needs_evidence');
+  assert.equal(result.confidence, 0);
+  assert.match(result.error, /returned a Promise/);
+  // A plain function return (no .then) is not thenable: it fails
+  // the object-shape check instead.
+  const plainFunction = runVerifier(() => () => {}, {});
+  assert.match(plainFunction.error, /verifier result must be an object/);
+});
+
+test('runVerifier falls back to an empty object for an undefined finding (ai-verdict.js:122)', () => {
+  // JSON.stringify(undefined) throws, so the defensive-copy catch
+  // runs; an undefined finding is not an object, so the shallow
+  // copy falls back to {} and the verifier still runs.
+  const seen = (input) => ({ verdict: 'valid', confidence: 1, reasons: [`saw ${JSON.stringify(input)}`] });
+  assert.deepEqual(runVerifier(seen, undefined), { verdict: 'valid', confidence: 1, reasons: ['saw {}'] });
+});

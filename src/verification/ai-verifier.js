@@ -24,7 +24,10 @@
 // The model is the free NVIDIA NIM tier (OpenAI-compatible
 // /v1/chat/completions on integrate.api.nvidia.com), default
 // model minimax-m3.1-flash — the fast model; glm-5.3-flash is
-// known slow on this tier and is NOT the default. The free tier
+// known slow on this tier and is NOT the default. Ratified by
+// user decision 2026-12-02 (round 141, "Boleh juga"):
+// annotation-only, default OFF, key from NIM_API_KEY and
+// never stored — see docs/ai-verifier-v1.md "Ratification". The free tier
 // allows roughly 40 requests per minute and may log inputs, so
 // the verifier spaces calls at least 1.5s apart, caps the prompt
 // (evidence is truncated), and sends only the finding's kind,

@@ -161,6 +161,69 @@ test('createAiVerifier defaults to the fast minimax model and honors NIM_MODEL',
   assert.equal(withEnv.model, 'nvidia/other-model');
 });
 
+// Ratification (round 141, user decision 2026-12-02): the
+// default model is the FULL NIM id — the bare name
+// 'minimax-m3.1-flash' is not a valid id on this endpoint.
+test('ratification (round 141): the default model id is the full minimaxai/minimax-m3.1-flash id', () => {
+  assert.equal(NIM_DEFAULT_MODEL, 'minimaxai/minimax-m3.1-flash');
+  assert.notEqual(NIM_DEFAULT_MODEL, 'minimax-m3.1-flash');
+  const { verifier, stub } = verifierWithStub(() => ({ text: '{"verdict": "uncertain"}' }));
+  assert.equal(verifier.model, 'minimaxai/minimax-m3.1-flash');
+  assert.equal(stub.calls.length, 0);
+});
+
+// Ratification (round 141): annotation-only. Attaching the
+// model's opinion changes nothing about the findings
+// themselves — same set, same order, same ids, same
+// severity, same score — only ai_verdict +
+// ai_verdict_source are added. (That the rule verdict itself
+// is untouched is pinned separately in
+// tests/policies-f6.test.js: the AI verdict never overrides
+// the rule verdict, in either direction.)
+test('ratification (round 141): annotation never changes the finding set, severity, or score', async () => {
+  const findings = [
+    { ...FINDING, finding_id: 'F-1', cvss_score: 8.6 },
+    { ...FINDING, finding_id: 'F-2', severity: 'medium', cvss_score: 5.0 },
+  ];
+  const before = JSON.parse(JSON.stringify(findings));
+  const { verifier } = verifierWithStub(() => ({
+    text: '{"verdict": "false-positive", "confidence": 0.7, "reason": "constant query"}',
+  }));
+  const annotations = await verifier.verifyFindings(findings);
+  const annotated = annotateFindings(findings, annotations, `nim:${NIM_DEFAULT_MODEL}`);
+  assert.equal(annotated.length, findings.length);
+  assert.deepEqual(annotated.map((finding) => finding.finding_id), ['F-1', 'F-2']);
+  for (let index = 0; index < annotated.length; index += 1) {
+    const { ai_verdict: _aiVerdict, ai_verdict_source: _aiVerdictSource, ...rest } = annotated[index];
+    assert.deepEqual(rest, before[index]);
+    assert.equal(rest.severity, before[index].severity);
+    assert.equal(rest.cvss_score, before[index].cvss_score);
+    // The annotation disagrees with the finding, and still
+    // changes nothing about it: advisory only.
+    assert.equal(annotated[index].ai_verdict.verdict, 'false_positive');
+    assert.equal(annotated[index].ai_verdict_source, `nim:${NIM_DEFAULT_MODEL}`);
+  }
+  assert.deepEqual(findings, before);
+});
+
+// Ratification (round 141): the key is never stored and
+// never appears in an error, a prompt, or a returned
+// object. The fake key below is test-only and is never a
+// real credential.
+test('ratification (round 141): the API key never appears in an error, a prompt, or a returned object', async () => {
+  const fakeKey = 'nvapi-FAKE-KEY-FOR-TEST-ONLY-0123456789abcdef';
+  const { verifier } = verifierWithStub(() => {
+    throw retryableError('AI_VERIFY_TRANSPORT: connection reset');
+  }, { apiKey: fakeKey, maxRetries: 0 });
+  const annotation = await verifier.verifyFinding(FINDING);
+  assert.equal(annotation.verdict, 'needs_evidence');
+  assert.ok(!JSON.stringify(annotation).includes(fakeKey), 'error annotation must not carry the key');
+  assert.ok(!buildAiVerifyPrompt(FINDING).includes(fakeKey), 'prompt must not carry the key');
+  assert.ok(!JSON.stringify(Object.keys(verifier)).includes(fakeKey), 'verifier shape must not carry the key');
+  assert.ok(!JSON.stringify(verifier.name).includes(fakeKey));
+  assert.ok(!JSON.stringify(verifier.model).includes(fakeKey));
+});
+
 test('verifyFinding returns the mapped verdict and never mutates the finding', async () => {
   const before = JSON.parse(JSON.stringify(FINDING));
   const { verifier, stub } = verifierWithStub(() => ({
@@ -346,4 +409,35 @@ test('CLI: detect without --ai-verify is byte-identical default-off (no ai_verdi
   assert.equal(output.findings.length, 1);
   assert.equal(output.findings[0].ai_verdict, undefined);
   assert.equal(output.findings[0].ai_verdict_source, undefined);
+});
+
+// Ratification (round 141): default-off is deterministic —
+// two runs without the flag produce byte-identical stdout
+// with no annotation marker anywhere in it. (The
+// single-run no-ai_verdict pin above stays; this test pins
+// the byte-identical property itself.)
+test('CLI: detect without --ai-verify is deterministic and carries no annotation marker', async (t) => {
+  const directory = await makeTempDir(t, 'sentinel-ai-verify-deterministic-');
+  const inputPath = path.join(directory, 'input.json');
+  await fs.writeFile(inputPath, JSON.stringify({
+    finding_id: 'STUB-001',
+    title: 'stub finding',
+    vulnerability_type: 'stub',
+    description: 'd',
+    steps_to_reproduce: 's',
+    impact: 'i',
+    remediation: 'r',
+    severity: 'low',
+    session_id: 'sess-1',
+    target_id: 'tgt-1',
+    asset_id: 'ast-1',
+  }), 'utf8');
+  const first = await invokeDetect(['--detector', 'stub', '--input', inputPath]);
+  const second = await invokeDetect(['--detector', 'stub', '--input', inputPath]);
+  assert.equal(first.code, 0);
+  assert.equal(second.code, 0);
+  assert.equal(second.stdout, first.stdout);
+  assert.ok(!first.stdout.includes('ai_verdict'), 'default-off output must not mention ai_verdict');
+  assert.ok(!first.stdout.includes('nim:'), 'default-off output must not mention a NIM source');
+  assert.equal(first.stderr, '');
 });
