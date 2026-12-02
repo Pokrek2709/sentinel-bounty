@@ -8,6 +8,14 @@ v1.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 154 — Detection gap plan + bug-hunt test plan closeout (2026-12-02)
+
+Track A — closing round of the bug-hunt test plan (plan-bug-hunt-test-v1.md, approved by the user 2026-12-02 ~20:29 WIB): measure first, then build. Builder A (detection gap plan) + Builder B (plan closeout + changelog); coordinator integration, second-pass verification, gates. No detector or harness code changed in this round — the plan is the deliverable.
+
+- **Gap plan**: `docs/detection-gap-plan-v1.md` (new, Builder A) — the measured gaps from r149–r153 turned into a prioritized development plan in 7 groups (parser, classifier, noise, match rule, new detectors, audit rules, corpus), each gap pinned to its recall miss or FP evidence.
+- **Plan closeout**: `plan-bug-hunt-test-v1.md` gains the closing section — per-round results r149–r153 grounded in the round reports, what the plan closed, and what stays open by gap group (parser, classifier, noise, match rule, new detectors, audit rules, corpus; item numbers G-01–G-22 filled in by the coordinator at integration). Closed: recall measured per family (overall 30.0%, 3/10; Solidity 42.9%, 3/7; Rust 0.0%, 0/3; web2 not measurable), FP rate measured (1.14 per 100 invocations, 62 findings all FP over 5,428 invocations on 6 audited-clean targets), and four measurement artifacts exposed (parse failures recorded as `no-finding`; PHP silent-empty with no error string anywhere; `session_id`-errored invocations behind the old SSV r142 and UsualM r140 "0 finding" verdicts; cross-language Rust regex firing on `.sol` files).
+- **Docs**: gap plan anchored in `docs/README.md` and both copies of `SKILL.md` (verified byte-identical with `cmp`).
+
 ### Round 153 — Detection scorecard (2026-12-02)
 
 Track A — fifth round of the bug-hunt test plan (plan-bug-hunt-test-v1.md, approved by the user 2026-12-02 ~20:29 WIB): measure first, then build. Builder A (precision measurement on audited-clean code, in parallel) + Builder B (scorecard writer); coordinator integration, second-pass verification, gates.
