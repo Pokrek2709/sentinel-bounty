@@ -85,6 +85,28 @@ one-line reason. No finding is silently dropped. A finding
 dismissed as a false positive names the exact code fact that
 kills it (line + reason), not a feeling ("looks safe").
 
+## Errored-invocation rule (v2)
+
+A sweep lists errored invocations apart from findings: count,
+detector, file, and cause per errored invocation. An invocation
+that errored never ran, so its silence says nothing about the
+code it was meant to cover.
+
+A report never states "0 findings" while any invocation
+errored, unless the errors are listed in the same report. A
+clean verdict covers only the invocations that ran; errored
+invocations are excluded from it and named.
+
+Why this rule exists: SSV r142 reported 0 findings while 4
+invocations had errored with `missing or empty required field:
+session_id` and never ran (`ClusterLib` and `SSVClusters` under
+rounding; `SSVNetworkViews` and `SSVStaking` under
+access-control; `docs/detection-scorecard-v1.md`, "Sharpest
+results"). Those 4 invocations now yield 5 findings, all false
+positives. UsualM r140 reported 0 findings while 2 invocations
+had errored the same way; the `solidity-unchecked-erc20-transfer`
+detector now yields 4 findings on them, all false positives.
+
 ## Not-checked section (v2, mandatory)
 
 Every audit report ends with an explicit "Not checked" list:
@@ -177,6 +199,9 @@ Before any report leaves, the coordinator ticks each item:
 11. [ ] Scope-completeness checklist filled in: every line
     answered (compared / not compared, counts, values,
     boundary).
+12. [ ] Errored invocations listed apart (count + cause per
+    invocation), or zero invocations errored. No "0 findings"
+    claim stands while any invocation errored unlisted.
 
 ## When there is no confirmed finding
 
