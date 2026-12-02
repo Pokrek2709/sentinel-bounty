@@ -249,9 +249,12 @@ keep the name-text-only behavior.
 - **location-single-function** — when the file holds exactly
   one function span and an evidence line falls inside it,
   the finding matches even when the labeled function name
-  is absent from the file. The mopa label names
-  `downcast_ref_unchecked` while the file defines
-  `downcast_data_ptr`, so only this path catches it. The
+  is absent from the file. Before round 161 the mopa label
+  named `downcast_ref_unchecked` while the file defines
+  `downcast_data_ptr`, so only this path caught it (see
+  "Label corrections (round 161, G-10)" below); since the
+  correction the label names the function in the file and
+  the name-text rule catches it first. The
   single-function gate is the whole guard here: with two or
   more spans in the file, this path never fires, so a finding
   in another function on a multi-function file cannot match
@@ -271,6 +274,48 @@ not a finding on the flaw site, so the Rust gain from 0/3 to
 2/3 overstates site precision for that label. The http-reserve
 label stays missed: the detector returns no finding, and no
 match rule can recover a label with nothing to match.
+
+## Label corrections (round 161, G-10)
+
+Two Rust labels named functions that do not exist in their
+files. Both are logged here as data corrections, not as
+detector wins, per `docs/detection-gap-plan-v1.md` (G-10) and
+`docs/recall-rust-v1.md` ("Recommendation for R154", step 3).
+Only the `function` field changed in each entry; `flaw` and
+`label-source` still name the advisory's function, because
+they describe the advisory, not the file — and the correction
+sentence was appended to each entry's `note` in
+`corpus/labels.json`.
+
+- **mopa** (`rust-RUSTSEC-2021-0095`): `function`
+  `downcast_ref_unchecked` → `downcast_data_ptr`. The old
+  name appears nowhere in
+  `corpus/rust/RUSTSEC-2021-0095/mopa-transmute.rs`; the file
+  defines `pub unsafe fn downcast_data_ptr` at line 22, with
+  the transmute finding at line 23. The detector already
+  emits `enclosing_function: "downcast_data_ptr"` since
+  round 160 (G-09), so after this correction the name-text
+  rule catches mopa.
+- **http-reserve** (`rust-RUSTSEC-2019-0033`): `function`
+  `HeaderMap::reserve` → `reserve`. The file
+  `corpus/rust/RUSTSEC-2019-0033/http-reserve-overflow.rs`
+  defines a free function `pub fn reserve` at line 13, not
+  a `HeaderMap` method. http-reserve stays missed: the
+  detector returns no finding, and no match rule can recover
+  a label with nothing to match. It stays missed until G-15
+  lands.
+
+Count effect: none. Under G-08 alone this correction adds
+nothing to the count — the location rule never needed the
+name, and mopa was already caught via
+location-single-function since round 159. After the
+correction mopa's match path changes from
+`location-single-function` to `name-text` while the Rust
+count stays 2/3 (transpose and mopa caught, http-reserve
+missed), and the overall recall stays 7/10. The same two
+corrections were applied to the test mirror
+`tests/fixtures/measure-recall-rust/labels.json` (no `note`
+field there).
 
 ## Unknown is not a false positive
 

@@ -285,9 +285,11 @@ test('measure-recall: parseArgs accepts the long flags and the = form', () => {
 // transpose caught via name-text since round 160 (G-09 — the
 // detector emits the enclosing function name, and name-text is
 // checked before the location paths), mopa caught via
-// location-single-function, http-reserve still missed with
+// name-text since round 161 (G-10 — the label now names
+// `downcast_data_ptr`, which the detector emits),
+// http-reserve still missed with
 // no-finding, and no finding left unknown.
-test('measure-recall G-09: Rust fixture scores 2/3, transpose now via name-text, unknown 0', () => {
+test('measure-recall G-09: Rust fixture scores 2/3, transpose and mopa now via name-text, unknown 0', () => {
   const labels = loadLabels(RUST_LABELS);
   assert.equal(labels.length, 3);
   const result = measureRecall(labels, { corpusDir: RUST_FIXTURES });
@@ -328,7 +330,7 @@ test('measure-recall G-09: Rust fixture scores 2/3, transpose now via name-text,
   assert.equal(mopa.status, 'caught');
   assert.equal(mopa.reason, null);
   assert.equal(mopa.findings, 1);
-  assert.equal(mopa.match_path, 'location-single-function');
+  assert.equal(mopa.match_path, 'name-text');
   assert.deepEqual(mopa.matched_finding_lines, [23]);
   assert.equal(mopa.matched_finding_ids.length, 1);
 });
