@@ -34,6 +34,34 @@
 // fallback are not analyzed; interface functions without
 // bodies are skipped.
 //
+// CROSS-FUNCTION TRACKING (round 158, G-07): the
+// sensitive operation need not sit in the entry body
+// itself. When an entry function calls an internal
+// function defined in the SAME contract (bare-identifier
+// call, e.g. `_sweep(...)`), the callee body counts as
+// part of the entry for state writes and fund calls,
+// bounded to MAX_CALL_DEPTH hops with a visited set so
+// a call cycle (A calls B, B calls A) terminates. The
+// guard check still runs on the entry alone — a guard
+// in a callee, or a guarded callee, never guards the
+// entry. One finding per entry function, named for the
+// entry; each indirect catch pins the hop chain it
+// followed (call-site line per hop, callee name, and
+// the operation line inside the callee) in the notes,
+// the proof of concept, and the evidence operation
+// (`via` + `inFunction`). Limits, pinned: same-contract
+// callees only (no inherited / base-contract function,
+// no `this.foo()` external self-call, no library or
+// external-contract call — an unknown callee name is
+// ignored, never an error); a state write inside a
+// callee is judged with the callee's own scope, so a
+// callee parameter shadowing a state variable still
+// shadows it there. A direct operation keeps its old
+// finding-id semantics (opKey + line + column); an
+// indirect operation prefixes the entry name into the
+// id key, so two entries sharing one callee never
+// collide on one id.
+//
 // This is a SEPARATE analysis path like the reentrancy
 // detector: it runs on the Solidity subset AST from
 // sol-parser.js, NOT on the JavaScript taint engine.
@@ -318,6 +346,112 @@ function collectSensitiveCalls(fn) {
   return calls;
 }
 
+// --- cross-function tracking (round 158, G-07) ---------------------------
+
+// Maximum internal-call hops followed from an entry
+// function. Depth 1 is a direct callee of the entry;
+// the Uniswap-c1 chain (entry -> dispatcher ->
+// _handleAction -> _sweep) is 3 hops, so 4 leaves one
+// hop of headroom while keeping the search bounded.
+const MAX_CALL_DEPTH = 4;
+
+// Collect the bare-identifier calls in a function body
+// that target functions defined in the same contract:
+// [{ name, line, column }] in source order, one entry
+// per callee name (first call site wins). Member calls
+// (`token.transfer(...)`, `this.foo(...)`, `Lib.f()`),
+// calls to names with no definition in this contract,
+// and calls to functions without a body are ignored —
+// never an error, never followed.
+function collectInternalCalls(fn, functionsByName) {
+  const calls = [];
+  const seen = new Set();
+  if (!fn.body) return calls;
+  walkExpression(fn.body, (node) => {
+    if (node.type !== 'CallExpression') return;
+    const callee = node.callee;
+    if (!callee || callee.type !== 'Identifier') return;
+    const target = functionsByName.get(callee.name);
+    if (!target) return;
+    if (seen.has(callee.name)) return;
+    seen.add(callee.name);
+    calls.push({ name: callee.name, line: node.line, column: node.column });
+  });
+  return calls;
+}
+
+// Collect every sensitive operation reachable from an
+// entry function: its own body (via: [], inFunction:
+// the entry name) plus, breadth-first, the bodies of
+// internal callees in the same contract up to
+// MAX_CALL_DEPTH hops. A hop is one link
+// { function, callLine, callColumn } — the call site
+// in the caller and the callee name. The visited set
+// holds the entry name from the start, so a cycle
+// (A calls B, B calls A, or a recursive self-call)
+// is followed once and then stops. State writes in a
+// callee are collected with the callee's own scope:
+// collectStateWrites seeds its scope stack from the
+// callee's parameters, so a callee parameter shadowing
+// a state variable still shadows it there. Returns
+// ops in the same shape as the direct collectors,
+// each carrying `via` (the hop chain) and `inFunction`
+// (the function whose body holds the operation).
+function collectReachableOps(entryFn, functionsByName, stateVars) {
+  const ops = [];
+  const tag = (list, via, inFunction) => {
+    for (const op of list) ops.push({ ...op, via, inFunction });
+  };
+  tag(
+    collectStateWrites(entryFn, stateVars).map((w) => ({
+      type: 'state-write', variable: w.variable, line: w.line, column: w.column,
+    })),
+    [],
+    entryFn.name,
+  );
+  tag(
+    collectSensitiveCalls(entryFn).map((c) => ({
+      type: c.kind, sink: c.sink, line: c.line, column: c.column,
+    })),
+    [],
+    entryFn.name,
+  );
+
+  const visited = new Set([entryFn.name]);
+  // Queue entries: { fn, depth, via } — depth is the
+  // hop count from the entry to fn (1 for a direct
+  // callee), via is the hop chain that reaches fn.
+  const queue = [{ fn: entryFn, depth: 0, via: [] }];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current.depth >= MAX_CALL_DEPTH) continue;
+    for (const call of collectInternalCalls(current.fn, functionsByName)) {
+      if (visited.has(call.name)) continue;
+      visited.add(call.name);
+      const callee = functionsByName.get(call.name);
+      const via = [...current.via, {
+        function: call.name, callLine: call.line, callColumn: call.column,
+      }];
+      tag(
+        collectStateWrites(callee, stateVars).map((w) => ({
+          type: 'state-write', variable: w.variable, line: w.line, column: w.column,
+        })),
+        via,
+        call.name,
+      );
+      tag(
+        collectSensitiveCalls(callee).map((c) => ({
+          type: c.kind, sink: c.sink, line: c.line, column: c.column,
+        })),
+        via,
+        call.name,
+      );
+      queue.push({ fn: callee, depth: current.depth + 1, via });
+    }
+  }
+  return ops;
+}
+
 // --- findings ------------------------------------------------------------
 
 const IMPACT = 'An unauthenticated caller can invoke this function and perform the sensitive operation it guards nothing against — changing state, moving funds, or destroying the contract — with no authorization check in the way. The impact depends on the operation: an unprotected ownership write hands the contract over, an unprotected withdrawal drains it, an unprotected selfdestruct ends it.';
@@ -338,17 +472,39 @@ function describeOperation(op) {
   }
 }
 
+// Render the hop chain of an indirect operation as one
+// plain sentence: `entry calls _a at line 10, _a calls
+// _b at line 20; the operation sits in _b at line 30`.
+// A direct operation renders as an empty string.
+function describeHopChain(op, entryName) {
+  if (!op.via || op.via.length === 0) return '';
+  const hops = [];
+  let caller = entryName;
+  for (const hop of op.via) {
+    hops.push(`${caller} calls ${hop.function} at line ${hop.callLine}, column ${hop.callColumn}`);
+    caller = hop.function;
+  }
+  return `${hops.join('; ')}; the operation sits in ${op.inFunction} at line ${op.line}, column ${op.column}`;
+}
+
 function makeFinding({ op, functionName, contractName }) {
   const line = op.line;
   const column = op.column;
   const where = `line ${line}, column ${column}`;
   const opKey = op.type === 'state-write' ? op.variable : op.sink;
-  const notes = `function ${functionName} in contract ${contractName} ${describeOperation(op)} at line ${line} with no access control (no allow-listed or delegated modifier, no require(msg.sender == ...) / role check, no if-revert guard, no internal auth-helper call)`;
+  const hopChain = describeHopChain(op, functionName);
+  const hopText = hopChain === '' ? '' : ` Reached through internal calls: ${hopChain}.`;
+  const notes = `function ${functionName} in contract ${contractName} ${describeOperation(op)} at line ${line} with no access control (no allow-listed or delegated modifier, no require(msg.sender == ...) / role check, no if-revert guard, no internal auth-helper call)${hopChain === '' ? '' : `. Internal call chain: ${hopChain}`}`;
+  // Direct operations keep the old id semantics
+  // (opKey + line + column). An indirect operation
+  // prefixes the entry name into the id key, so two
+  // entries sharing one callee never share one id.
+  const idKey = hopChain === '' ? opKey : `${functionName}:${opKey}`;
   return {
-    finding_id: findingIdFor(DETECTOR_NAME, opKey, line, column, 'unprotected-sensitive-function'),
+    finding_id: findingIdFor(DETECTOR_NAME, idKey, line, column, 'unprotected-sensitive-function'),
     title: `Missing access control on sensitive function ${functionName}`,
     vulnerability_type: 'broken access control',
-    description: `Function ${functionName} in contract ${contractName} ${describeOperation(op)} without any access control. Anyone can call it, so the sensitive operation is exposed to unauthenticated callers.`,
+    description: `Function ${functionName} in contract ${contractName} ${describeOperation(op)} without any access control. Anyone can call it, so the sensitive operation is exposed to unauthenticated callers.${hopText}`,
     impact: IMPACT,
     remediation: REMEDIATION,
     severity: 'high',
@@ -356,9 +512,10 @@ function makeFinding({ op, functionName, contractName }) {
     steps_to_reproduce: [
       'Run `sentinel detect --detector solidity-access-control --input <record.json>` over the record carrying the Solidity source.',
       `Observe the finding for ${functionName} at ${where}.`,
+      ...(hopChain === '' ? [] : [`Follow the internal call chain from ${functionName}: ${hopChain}.`]),
       'Verify out of band whether the function is meant to be public — a deposit, vote, or claim function that anyone may call is a false positive by design, and the detector cannot tell intent.',
     ],
-    proof_of_concept: `Matched ${describeOperation(op)} at ${where} in function ${functionName}: no access control (no allow-listed or delegated modifier, no require(msg.sender == ...) / role check, no if-revert guard, no internal auth-helper call)`,
+    proof_of_concept: `Matched ${describeOperation(op)} at ${where} in function ${functionName}: no access control (no allow-listed or delegated modifier, no require(msg.sender == ...) / role check, no if-revert guard, no internal auth-helper call)${hopChain === '' ? '' : `. Internal call chain: ${hopChain}`}`,
     evidence: [{
       type: 'ast-function',
       kind: 'unprotected-sensitive-function',
@@ -382,6 +539,16 @@ function analyzeSolidity(source) {
   const findings = [];
   for (const contract of contracts) {
     const stateVars = effectiveStateVars(contract, byName);
+    // Internal-call targets for this contract only:
+    // functions with a body, keyed by name. A callee
+    // defined in a base contract or another file is
+    // not in this map and is never followed (round 158
+    // limit — same-contract only).
+    const functionsByName = new Map(
+      (contract.functions || [])
+        .filter((fn) => fn.kind === 'function' && fn.body)
+        .map((fn) => [fn.name, fn]),
+    );
     for (const fn of contract.functions || []) {
       if (fn.kind !== 'function') continue;
       if (!fn.body) continue;
@@ -389,18 +556,14 @@ function analyzeSolidity(source) {
       // The guard check gets the contract context (round
       // 128): a modifier whose body is itself guarded, or
       // a call to a known-guarded internal auth helper,
-      // counts as a guard.
+      // counts as a guard. The guard check runs on the
+      // entry alone — never on a callee (round 158).
       const guard = hasAccessControl(fn, { contract, byName });
       if (guard.guarded) continue;
-      const writes = collectStateWrites(fn, stateVars).map((w) => ({
-        type: 'state-write', variable: w.variable, line: w.line, column: w.column,
-      }));
-      const calls = collectSensitiveCalls(fn).map((c) => ({
-        type: c.kind, sink: c.sink, line: c.line, column: c.column,
-      }));
-      const ops = [...writes, ...calls].sort((a, b) => (
-        a.line - b.line || a.column - b.column
-      ));
+      const ops = collectReachableOps(fn, functionsByName, stateVars)
+        .sort((a, b) => (
+          a.line - b.line || a.column - b.column
+        ));
       if (ops.length === 0) continue;
       findings.push(makeFinding({
         op: ops[0],
@@ -510,6 +673,7 @@ module.exports = solidityAccessControlDetector;
 module.exports.solidityAccessControlDetector = solidityAccessControlDetector;
 module.exports.analyzeSolidity = analyzeSolidity;
 module.exports.DETECTOR_NAME = DETECTOR_NAME;
+module.exports.MAX_CALL_DEPTH = MAX_CALL_DEPTH;
 module.exports.MAX_CONTENT_CHARS = MAX_CONTENT_CHARS;
 module.exports.MAX_FINDINGS_PER_RECORD = MAX_FINDINGS_PER_RECORD;
 module.exports.findingIdFor = (sink, lineNumber, column, kind) => (

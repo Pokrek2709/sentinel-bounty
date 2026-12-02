@@ -27,6 +27,20 @@
 // suppressed it: the truncated value flows only into the
 // `TreeUpdated` event, never into state or funds (see
 // docs/fp-regression-corpus-v1.md, pattern 07).
+//
+// Round 158 (G-07) changes the access-control counts:
+// the detector now follows internal calls, so four
+// DistributionCreator entries reach a state write in an
+// internal callee (_createCampaign writes _campaignLookup
+// :582; _updateBalance writes creatorBalance :613) and
+// one Distributor entry does (_setClaimRecipient writes
+// claimRecipient :541). All five are public-by-design
+// self-service functions — the same FP kind the detector
+// already emits for direct public functions — so the
+// counts move to 6 and 3, and the new findings are
+// recorded here as the G-07 expectation, not as a
+// regression. The nine fixed false positives listed in
+// the Distributor test below must still NOT reappear.
 'use strict';
 
 const test = require('node:test');
@@ -76,9 +90,17 @@ test('merkl-r127: DistributionCreator parses for every Solidity detector (round 
 
 test('merkl-r127: DistributionCreator findings match the round-127 manual review (round 128)', () => {
   const results = runAll(load('merkl-DistributionCreator.sol'));
+  // Round 158 (G-07): the four new entries reach a state
+  // write through an internal call — createCampaign,
+  // signAndCreateCampaign, createCampaigns via
+  // _createCampaign (_campaignLookup :582) and
+  // increaseTokenBalance via _updateBalance
+  // (creatorBalance :613). All four are public-by-design
+  // self-service functions, the same FP kind as the two
+  // direct ones.
   assert.deepEqual(
     functionsOf(results['solidity-access-control']),
-    ['acceptConditions', 'initialize'],
+    ['acceptConditions', 'createCampaign', 'createCampaigns', 'increaseTokenBalance', 'initialize', 'signAndCreateCampaign'],
   );
   assert.equal(results['solidity-tx-origin'].findings.length, 2);
   assert.deepEqual(
@@ -99,11 +121,16 @@ test('merkl-r127: Distributor parses for every Solidity detector (round 128)', (
   }
 });
 
-test('merkl-r127: Distributor access-control is down to the 2 genuine candidates (round 128)', () => {
+test('merkl-r127: Distributor access-control gains 1 cross-function candidate (round 158)', () => {
   const results = runAll(load('merkl-Distributor.sol'));
+  // Round 158 (G-07): setClaimRecipient reaches a state
+  // write through an internal call — _setClaimRecipient
+  // writes claimRecipient[msg.sender][token] :541. It is
+  // public-by-design (anyone may set their own claim
+  // recipient), the same FP kind as the two direct ones.
   assert.deepEqual(
     functionsOf(results['solidity-access-control']),
-    ['disputeTree', 'initialize'],
+    ['disputeTree', 'initialize', 'setClaimRecipient'],
   );
   // The 9 fixed false positives must NOT reappear:
   // the seven onlyGovernor functions, the in-body

@@ -81,6 +81,47 @@ visibility is null and it is not flagged). Constructors, `receive`,
 and `fallback` are not analyzed; interface functions without bodies
 are skipped.
 
+## Cross-function tracking (round 158, G-07)
+
+The sensitive operation need not sit in the entry body itself.
+When an entry function calls an internal function defined in
+the SAME contract (a bare-identifier call such as
+`_sweep(...)`), the callee body counts as part of the entry
+for state writes and fund calls, followed breadth-first to
+a maximum of 4 hops (`MAX_CALL_DEPTH` in
+`src/detection/solidity-access-control.js`), with a visited
+set so a call cycle (A calls B, B calls A) is followed
+once and then stops. A state write inside a callee is
+judged with the callee's own scope, so a callee parameter
+shadowing a state variable still shadows it there. The
+guard check still runs on the entry alone — a guard in a
+callee, or a guarded callee, never guards the entry. One
+finding per entry function, named for the entry; each
+indirect catch pins the hop chain it followed (call-site
+line per hop, callee name, and the operation line inside
+the callee) in the notes, the proof of concept, and the
+evidence operation (`via` + `inFunction`).
+
+Example (the relay-r-e1 shape): `execute` calls
+`_validateRequest`, which writes `usedRequests[digest] =
+true` — the finding names `execute` and pins the hop
+`execute calls _validateRequest at line 151` with the
+write at line 206 inside `_validateRequest`.
+
+Limits, pinned by tests: same-contract callees only — a
+callee defined in a base contract (even one declared in
+the same file) is never followed, nor is a `this.foo()`
+external self-call, a library call, or a call to a name
+with no definition in the contract (ignored, never an
+error). That limit is why uniswap-c1 stays uncaught after
+this round: its entry calls `_executeActionsWithoutUnlock`,
+defined in `BaseActionsRouter` in another file, so the
+chain never enters the contract. A direct operation keeps
+its old finding-id semantics (opKey + line + column); an
+indirect operation prefixes the entry name into the id
+key, so two entries sharing one callee never share one
+id.
+
 ## What counts as a guard
 
 One rule, shared with the unprotected-initializer detector
@@ -228,9 +269,12 @@ value ever lands in a finding.
 ## Not modeled (pinned by tests)
 
 - Cross-function access control (a guard in a caller that calls an
-  unguarded sensitive function) — round 112 territory.
+  unguarded sensitive function) — round 112 territory. Note the
+  split: the OPERATION side is now tracked across internal calls
+  (round 158, G-07, above); the GUARD side is still entry-only.
 - `this.` calls (an external call to the contract itself through its
-  own external interface).
+  own external interface) — also never followed as an internal-call
+  hop (round 158 limit).
 - Whether a guard is sufficient — a `require` on the wrong address
   still counts; the detector is a candidate generator, and the human
   reviewer judges sufficiency.

@@ -583,3 +583,153 @@ test('access-control: isEntity without msg.sender is NOT a guard (round 144)', (
   assert.equal(f.evidence[0].operation.type, 'state-write');
   assert.equal(f.evidence[0].operation.variable, 'owner');
 });
+
+// --- round 158: cross-function tracking (G-07) ---------------------------
+
+test('access-control: three-hop dispatcher chain to a fund call is flagged on the entry, hops pinned (round 158)', () => {
+  const f = finding(contract(`
+  function dispatch(uint256 action) external {
+    _route(action);
+  }
+  function _route(uint256 action) internal {
+    _handle(action);
+  }
+  function _handle(uint256 action) internal {
+    _sweep(action);
+  }
+  function _sweep(uint256 amount) internal {
+    recipient.transfer(amount);
+  }`, '  address payable public recipient;'));
+  assert.equal(f.evidence[0].function, 'dispatch');
+  assert.equal(f.evidence[0].operation.type, 'fund-call');
+  assert.match(f.evidence[0].operation.sink, /recipient\.transfer/);
+  assert.equal(f.evidence[0].operation.inFunction, '_sweep');
+  assert.deepEqual(
+    f.evidence[0].operation.via.map((hop) => hop.function),
+    ['_route', '_handle', '_sweep'],
+  );
+  for (const hop of f.evidence[0].operation.via) {
+    assert.equal(typeof hop.callLine, 'number');
+    assert.ok(hop.callLine > 0);
+    assert.equal(typeof hop.callColumn, 'number');
+  }
+  assert.match(f.proof_of_concept, /dispatch calls _route at line \d+/);
+  assert.match(f.proof_of_concept, /_route calls _handle at line \d+/);
+  assert.match(f.proof_of_concept, /_handle calls _sweep at line \d+/);
+  assert.match(f.proof_of_concept, /operation sits in _sweep at line \d+/);
+  assert.match(f.title, /dispatch/);
+});
+
+test('access-control: one-hop delegation of a state write and a fund call is flagged on the entry (round 158)', () => {
+  const f = finding(contract(`
+  function execute() external {
+    _pull();
+  }
+  function _pull() internal {
+    balances[msg.sender] += 1;
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(f.evidence[0].function, 'execute');
+  assert.equal(f.evidence[0].operation.type, 'state-write');
+  assert.equal(f.evidence[0].operation.variable, 'balances');
+  assert.equal(f.evidence[0].operation.inFunction, '_pull');
+  assert.deepEqual(
+    f.evidence[0].operation.via.map((hop) => hop.function),
+    ['_pull'],
+  );
+  assert.match(f.proof_of_concept, /execute calls _pull at line \d+/);
+});
+
+test('access-control: a call cycle with no sensitive operation does not hang and is not flagged (round 158)', () => {
+  const result = run(contract(`
+  function start() external {
+    _a();
+  }
+  function _a() internal {
+    _b();
+  }
+  function _b() internal {
+    _a();
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: an operation at the maximum depth (4 hops) is still caught (round 158)', () => {
+  assert.equal(detect.MAX_CALL_DEPTH, 4);
+  const f = finding(contract(`
+  function entry() external {
+    _a();
+  }
+  function _a() internal { _b(); }
+  function _b() internal { _c(); }
+  function _c() internal { _d(); }
+  function _d() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(f.evidence[0].function, 'entry');
+  assert.equal(f.evidence[0].operation.type, 'fund-call');
+  assert.equal(f.evidence[0].operation.via.length, 4);
+});
+
+test('access-control: an operation one hop past the maximum depth is NOT caught (round 158)', () => {
+  const result = run(contract(`
+  function entry() external {
+    _a();
+  }
+  function _a() internal { _b(); }
+  function _b() internal { _c(); }
+  function _c() internal { _d(); }
+  function _d() internal { _e(); }
+  function _e() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a guarded entry calling an internal fund-moving function is NOT flagged (round 158)', () => {
+  const result = run(contract(`
+  function drain() external onlyOwner {
+    _sweep();
+  }
+  function _sweep() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a direct state write keeps the old finding-id semantics and an empty hop chain (round 158)', () => {
+  const f = finding(contract(`
+  function setOwner(address next) external {
+    owner = next;
+  }`));
+  assert.equal(f.evidence[0].operation.type, 'state-write');
+  assert.equal(f.evidence[0].operation.variable, 'owner');
+  assert.deepEqual(f.evidence[0].operation.via, []);
+  assert.equal(f.evidence[0].operation.inFunction, 'setOwner');
+  const op = f.evidence[0].operation;
+  assert.equal(
+    f.finding_id,
+    detect.findingIdFor('owner', op.line, op.column, 'unprotected-sensitive-function'),
+  );
+});
+
+test('access-control: calls to functions not defined in the contract are ignored, not errors (round 158)', () => {
+  const result = run(contract(`
+  function entry() external {
+    unknownFn(1);
+    Lib.doThing();
+    token.transfer(msg.sender, 0);
+  }`, '  address public token;'));
+  // token.transfer IS a direct fund call, so this entry
+  // is flagged on the direct op — the unknown calls add
+  // nothing and cause no error.
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].evidence[0].operation.type, 'fund-call');
+  assert.deepEqual(result.findings[0].evidence[0].operation.via, []);
+  const clean = run(contract(`
+  function entry() external {
+    unknownFn(1);
+    Lib.doThing();
+  }`));
+  assert.equal(clean.findings.length, 0);
+});
