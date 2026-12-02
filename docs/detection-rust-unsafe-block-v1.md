@@ -79,7 +79,15 @@ lead, never a verdict.
   whole source line (the line could hold adjacent sensitive
   data; the match itself is the evidence).
 - `evidence`: one item, `{ type: 'pattern-match', pattern,
-  line, column, match, source? }`.
+  line, column, match, source?, enclosing_function? }`. The
+  `enclosing_function` field (round 160, G-09) names the
+  function enclosing the match line, derived by a brace-depth
+  scan over the supplied text
+  (`src/detection/rust-enclosing-function.js`); the
+  description names it too, so a finding can be triaged by
+  name without opening the file. A match outside every
+  function body carries no `enclosing_function` field, and
+  the field never feeds `finding_id`.
 - `steps_to_reproduce`: run the detect command, observe the
   finding, verify out of band whether the unsafe code
   upholds its safety contract and whether it is reachable.

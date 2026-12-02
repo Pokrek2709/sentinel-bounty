@@ -275,3 +275,27 @@ test('rust-unsafe-block: patterns are strict syntax — lookalikes do not match'
   }
   assert.equal(PATTERNS.length, 2, 'the documented pattern set');
 });
+
+test('rust-unsafe-block: a finding inside a function carries enclosing_function and names it in the description', () => {
+  const content = [
+    'fn touch() {',
+    `    ${UNSAFE_BLOCK}`,
+    '}',
+  ].join('\n');
+  const result = scan(content);
+  assert.equal(result.findings.length, 1);
+  const finding = result.findings[0];
+  assert.equal(finding.evidence[0].enclosing_function, 'touch');
+  assert.match(finding.description, /inside function `touch`/);
+  // The enclosing name never feeds the identity.
+  assert.equal(finding.finding_id, findingIdFor('unsafe-block', 2, 5, 'unsafe {'));
+});
+
+test('rust-unsafe-block: a finding outside every function carries no enclosing_function field', () => {
+  const result = scan(UNSAFE_BLOCK);
+  assert.equal(result.findings.length, 1);
+  const finding = result.findings[0];
+  assert.equal('enclosing_function' in finding.evidence[0], false);
+  assert.equal(finding.description.includes('inside function'), false);
+  assert.equal(finding.finding_id, findingIdFor('unsafe-block', 1, 1, 'unsafe {'));
+});

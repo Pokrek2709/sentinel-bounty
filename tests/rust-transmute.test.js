@@ -267,3 +267,29 @@ test('rust-transmute: patterns are strict call-site syntax — lookalikes do not
   }
   assert.equal(PATTERNS.length, 2, 'the documented pattern set');
 });
+
+test('rust-transmute: a finding inside a function carries enclosing_function and names it in the description', () => {
+  const content = [
+    'fn convert(x: u32) -> f32 {',
+    `    ${TRANSMUTE_CALL}`,
+    '}',
+  ].join('\n');
+  const result = scan(content);
+  assert.equal(result.findings.length, 1);
+  const finding = result.findings[0];
+  assert.equal(finding.evidence[0].enclosing_function, 'convert');
+  assert.match(finding.description, /inside function `convert`/);
+  // The enclosing name never feeds the identity: the id is
+  // the same as for the same call site outside any function
+  // body, apart from the line/column of the site itself.
+  assert.equal(finding.finding_id, findingIdFor('transmute', 2, 10, 'transmute('));
+});
+
+test('rust-transmute: a finding outside every function carries no enclosing_function field', () => {
+  const result = scan(TRANSMUTE_CALL);
+  assert.equal(result.findings.length, 1);
+  const finding = result.findings[0];
+  assert.equal('enclosing_function' in finding.evidence[0], false);
+  assert.equal(finding.description.includes('inside function'), false);
+  assert.equal(finding.finding_id, findingIdFor('transmute', 1, 6, 'transmute('));
+});

@@ -282,10 +282,12 @@ test('measure-recall: parseArgs accepts the long flags and the = form', () => {
 // Location-based match path (round 159, G-08), end to end over
 // the Rust fixture corpus (verbatim copies of the three Rust
 // corpus files, so the line numbers match the real run):
-// transpose caught via location-span, mopa caught via
+// transpose caught via name-text since round 160 (G-09 — the
+// detector emits the enclosing function name, and name-text is
+// checked before the location paths), mopa caught via
 // location-single-function, http-reserve still missed with
 // no-finding, and no finding left unknown.
-test('measure-recall G-08: Rust fixture scores 2/3 via the location path, unknown 0', () => {
+test('measure-recall G-09: Rust fixture scores 2/3, transpose now via name-text, unknown 0', () => {
   const labels = loadLabels(RUST_LABELS);
   assert.equal(labels.length, 3);
   const result = measureRecall(labels, { corpusDir: RUST_FIXTURES });
@@ -311,7 +313,7 @@ test('measure-recall G-08: Rust fixture scores 2/3 via the location path, unknow
   assert.equal(transpose.status, 'caught');
   assert.equal(transpose.reason, null);
   assert.equal(transpose.findings, 2);
-  assert.equal(transpose.match_path, 'location-span');
+  assert.equal(transpose.match_path, 'name-text');
   assert.deepEqual(transpose.matched_finding_lines, [19]);
   assert.equal(transpose.matched_finding_ids.length, 2);
 

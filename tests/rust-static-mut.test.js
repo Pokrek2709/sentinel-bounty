@@ -254,3 +254,27 @@ test('rust-static-mut: patterns are strict declaration syntax — lookalikes do 
   }
   assert.equal(PATTERNS.length, 1, 'the documented pattern set');
 });
+
+test('rust-static-mut: a finding inside a function carries enclosing_function and names it in the description', () => {
+  const content = [
+    'fn touch() {',
+    `    ${STATIC_MUT}`,
+    '}',
+  ].join('\n');
+  const result = scan(content);
+  assert.equal(result.findings.length, 1);
+  const finding = result.findings[0];
+  assert.equal(finding.evidence[0].enclosing_function, 'touch');
+  assert.match(finding.description, /inside function `touch`/);
+  // The enclosing name never feeds the identity.
+  assert.equal(finding.finding_id, findingIdFor('static-mut', 2, 5, 'static mut'));
+});
+
+test('rust-static-mut: a finding outside every function carries no enclosing_function field', () => {
+  const result = scan(STATIC_MUT);
+  assert.equal(result.findings.length, 1);
+  const finding = result.findings[0];
+  assert.equal('enclosing_function' in finding.evidence[0], false);
+  assert.equal(finding.description.includes('inside function'), false);
+  assert.equal(finding.finding_id, findingIdFor('static-mut', 1, 1, 'static mut'));
+});

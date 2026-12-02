@@ -57,6 +57,13 @@
 //   The same arithmetic text on the same line at a different
 //   column is a different finding (a different site); the same
 //   text on a different line is a different finding.
+// - Each finding carries the enclosing function name
+//   (round 160, G-09): the evidence entry holds
+//   `enclosing_function` and the description names the
+//   function, so a finding can be triaged by name without
+//   opening the file. A match outside every function body
+//   carries no `enclosing_function` field at all. The field
+//   never feeds `finding_id`, so identities are unchanged.
 // - One finding per distinct (pattern, line, match) per record;
 //   the first occurrence line is reported. At most
 //   MAX_FINDINGS_PER_RECORD (100) findings per record; further
@@ -83,6 +90,7 @@
 
 const crypto = require('node:crypto');
 const { normalizeRawFinding } = require('./normalized-record');
+const { parseRustFunctionSpans, enclosingFunctionInSpans } = require('./rust-enclosing-function');
 
 const MAX_CONTENT_CHARS = 1_000_000;
 const MAX_FINDINGS_PER_RECORD = 100;
@@ -145,6 +153,10 @@ function scanRecord(record, tool) {
   const source = isNonEmptyString(record.source) ? record.source : null;
 
   const lines = record.content.split('\n');
+  // Function spans, computed once per record: each finding
+  // below carries the name of the function enclosing its
+  // match line (round 160, G-09).
+  const functionSpans = parseRustFunctionSpans(record.content);
   const seen = new Set();
   const rawFindings = [];
   let truncated = 0;
@@ -152,6 +164,7 @@ function scanRecord(record, tool) {
   for (let index = 0; index < lines.length; index += 1) {
     const lineNumber = index + 1;
     const line = lines[index];
+    const enclosing = enclosingFunctionInSpans(functionSpans, lineNumber);
     for (const pattern of PATTERNS) {
       pattern.regex.lastIndex = 0;
       let match;
@@ -172,7 +185,7 @@ function scanRecord(record, tool) {
           finding_id: findingIdFor(pattern.id, lineNumber, column, value),
           title: `Rust ${pattern.label} in supplied text`,
           vulnerability_type: pattern.vulnerability_type,
-          description: `An instance of ${pattern.label} (${pattern.id}) was found in operator-supplied local text at ${where}. The detector scans only the text it is handed and never executes it; whether the values can actually overflow is unproven — verify out of band before reporting.`,
+          description: `An instance of ${pattern.label} (${pattern.id}) was found in operator-supplied local text at ${where}. The detector scans only the text it is handed and never executes it; whether the values can actually overflow is unproven — verify out of band before reporting.${enclosing ? ` The match is inside function \`${enclosing}\`.` : ''}`,
           impact: pattern.impact,
           remediation: pattern.remediation,
           severity: pattern.severity,
@@ -191,6 +204,7 @@ function scanRecord(record, tool) {
               column,
               match: value,
               ...(source ? { source } : {}),
+              ...(enclosing ? { enclosing_function: enclosing } : {}),
             },
           ],
           discovery_tool: tool || 'rust-unchecked-arithmetic',

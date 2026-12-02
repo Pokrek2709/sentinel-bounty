@@ -269,3 +269,27 @@ test('rust-unwrap-expect: patterns are strict call-site syntax — lookalikes do
   }
   assert.equal(PATTERNS.length, 2, 'the documented pattern set');
 });
+
+test('rust-unwrap-expect: a finding inside a function carries enclosing_function and names it in the description', () => {
+  const content = [
+    'fn load() {',
+    `    ${UNWRAP_CALL}`,
+    '}',
+  ].join('\n');
+  const result = scan(content);
+  assert.equal(result.findings.length, 1);
+  const finding = result.findings[0];
+  assert.equal(finding.evidence[0].enclosing_function, 'load');
+  assert.match(finding.description, /inside function `load`/);
+  // The enclosing name never feeds the identity.
+  assert.equal(finding.finding_id, findingIdFor('unwrap-call', 2, 8, '.unwrap()'));
+});
+
+test('rust-unwrap-expect: a finding outside every function carries no enclosing_function field', () => {
+  const result = scan(UNWRAP_CALL);
+  assert.equal(result.findings.length, 1);
+  const finding = result.findings[0];
+  assert.equal('enclosing_function' in finding.evidence[0], false);
+  assert.equal(finding.description.includes('inside function'), false);
+  assert.equal(finding.finding_id, findingIdFor('unwrap-call', 1, 4, '.unwrap()'));
+});
