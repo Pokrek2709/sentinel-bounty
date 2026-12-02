@@ -4,9 +4,33 @@ All notable changes to this project are documented here. Entries are drawn
 from the capability reports in `~/workspace/sentinel-bounty/`
 (`capability-report-*.md`). Phase percentages are the reports' own
 first-implementation estimates, not test counts. Releases are cut on the
-v0.x tag line (see `docs/release-process-v1.md`).
+v1.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
+
+### Round 121: v0.3.0 release packaging (2026-11-29)
+
+- Third tagged release: rounds 99-120 move out of `[Unreleased]`
+  into `## [0.3.0] — 2026-11-29`, newest first, verbatim (see
+  `docs/release-process-v1.md` for the release notes);
+  `package.json` version aligns to the release line
+  (`0.2.0` -> `0.3.0`); annotated tag `v0.3.0` on this commit.
+- Release verified from a clean clone (fresh `git clone`,
+  `npm test` green, `verify-install` 11/11) before the tag was
+  cut; the full suite (2001 tests: 1996 pass, 0 fail, 5 skip),
+  the win32 simulation, and `verify-install` are green on the
+  release commit.
+- No detector, engine, policy, or kill-switch change in this
+  round: detector total stays 31; `POLICY_VERSION` stays
+  1.0.0; F5 stays 100%; the remaining 1.0 gate is still a first
+  real fetch against a real registered target. The pre-existing
+  `tainted-redos` crash on 4 corpus records (found round 120)
+  is NOT fixed here - it waits for a detector-correctness
+  round, since fixing it changes findings.
+
+## [1.0.0] — 2026-12-02
+
+The first 1.0 release. It covers rounds 122–142.
 
 ### Round 142: Track C — SSV Network audit (test-only), O-1 killed by Foundry PoC (2026-12-02)
 
@@ -173,26 +197,6 @@ v0.x tag line (see `docs/release-process-v1.md`).
 - No SKILL.md change: the redos sink semantics are unchanged;
   the fix only removes the crash. F5 stays 100%; detector
   total stays 31.
-
-### Round 121: v0.3.0 release packaging (2026-11-29)
-
-- Third tagged release: rounds 99-120 move out of `[Unreleased]`
-  into `## [0.3.0] — 2026-11-29`, newest first, verbatim (see
-  `docs/release-process-v1.md` for the release notes);
-  `package.json` version aligns to the release line
-  (`0.2.0` -> `0.3.0`); annotated tag `v0.3.0` on this commit.
-- Release verified from a clean clone (fresh `git clone`,
-  `npm test` green, `verify-install` 11/11) before the tag was
-  cut; the full suite (2001 tests: 1996 pass, 0 fail, 5 skip),
-  the win32 simulation, and `verify-install` are green on the
-  release commit.
-- No detector, engine, policy, or kill-switch change in this
-  round: detector total stays 31; `POLICY_VERSION` stays
-  1.0.0; F5 stays 100%; the remaining 1.0 gate is still a first
-  real fetch against a real registered target. The pre-existing
-  `tainted-redos` crash on 4 corpus records (found round 120)
-  is NOT fixed here - it waits for a detector-correctness
-  round, since fixing it changes findings.
 
 ## [0.3.0] — 2026-11-29
 

@@ -1,7 +1,7 @@
 # Release process v1 (round 98)
 
 How a release of the sentinel-bounty skill is cut, what the
-version numbers mean, and what v0.3.0 contains. For operators
+version numbers mean, and what v1.0.0 contains. For operators
 cutting a release and reviewers checking that a tag means what it
 says.
 
@@ -49,6 +49,8 @@ line:
   `docs/meta-integration-deferred-v1.md`) and are not part of
   the 1.0 gate; F0/F1 completion is judged on local scope only.
 
+Update 2026-12-02: the gate is met — the first real fetch succeeded in round 127 and was confirmed by real fetches in rounds 138, 140, and 142 — so v1.0.0 is cut, closing the 0.x line. The rules above describe the 0.x line's history.
+
 Three other `1.0.0` numbers in the repo are NOT the release
 version and must not be confused with it:
 
@@ -73,7 +75,36 @@ a tagged release — the first tagged release is v0.1.0 (round 90,
 commit `c4c9060`). Round 98 retitles that section
 `Pre-release baseline — rounds 1–32` and records this note on
 it, without rewriting its content: the `1.0.0` label predates
-the tag line and must not be read as a release version.
+the tag line and must not be read as a release version. The tagged v1.0.0 (2026-12-02) is a different section; see its release notes below.
+
+## Release notes — v1.0.0 (2026-12-02)
+
+The first 1.0 release, on the release-packaging commit. It covers rounds 122–142 — the first-real-fetch stretch, the detector-breadth continuation, and the phase-tail closure that takes F0–F8 to 100% on local-scope criteria. The 1.0 gate — a first real fetch against a real registered target — is met in round 127 and confirmed by real fetches in rounds 138, 140, and 142.
+
+- **Round 122** — `tainted-redos` crash fix (one-line guard in the taint engine; redos findings 935 → 937, both false positives).
+- **Round 123** — windows-test fake-unzip fixture fix, repair round 1 (dual `unzip` + `unzip.cmd` fake; CI still red).
+- **Round 124** — windows-test PATH shadowing fix, repair round 2 (`PATH = binDir` alone).
+- **Round 125** — windows-test fake-unzip.exe fix, repair round 3 (the `.exe` fake maps to UNZIP_FAILED).
+- **Round 126** — first real fetch (Merkl) environmentally blocked by egress CGNAT; the Track C submission-report standard is recorded.
+- **Round 127** — proxy-aware fetch mode, second-pass review fixes, and the FIRST REAL FETCH (Merkl, 2 files, blob-SHA-verified); F4 reaches 100% and the 1.0 gate opens.
+- **Round 128** — Solidity subset parser tolerates inline assembly; the access-control detector recognizes delegated guards; Merkl regression fixtures.
+- **Round 129** — Merkl deep pass on `DistributionCreator` (720 lines), honestly empty.
+- **Round 130** — `tainted-py-command-execution` (second Python detector); the shared Python taint engine is extracted.
+- **Round 131** — Aave v3.7.0 audit (test-only), honestly empty; six Solidity parser gaps closed.
+- **Round 132** — `tainted-py-eval-exec` (third Python detector); the bare-name vs alias rule is fixed.
+- **Round 133** — `tainted-php-command-execution` (third PHP detector); PHP analyzer case-insensitivity and the backtick sink shape.
+- **Round 134** — Symbiotic Core V2 audit (test-only), honestly empty; four Solidity parser gaps closed.
+- **Round 135** — `tainted-php-file-upload` + `tainted-php-sql-injection` (fourth + fifth PHP detectors); the PHP parser braceless-suite gap is closed.
+- **Round 136** — no entry: the round is parked (Ethena fetch blocked by approval-card timeouts, 0/6 fetched); superseded by round 138's curl+proxy path.
+- **Round 137** — `tainted-py-ssrf` + `tainted-php-path-traversal` (fourth Python + sixth PHP detectors); the shared Python analyzer import-binding fix.
+- **Round 138** — Ethena USDe audit (test-only), honestly empty; the curl+proxy alternative fetch path (6/6 files SHA-verified).
+- **Round 139** — `solidity-unchecked-erc20-transfer` + `tainted-py-xpath` (eleventh Solidity + fifth Python detectors); detectors total 40.
+- **Round 140** — no CHANGELOG entry (process miss, same class as round 141 before round 142): Usual UsualM audit (test-only), honestly empty; only UsualM fetchable (1 of 16 contracts).
+- **Round 141** — ratification of the NIM minimax AI verifier (F6) + closure of the F7 reporting tail; F0–F8 all reach 100% locally.
+- **Round 142** — SSV Network audit (test-only), honestly empty; the O-1 reentrancy candidate is killed by a Foundry PoC (STATICCALL).
+- **Release packaging** — this document, the CHANGELOG restructure, the version bump to 1.0.0, the annotated tag `v1.0.0`.
+
+What is still NOT in any release: Rust detectors (round 143+, after v1.0.0 by the user's 2 Dec decision); the former Meta integration items stay parked (round 102); the `sentinel fetch` card path is still unproven (curl+proxy is the proven fetch path).
 
 ## Release notes — v0.3.0 (2026-11-29)
 
