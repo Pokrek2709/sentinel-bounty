@@ -8,6 +8,37 @@ v1.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 145 — Track C audit: Lido Lend (test-only, honestly empty) (2026-12-02)
+
+Track C — young-target audit. Approved by the user 2026-12-02 ~14:39 WIB
+("Jalankan") as part of the round 143–148 plan.
+
+- **Target: Lido Lend (Immunefi)** — live since 27 November 2026 (5 days
+  old), max bounty $2,000,000, no submit fee, PoC required, no KYC.
+  Chosen over Metric (5 prior audits), Cosmos (8 years old, heavily
+  audited), OKX Labs (scope items since June 2026) and others; the
+  youngest program found with the fewest prior audits (Cyfrin 26 Oct
+  2026, MixBytes ×2, Cyfrin deployment verification 16 Nov 2026).
+- **Source pinned**: 53 files (8,051 lines) across
+  `lidofinance/lend` @ `4d55f1dd`, `lend-irm` @ `97af4c39`,
+  `lend-markets` @ `23416c43` — the final audited public commits
+  (Cyfrin audit §6). Fetched 53/53 via raw.githubusercontent.com +
+  proxy; keccak256 49 direct + 4 recovered via aggregate-root match
+  (`0x84be32b3…`), git blob SHA 53/53.
+- **Sweep: 451 invocations, 18 findings, 0 crashes — 18/18 false
+  positives** with exact code facts (permissionless-by-design Morpho
+  entry points; guards the detector missed: `_isSenderAuthorized`,
+  `onlyRecoverer`, `_checkAuthorized`, constructor lock +
+  `require(!isInitialized)`).
+- **Manual review: all 53 files read**; 0 confirmed findings; three
+  near-miss observations (O-1 M-8 duplicate, O-2 M-6 known issue, O-3
+  initialize window closed on deployed instances). Market not
+  activated (supply cap 5,000 WETH, vault supply 0/0, IRM route
+  unset).
+- **Honest miss**: no Rust code in scope, so the five round-143 Rust
+  detectors remain unproven on real code. Full audit:
+  `docs/lido-lend-audit-r145.md`.
+
 ### Round 144 — Python method resolution (`tainted-py-ldap`) + false-positive regression corpus (2026-12-02)
 
 Track A — detector precision. Approved by the user 2026-12-02 ~14:39 WIB
