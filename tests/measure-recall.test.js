@@ -286,10 +286,11 @@ test('measure-recall: parseArgs accepts the long flags and the = form', () => {
 // detector emits the enclosing function name, and name-text is
 // checked before the location paths), mopa caught via
 // name-text since round 161 (G-10 — the label now names
-// `downcast_data_ptr`, which the detector emits),
-// http-reserve still missed with
-// no-finding, and no finding left unknown.
-test('measure-recall G-09: Rust fixture scores 2/3, transpose and mopa now via name-text, unknown 0', () => {
+// `downcast_data_ptr`, which the detector emits), and
+// http-reserve caught via name-text since round 166 (G-15 —
+// the new wrapping-capacity-call pattern fires on line 17).
+// No finding is left unknown.
+test('measure-recall G-15: Rust fixture scores 3/3, all three now via name-text, unknown 0', () => {
   const labels = loadLabels(RUST_LABELS);
   assert.equal(labels.length, 3);
   const result = measureRecall(labels, { corpusDir: RUST_FIXTURES });
@@ -298,15 +299,15 @@ test('measure-recall G-09: Rust fixture scores 2/3, transpose and mopa now via n
     labels: 3,
     measured: 3,
     no_detector: 0,
-    caught: 2,
-    missed: 1,
-    recall: 2 / 3,
+    caught: 3,
+    missed: 0,
+    recall: 1,
   });
   assert.deepEqual(result.by_family.rust, {
     total: 3,
-    caught: 2,
-    missed: 1,
-    recall: 2 / 3,
+    caught: 3,
+    missed: 0,
+    recall: 1,
   });
   assert.deepEqual(result.unknown, []);
   assert.deepEqual(result.unknown_by_file, {});
@@ -320,11 +321,12 @@ test('measure-recall G-09: Rust fixture scores 2/3, transpose and mopa now via n
   assert.equal(transpose.matched_finding_ids.length, 2);
 
   const reserve = byId(result, 'mr-rust-02');
-  assert.equal(reserve.status, 'missed');
-  assert.equal(reserve.reason, 'no-finding');
-  assert.equal(reserve.findings, 0);
-  assert.equal(reserve.match_path, null);
-  assert.deepEqual(reserve.matched_finding_lines, []);
+  assert.equal(reserve.status, 'caught');
+  assert.equal(reserve.reason, null);
+  assert.equal(reserve.findings, 1);
+  assert.equal(reserve.match_path, 'name-text');
+  assert.deepEqual(reserve.matched_finding_lines, [17]);
+  assert.equal(reserve.matched_finding_ids.length, 1);
 
   const mopa = byId(result, 'mr-rust-03');
   assert.equal(mopa.status, 'caught');

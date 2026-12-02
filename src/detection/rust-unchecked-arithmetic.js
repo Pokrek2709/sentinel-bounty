@@ -22,7 +22,7 @@
 // a parser / type layer exists. Flagging every `+` would drown
 // the operator in noise (in debug builds Rust already panics on
 // overflow; in release builds it wraps — either way, plain
-// addition on its own is not evidence of a bug). Only two
+// addition on its own is not evidence of a bug). Only three
 // contexts are flagged, where the overflow risk is direct:
 //   (a) arithmetic inside square brackets — an index or a
 //       repeat-count, where an overflow produces a wrong index
@@ -31,6 +31,18 @@
 //       (`with_capacity` / `reserve` / `resize` / `repeat`),
 //       where an overflow produces a capacity smaller than the
 //       amount actually written.
+//   (c) a wrapping capacity call — `.next_power_of_two()` on
+//       a receiver — where the overflow risk is the call
+//       itself: it wraps silently to 0 for a large input, and
+//       a caller that then grows by that capacity can loop
+//       forever (RUSTSEC-2019-0033: `http` HeaderMap
+//       `reserve` grew with `next_power_of_two()`). The call
+//       fires only under the AND guard below, never bare:
+//       a bare call on a small literal is harmless, and a
+//       bare call on a runtime value in an assert or a log
+//       line is only observed, never fed to a capacity —
+//       neither fires, because the wrap is dangerous only
+//       when the result drives growth.
 // Checked arithmetic (`checked_add`, `saturating_add`,
 // `wrapping_mul`, and friends) is explicitly NOT flagged: the
 // operator already handled the overflow.
@@ -39,25 +51,95 @@
 //   bracket-arithmetic     arithmetic inside [...]    CWE-190, medium
 //   allocation-arithmetic  arithmetic in an allocation-sizing
 //                          call argument              CWE-190, medium
+//   wrapping-capacity-call `.next_power_of_two()` under the
+//                          AND guard (capacity-feeding AND
+//                          receiver not a small literal)
+//                          CWE-190, medium
 // `vec![0; n + 1]` is reported under bracket-arithmetic only:
 // its argument sits in square brackets, not in a call's
 // parentheses, so the allocation pattern never touches the
 // `vec![...]` form.
 //
-// COMMENT EXCLUSION (round 164, G-13): a bracket-arithmetic
-// match whose opening bracket sits inside a comment — a `//`
-// line comment (including `///` doc comments) or a `/* ... */`
-// block comment, spanning lines — does NOT fire. The scan is
-// string-aware, so `//` inside a string literal never starts
-// a comment, and a lifetime (`'a`, `'static`) never starts a
-// char literal; the state machine mirrors the line blanker in
-// rust-enclosing-function.js. The exclusion covers
-// bracket-arithmetic only: an allocation-arithmetic match in
+// WRAPPING-CAPACITY-CALL GUARD (round 166, G-15): the call
+// fires only when (a) its result feeds a capacity or growth
+// decision, AND (b) its receiver is not a small literal.
+// Both legs are required. The gap plan proposed the OR of
+// the two legs, but the OR count on the clean sample was 5
+// against a target of at most 2 (constant receiver, assert
+// use, log use — all pure noise: the wrapped value never
+// feeds a capacity, so the wrap is harmless there). The
+// coordinator second pass narrowed the guard to AND: the
+// corpus file still fires (line 17 satisfies both legs),
+// and the clean sample yields exactly the 2 residual-noise
+// findings. The AND form still satisfies the gap plan's
+// guard sentence as a necessary condition — firing requires
+// (a AND b), which implies (a OR b) — and it is the form
+// that meets the plan's measurable target.
+//   (a) capacity-feeding, any one of three regex-layer
+//       signals: (a1) assigned to a variable or field whose
+//       name contains `cap` / `capacity` / `size` / `grow`
+//       (substring match, case-insensitive — `resize` as a
+//       variable name would fire); (a2) an argument of an
+//       allocation call (`with_capacity` / `reserve` /
+//       `resize` / `repeat`); (a3) the tail or `return`
+//       expression of a function whose name contains
+//       `reserve` / `capacity` / `grow` (the enclosing
+//       function comes from G-09). A compound assignment
+//       (`cap += ...`) does NOT count for (a1) — only a plain
+//       `=` — and leg (a) alone never fires: leg (b) must
+//       hold too (a small literal feeding a capacity is
+//       still a deterministic constant).
+//   (b) receiver not a small literal: "small literal" is a
+//       decimal or hex integer literal with value < 1024,
+//       optional underscores and primitive-type suffix
+//       (`8usize`, `0x10`), optionally wrapped in one pair of
+//       parentheses. An identifier, a field access, a call
+//       result, a parenthesised expression, or an octal/binary
+//       literal is not a small literal.
+// KIN DECISION (conscious): only `next_power_of_two` is in
+// the pattern. `checked_next_power_of_two` returns Option, so
+// the caller handles the overflow explicitly — it is NOT
+// flagged, and the dot-call regex cannot match it anyway (the
+// dot is followed by `checked_`, not by `next_power_of_two`).
+// There is no `saturating_` / `wrapping_next_power_of_two`
+// in std, so no other kin exists to decide on. The path form
+// `usize::next_power_of_two()` (`::`, not `.`) is not matched:
+// the flaw in the wild uses method syntax, and the corpus
+// file's header comment mentions the `::` form only.
+// NOISE REVIEW (round 166, G-15): counted on the clean sample
+// `tests/fixtures/rust-next-power-of-two-clean.rs` BEFORE the
+// pattern landed (probe `/tmp/r166-noise-probe.cjs`): raw
+// matches 6, OR guard 5, AND guard 2. The OR count EXCEEDED
+// the gap-plan target of at most 2 findings on the clean
+// sample — the five are the constant receiver, the assert
+// use, the log use, and the two capacity-feeding uses on
+// runtime values. The coordinator second pass therefore
+// narrowed the guard to AND (see the guard comment above):
+// the shipped behavior is AND, yielding exactly the two
+// capacity-feeding uses (honest residual noise: the regex
+// layer cannot tell them from the flaw shape). See the
+// detector doc for the per-finding list.
+//
+// COMMENT EXCLUSION (round 164, G-13; extended round 166,
+// G-15): a bracket-arithmetic match whose opening bracket
+// sits inside a comment — a `//` line comment (including
+// `///` doc comments) or a `/* ... */` block comment,
+// spanning lines — does NOT fire, and neither does a
+// wrapping-capacity-call match whose call starts inside a
+// comment. The scan is string-aware, so `//` inside a string
+// literal never starts a comment, and a lifetime (`'a`,
+// `'static`) never starts a char literal; the state machine
+// mirrors the line blanker in rust-enclosing-function.js.
+// The exclusion covers bracket-arithmetic and
+// wrapping-capacity-call: an allocation-arithmetic match in
 // a comment still fires, and a match in a string literal
-// still fires for both patterns — both stay out of scope
+// still fires for all patterns — both stay out of scope
 // until a parser layer exists. A match whose bracket opens in
 // code still fires even when a comment follows inside the
-// brackets; only the match START decides.
+// brackets; only the match START decides. (The corpus file's
+// header comment mentions `` `usize::next_power_of_two()` ``
+// with `::`, so the dot-call pattern never touches it —
+// verified by probe, not assumed.)
 //
 // LANGUAGE GATE (round 164, G-13): the record is refused
 // (skipped, reason `language-mismatch`) when its `language`
@@ -115,6 +197,109 @@ const { checkRustLanguageGate } = require('./rust-language-gate');
 const MAX_CONTENT_CHARS = 1_000_000;
 const MAX_FINDINGS_PER_RECORD = 100;
 
+// --- wrapping-capacity-call guard (round 166, G-15) ---
+//
+// The receiver of a `.next_power_of_two()` call: a
+// parenthesised expression, or a base (hex literal, decimal
+// literal with optional primitive-type suffix, or an
+// identifier with an optional call argument list) followed by
+// any number of `.field` / `.method(...)` segments. The first
+// capture group of the pattern regex is this receiver.
+const TYPE_SUFFIX = '(?:u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|i128|isize)?';
+const NEXT_POWER_OF_TWO_RECEIVER = `(?:\\([^()\\n]*\\)|(?:0[xX][0-9a-fA-F_]+${TYPE_SUFFIX}|\\d[\\d_]*${TYPE_SUFFIX}|[A-Za-z_][A-Za-z0-9_]*(?:\\([^()\\n]*\\))?)(?:\\.[A-Za-z_][A-Za-z0-9_]*(?:\\([^()\\n]*\\))?)*)`;
+
+// A small literal is a decimal or hex integer literal with
+// value < 1024 (optional underscores and type suffix,
+// optionally wrapped in one pair of parentheses).
+const SMALL_LITERAL_MAX = 1024;
+const CAPACITY_NAME_RE = /(?:cap|capacity|size|grow)/i;
+const CAPACITY_FN_RE = /(?:reserve|capacity|grow)/i;
+const ALLOC_CALL_RE = /\b(?:with_capacity|reserve|resize|repeat)\s*\(/g;
+
+// The numeric value of a receiver when it is a decimal or hex
+// integer literal (null otherwise). Parentheses are stripped
+// one pair at a time; underscores are ignored; a trailing
+// primitive-type suffix is ignored.
+function smallLiteralValue(receiver) {
+  let text = receiver.trim();
+  while (text.startsWith('(') && text.endsWith(')')) text = text.slice(1, -1).trim();
+  let match = /^0[xX]([0-9a-fA-F_]+?)(?:u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|i128|isize)?$/.exec(text);
+  if (match) return Number.parseInt(match[1].replace(/_/g, ''), 16);
+  match = /^(\d[\d_]*?)(?:u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|i128|isize)?$/.exec(text);
+  if (match) return Number.parseInt(match[1].replace(/_/g, ''), 10);
+  return null;
+}
+
+function isSmallLiteral(receiver) {
+  const value = smallLiteralValue(receiver);
+  return value !== null && value < SMALL_LITERAL_MAX;
+}
+
+// Guard leg (a1): the call result is assigned to a variable
+// or field whose name contains cap / capacity / size / grow.
+// The text before the match on the line is scanned for the
+// last `=` that is not part of ==, >=, <=, or !=; the assigned
+// name is the identifier after `let` / `mut` when present
+// (so `let cap: usize = ...` yields `cap`), else the last
+// identifier before the `=` (so `self.cap = ...` yields
+// `cap`).
+function assignedToCapacityName(line, matchIndex) {
+  const before = line.slice(0, matchIndex);
+  for (let i = before.length - 1; i >= 0; i -= 1) {
+    if (before[i] !== '=') continue;
+    if (before[i - 1] === '=' || before[i - 1] === '<' || before[i - 1] === '>' || before[i - 1] === '!') continue;
+    if (before[i + 1] === '=') continue;
+    const lhs = before.slice(0, i);
+    const letMatch = /\blet\s+(?:mut\s+)?([A-Za-z_][A-Za-z0-9_]*)/.exec(lhs);
+    if (letMatch) return CAPACITY_NAME_RE.test(letMatch[1]);
+    const lastId = /([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(lhs.trim());
+    return lastId ? CAPACITY_NAME_RE.test(lastId[1]) : false;
+  }
+  return false;
+}
+
+// Guard leg (a2): the call is an argument of an allocation
+// call (with_capacity / reserve / resize / repeat) — the last
+// such call opening before the match has no `)` between it
+// and the match.
+function isAllocationArgument(line, matchIndex) {
+  ALLOC_CALL_RE.lastIndex = 0;
+  let last = null;
+  let match;
+  while ((match = ALLOC_CALL_RE.exec(line)) !== null) {
+    if (match.index < matchIndex) last = match;
+    else break;
+  }
+  if (last === null) return false;
+  const openParen = line.indexOf('(', last.index);
+  return !line.slice(openParen + 1, matchIndex).includes(')');
+}
+
+// Guard leg (a3): the call is the tail or `return` expression
+// of a function whose name contains reserve / capacity /
+// grow — the line, stripped of a trailing comment, an
+// optional leading `return`, and a trailing `;`, IS the
+// matched call text.
+function isCapacityFnTail(line, matchValue, enclosing) {
+  if (!enclosing || !CAPACITY_FN_RE.test(enclosing)) return false;
+  const stripped = line.replace(/\/\/.*$/, '').trim();
+  const tail = stripped.replace(/^return\s+/, '').replace(/;\s*$/, '');
+  return tail === matchValue;
+}
+
+// The AND guard for wrapping-capacity-call: fire only when
+// the call result feeds a capacity or growth decision (legs
+// a1-a3) AND the receiver is not a small literal. `match` is
+// the regex match (group 1 is the receiver), `line` the full
+// source line, `enclosing` the G-09 enclosing function name
+// (or null).
+function wrappingCapacityCallGuard(match, line, enclosing) {
+  const capacityFeeding = assignedToCapacityName(line, match.index)
+    || isAllocationArgument(line, match.index)
+    || isCapacityFnTail(line, match[0], enclosing);
+  return capacityFeeding && !isSmallLiteral(match[1]);
+}
+
 // pattern id -> { label, regex (global), vulnerability_type,
 // severity, cwe_id, title, impact, remediation }.
 // 'integer overflow' has no dedicated evidence-checklist class
@@ -140,6 +325,17 @@ const PATTERNS = [
     cwe_id: 'CWE-190',
     impact: 'An overflow in an allocation-sizing argument can produce a capacity smaller than the amount actually written or used.',
     remediation: 'Use checked_add / saturating_add / wrapping_add (or the matching checked/saturating/wrapping form for the operator) and validate the size before allocating.',
+  },
+  {
+    id: 'wrapping-capacity-call',
+    label: 'wrapping capacity call via next_power_of_two',
+    regex: new RegExp(`(${NEXT_POWER_OF_TWO_RECEIVER})\\.next_power_of_two\\s*\\(\\s*\\)`, 'g'),
+    vulnerability_type: 'integer overflow',
+    severity: 'medium',
+    cwe_id: 'CWE-190',
+    impact: 'A next_power_of_two() call wraps silently to 0 for a sufficiently large input in release mode; when the result feeds a capacity or growth decision, the caller can allocate or grow by 0 and (for a non-empty collection) loop forever.',
+    remediation: 'Use checked_next_power_of_two and handle the None case, or validate the size before allocating or growing.',
+    guard: wrappingCapacityCallGuard,
   },
 ];
 
@@ -272,7 +468,9 @@ function scanRecord(record, tool) {
   const functionSpans = parseRustFunctionSpans(record.content);
   // Comment spans, computed once per record: a
   // bracket-arithmetic match whose opening bracket sits
-  // inside one does not fire (round 164, G-13).
+  // inside one does not fire (round 164, G-13), and neither
+  // does a wrapping-capacity-call match whose call starts
+  // inside one (round 166, G-15).
   const commentSpans = rustCommentSpans(record.content);
   const seen = new Set();
   const rawFindings = [];
@@ -286,7 +484,11 @@ function scanRecord(record, tool) {
       pattern.regex.lastIndex = 0;
       let match;
       while ((match = pattern.regex.exec(line)) !== null) {
-        if (pattern.id === 'bracket-arithmetic' && matchStartsInComment(commentSpans[index], match.index)) {
+        if ((pattern.id === 'bracket-arithmetic' || pattern.id === 'wrapping-capacity-call')
+          && matchStartsInComment(commentSpans[index], match.index)) {
+          continue;
+        }
+        if (pattern.guard && !pattern.guard(match, line, enclosing)) {
           continue;
         }
         const value = match[0];

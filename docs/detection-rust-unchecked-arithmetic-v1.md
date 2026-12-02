@@ -2,14 +2,15 @@
 
 `sentinel detect --detector rust-unchecked-arithmetic` scans
 the `content` string of an operator-supplied local input record
-for arithmetic in two directly risky contexts — inside square
-brackets (index / repeat-count) and as an allocation-sizing
-argument — and reports one finding per distinct site. It is
-part of the first Rust detector family: there is no Rust
-toolchain in this VM (no cargo/rustc), so the detector is a
-line-based regex scan in the shape dangerous-call proved in
-round 87 — no parser, no type information, no execution of the
-scanned code.
+for arithmetic in three directly risky contexts — inside square
+brackets (index / repeat-count), as an allocation-sizing
+argument, and as a wrapping capacity call
+(`next_power_of_two`, round 166, G-15) — and reports one
+finding per distinct site. It is part of the first Rust
+detector family: there is no Rust toolchain in this VM (no
+cargo/rustc), so the detector is a line-based regex scan in the
+shape dangerous-call proved in round 87 — no parser, no type
+information, no execution of the scanned code.
 
 ## Deliberate scope narrowing — read this first
 
@@ -19,7 +20,7 @@ of scope until a parser / type layer exists. Flagging every
 `+` would drown the operator in noise: in debug builds Rust
 already panics on overflow, and in release builds it wraps —
 either way, plain addition on its own is not evidence of a
-bug. Only two contexts are flagged, where the overflow risk
+bug. Only three contexts are flagged, where the overflow risk
 is direct:
 
 - (a) arithmetic inside square brackets — an index or a
@@ -28,7 +29,18 @@ is direct:
 - (b) arithmetic as an argument sizing an allocation
   (`with_capacity` / `reserve` / `resize` / `repeat`), where
   an overflow produces a capacity smaller than the amount
-  actually written or used.
+  actually written or used;
+- (c) a wrapping capacity call — `.next_power_of_two()` —
+  where the overflow risk is the call itself: it wraps
+  silently to 0 for a large input in release mode, and a
+  caller that then grows by that capacity can loop forever
+  (RUSTSEC-2019-0033: `http` HeaderMap `reserve` grew with
+  `next_power_of_two()`). The call fires only under the AND
+  guard below, never bare: a bare call on a small literal is
+  harmless, and a bare call on a runtime value in an assert
+  or a log line is only observed, never fed to a capacity —
+  neither fires, because the wrap is dangerous only when
+  the result drives growth.
 
 Checked arithmetic (`checked_add`, `saturating_add`,
 `wrapping_mul`, and friends) is explicitly NOT flagged: the
@@ -67,12 +79,13 @@ operator already handled the overflow.
 
 ## Pattern table
 
-Two patterns, each matched per line with a global regex.
+Three patterns, each matched per line with a global regex.
 
 | pattern id | matches | class | severity | CWE |
 |---|---|---|---|---|
 | `bracket-arithmetic` | arithmetic inside `[...]`, e.g. `arr[i + 1]`, `buf[offset - 1]`, `v[a * b]`, `data[idx + len]`, `vec![0; n + 1]` | integer overflow | medium | CWE-190 |
 | `allocation-arithmetic` | arithmetic in a sizing call, e.g. `Vec::with_capacity(n + 1)`, `v.reserve(x * 2)`, `buf.resize(len + 1, 0)`, `s.repeat(n - 1)` | integer overflow | medium | CWE-190 |
+| `wrapping-capacity-call` | `.next_power_of_two()` under the AND guard (below), e.g. `wanted.next_power_of_two()` as the tail of `fn reserve` | integer overflow | medium | CWE-190 |
 
 `vec![0; n + 1]` is reported under `bracket-arithmetic`
 only: its argument sits in square brackets, not in a call's
@@ -85,11 +98,109 @@ Checked/saturating/wrapping arithmetic, bare indices
 repeat-counts without arithmetic (`vec![0; 10]`), and general
 arithmetic (`let x = a + b;`) do not match. A
 bracket-arithmetic match whose opening bracket sits inside
-a comment does not fire (round 164, G-13, below); an
-allocation-arithmetic match in a comment still fires, and a
-match in a string literal still fires for both patterns —
-the detector has no parser and cannot tell code from prose
-there, so such a match is a lead, never a verdict.
+a comment does not fire (round 164, G-13, below), and neither
+does a wrapping-capacity-call match whose call starts inside
+a comment (round 166, G-15); an allocation-arithmetic match
+in a comment still fires, and a match in a string literal
+still fires for all patterns — the detector has no parser and
+cannot tell code from prose there, so such a match is a lead,
+never a verdict.
+
+## Wrapping-capacity-call guard, kin, and noise review (round 166, G-15)
+
+- **Guard (AND).** A `.next_power_of_two()` call fires only
+  when (a) its result feeds a capacity or growth decision,
+  AND (b) its receiver is not a small literal. Both legs
+  are required. Leg (a) is any one of three regex-layer
+  signals: (a1) assigned to a variable or field whose name
+  contains `cap` / `capacity` / `size` / `grow` (substring
+  match, case-insensitive — a variable named `resize` would
+  fire; a compound assignment `cap += ...` does NOT count,
+  only a plain `=`); (a2) an argument of an allocation call
+  (`with_capacity` / `reserve` / `resize` / `repeat`); (a3)
+  the tail or `return` expression of a function whose name
+  contains `reserve` / `capacity` / `grow` (the enclosing
+  function comes from G-09). Leg (a) alone never fires, and
+  leg (b) alone never fires. Leg (b): "small literal" is a
+  decimal or hex integer literal with value < 1024, optional
+  underscores and primitive-type suffix (`8usize`, `0x10`),
+  optionally wrapped in one pair of parentheses; an
+  identifier, a field access, a call result, a parenthesised
+  expression, or an octal/binary literal is not a small
+  literal. The receiver is the first capture group of the
+  pattern regex: a parenthesised expression, or a base (hex
+  literal, decimal literal with optional type suffix, or an
+  identifier with an optional call argument list) plus
+  `.field` / `.method(...)` segments. The gap plan proposed
+  the OR of the two legs; the coordinator second pass
+  narrowed it to AND (see the noise review below): the OR
+  count on the clean sample was 5 against a target of at
+  most 2, and the three OR-only findings were pure noise —
+  the wrapped value never feeds a capacity, so the wrap is
+  harmless there. AND still satisfies the gap plan's guard
+  sentence as a necessary condition — firing requires (a
+  AND b), which implies (a OR b) — and it is the form that
+  meets the plan's measurable target. The wrap is dangerous
+  only when the result drives growth; AND encodes exactly
+  that.
+- **Kin decision (conscious).** Only `next_power_of_two`
+  is in the pattern. `checked_next_power_of_two` returns
+  Option, so the caller handles the overflow explicitly —
+  it is NOT flagged, and the dot-call regex cannot match it
+  anyway (the dot is followed by `checked_`, not by
+  `next_power_of_two`). There is no `saturating_` /
+  `wrapping_next_power_of_two` in std, so no other kin
+  exists to decide on. The path form
+  `usize::next_power_of_two()` (`::`, not `.`) is not
+  matched: the flaw in the wild uses method syntax, and the
+  corpus file's header comment mentions the `::` form only
+  (verified by probe: the raw regex over
+  `http-reserve-overflow.rs` matches exactly once, line 17).
+- **Noise review (before the pattern landed).** Counted on
+  the clean sample
+  `tests/fixtures/rust-next-power-of-two-clean.rs` (a fresh
+  file, not a corpus file) with the probe
+  `/tmp/r166-noise-probe.cjs`: raw matches 6, OR guard 5,
+  AND guard 2. The OR count EXCEEDS the gap-plan target of
+  at most 2 findings on the clean sample, so the
+  coordinator second pass narrowed the guard to AND — AND
+  is the shipped behavior, yielding exactly the two
+  findings below. The five OR findings, one by one (the
+  first three fire under OR only; the last two fire under
+  AND as shipped):
+
+  | line | match | why it fires | verdict |
+  |---|---|---|---|
+  | 47 | `TABLE_SIZE.next_power_of_two()` | receiver is a constant, not a literal — leg (b) only | noise (value only returned, never fed to a capacity) — suppressed under AND |
+  | 54 | `n.next_power_of_two()` | assert use, runtime receiver — leg (b) only | noise (value only observed) — suppressed under AND |
+  | 56 | `n.next_power_of_two()` | log use, runtime receiver — leg (b) only | noise (value only observed) — suppressed under AND |
+  | 63 | `wanted.next_power_of_two()` | assigned to `cap` — legs (a1) + (b) | residual noise (indistinguishable from the flaw shape) |
+  | 71 | `n.next_power_of_two()` | argument of `with_capacity` — legs (a2) + (b) | residual noise (indistinguishable from the flaw shape) |
+
+  Suppressed on the same sample: `8usize.next_power_of_two()`
+  (small literal, no capacity-feeding) and
+  `n.checked_next_power_of_two()` (checked kin, never
+  matched). The corpus file still fires under AND (line 17
+  satisfies both legs: receiver `wanted` is not a small
+  literal, and the call is the tail expression of `fn
+  reserve`).
+- **Measured effect** (Builder A, independent re-runs):
+  baseline harness before → after: overall recall 81.8%
+  (9/11) → 90.9% (10/11), Rust 66.7% (2/3) → 100% (3/3),
+  Solidity 85.7% (6/7) and js 1/1 unchanged; the only label
+  that changed is `rust-RUSTSEC-2019-0033` (no-finding →
+  caught, name-text path, line 17, finding
+  `rust-unchecked-arithmetic-fc9c1102444ca47a`). Override run
+  `--detector rust-unchecked-arithmetic`: 1/24 → 2/24
+  (transpose + http-reserve caught; `dvd-naive-receiver`
+  still missed with reason `language-mismatch`). Clean-set
+  FP re-run, 118 files / 5,546 invocations (47 detectors):
+  findings 30 → 30, FP rate 0.54 → 0.54 per 100 invocations,
+  skipped 2,950 → 2,950 — per-detector, per-target, and
+  per-finding identical before/after (diff of the raw JSON
+  outputs is empty); `rust-unchecked-arithmetic` 0 findings
+  on the `.sol` set, as expected (the language gate refuses
+  them).
 
 ## Language gate and comment exclusion (round 164, G-13)
 
@@ -113,18 +224,21 @@ there, so such a match is a lead, never a verdict.
   NOT wired in the harness: setting it would change the
   other detectors' own language refusals on cross-family
   files, and the filename signal alone engages the gate.
-- **Comment exclusion** (bracket-arithmetic only): a match
-  whose opening bracket sits inside a `//` line comment
-  (including `///` doc comments) or a `/* ... */` block
-  comment, spanning lines, does not fire. The scan is
-  string-aware — `//` inside a string literal never starts
-  a comment, and a lifetime (`'a`, `'static`) never starts
-  a char literal — mirroring the line blanker in
+- **Comment exclusion** (bracket-arithmetic and
+  wrapping-capacity-call): a match whose opening bracket (or
+  call start) sits inside a `//` line comment (including
+  `///` doc comments) or a `/* ... */` block comment,
+  spanning lines, does not fire. The scan is string-aware —
+  `//` inside a string literal never starts a comment, and a
+  lifetime (`'a`, `'static`) never starts a char literal —
+  mirroring the line blanker in
   `src/detection/rust-enclosing-function.js`. Only the match
   start decides: a bracket that opens in code still fires
   even when a comment follows inside the brackets.
   Allocation-arithmetic matches in comments and matches in
-  string literals stay out of scope for this round.
+  string literals stay out of scope for this round. The
+  wrapping-capacity-call half of the exclusion is round 166,
+  G-15; the bracket-arithmetic half is round 164, G-13.
 - **Measured effect** (Builder A, independent re-runs):
   baseline harness unchanged — overall recall 80.0% (8/10),
   Solidity 85.7% (6/7), Rust 66.7% (2/3); override run
@@ -152,11 +266,12 @@ there, so such a match is a lead, never a verdict.
   SHA-256
   (`rust-unchecked-arithmetic:<pattern>:<line>:<column>:<match>`).
 - `title`: `Rust <label> in supplied text`, where `<label>`
-  is `arithmetic inside square brackets` or `arithmetic in
-  allocation sizing`.
+  is `arithmetic inside square brackets`, `arithmetic in
+  allocation sizing`, or `wrapping capacity call via
+  next_power_of_two`.
 - `vulnerability_type` / `severity` / `cwe_id`: per the
   pattern table (`integer overflow` / `medium` / `CWE-190`
-  for both patterns). `confidence` is always `potential`.
+  for all three patterns). `confidence` is always `potential`.
 - `proof_of_concept`: `Matched <pattern> at line <n>,
   column <c>: <match>` — the matched text only, never the
   whole source line (the line could hold adjacent sensitive
@@ -197,8 +312,10 @@ there, so such a match is a lead, never a verdict.
   the detector cannot tell a `u8` from a `usize`; comments
   match like code for allocation-arithmetic (bracket
   arithmetic in comments does not fire since round 164,
-  G-13). Triage stays the operator's job, and the validator's
-  `false_positive` verdict is the mechanism.
+  G-13, and wrapping-capacity-call matches in comments do
+  not fire since round 166, G-15). Triage stays the
+  operator's job, and the validator's `false_positive`
+  verdict is the mechanism.
 - **No data flow.** Whether the index or the allocation size
   is derived from untrusted input is the operator's
   verification step, not the detector's.
@@ -215,7 +332,7 @@ module's choice).
 
 ## Limits
 
-- Two patterns, two contexts only. General arithmetic
+- Three patterns, three contexts only. General arithmetic
   (`let x = a + b;`) is DELIBERATELY out of scope (see the
   scope section above) until a parser / type layer exists;
   `unsafe` blocks, `transmute`, `static mut`, and

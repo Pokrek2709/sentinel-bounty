@@ -301,7 +301,7 @@ test('rust-unchecked-arithmetic: checked arithmetic, plain arithmetic, and bare 
     const result = scan(lookalike);
     assert.equal(result.findings.length, 0, lookalike);
   }
-  assert.equal(PATTERNS.length, 2, 'the documented pattern set');
+  assert.equal(PATTERNS.length, 3, 'the documented pattern set');
 });
 
 test('rust-unchecked-arithmetic: a finding inside a function carries enclosing_function and names it in the description', () => {
@@ -372,4 +372,234 @@ test('rust-unchecked-arithmetic G-13: the comment exclusion covers bracket-arith
   const stringed = scan('let s = "[i + 1]";', DEFAULTS, { filename: 'x.rs' });
   assert.equal(stringed.findings.length, 1);
   assert.equal(stringed.findings[0].evidence[0].pattern, 'bracket-arithmetic');
+});
+
+// --- wrapping-capacity-call (round 166, G-15) ---
+
+const CORPUS_RESERVE = [
+  'pub fn reserve(current_cap: usize, additional: usize) -> usize {',
+  '    let wanted = current_cap + additional;',
+  '    wanted.next_power_of_two()',
+  '}',
+].join('\n');
+
+test('rust-unchecked-arithmetic G-15: the corpus shape fires — wanted.next_power_of_two() as the tail of fn reserve', () => {
+  const result = scan(CORPUS_RESERVE, DEFAULTS, { filename: 'x.rs' });
+  assert.equal(result.findings.length, 1, 'the line-14 addition is general arithmetic and stays out of scope; only the line-17 call fires');
+  const finding = result.findings[0];
+  assert.equal(finding.evidence[0].pattern, 'wrapping-capacity-call');
+  assert.equal(finding.evidence[0].line, 3);
+  assert.equal(finding.evidence[0].column, 5);
+  assert.equal(finding.evidence[0].match, 'wanted.next_power_of_two()');
+  assert.equal(finding.evidence[0].enclosing_function, 'reserve');
+  assert.match(finding.description, /inside function `reserve`/);
+  assert.equal(finding.vulnerability_type, 'integer overflow');
+  assert.equal(finding.severity, 'medium');
+  assert.equal(finding.cwe_id, 'CWE-190');
+  assert.equal(finding.finding_id, findingIdFor('wrapping-capacity-call', 3, 5, 'wanted.next_power_of_two()'));
+});
+
+test('rust-unchecked-arithmetic G-15: the real corpus file yields exactly one finding, on line 17', () => {
+  const content = fs.readFileSync(
+    path.join(__dirname, '..', 'corpus', 'rust', 'RUSTSEC-2019-0033', 'http-reserve-overflow.rs'),
+    'utf8',
+  );
+  const result = rustUncheckedArithmeticDetector(
+    { content, filename: 'http-reserve-overflow.rs' },
+    DEFAULTS,
+  );
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.skipped, 0);
+  const finding = result.findings[0];
+  assert.equal(finding.evidence[0].pattern, 'wrapping-capacity-call');
+  assert.equal(finding.evidence[0].line, 17);
+  assert.equal(finding.evidence[0].column, 5);
+  assert.equal(finding.evidence[0].match, 'wanted.next_power_of_two()');
+  assert.equal(finding.evidence[0].enclosing_function, 'reserve');
+  // The header comment's `usize::next_power_of_two()` (`::`,
+  // not `.`) never matches the dot-call pattern — verified
+  // here end to end, not assumed.
+  assert.equal(finding.finding_id, findingIdFor('wrapping-capacity-call', 17, 5, 'wanted.next_power_of_two()'));
+});
+
+test('rust-unchecked-arithmetic G-15: guard leg (a1) — assigned to a cap/capacity/size/grow name fires', () => {
+  const cases = [
+    ['let cap = wanted.next_power_of_two();', 'wanted.next_power_of_two()'],
+    ['let capacity = n.next_power_of_two();', 'n.next_power_of_two()'],
+    ['let size = n.next_power_of_two();', 'n.next_power_of_two()'],
+    ['let mut grow = n.next_power_of_two();', 'n.next_power_of_two()'],
+    ['let cap: usize = n.next_power_of_two();', 'n.next_power_of_two()'],
+    ['self.cap = n.next_power_of_two();', 'n.next_power_of_two()'],
+  ];
+  for (const [code, match] of cases) {
+    const result = scan(code, DEFAULTS, { filename: 'x.rs' });
+    assert.equal(result.findings.length, 1, code);
+    assert.equal(result.findings[0].evidence[0].pattern, 'wrapping-capacity-call');
+    assert.equal(result.findings[0].evidence[0].match, match);
+  }
+  // A plain assignment to an unrelated name does NOT fire
+  // under the AND guard: leg (a) fails (assigned to `n`,
+  // not a capacity name) even though the receiver is not a
+  // small literal. Leg (b) alone never fires.
+  const unrelated = scan('let n = wanted.next_power_of_two();', DEFAULTS, { filename: 'x.rs' });
+  assert.equal(unrelated.findings.length, 0);
+});
+
+test('rust-unchecked-arithmetic G-15: guard leg (a2) — an argument of an allocation call fires, exactly once', () => {
+  for (const code of [
+    'Vec::with_capacity(n.next_power_of_two())',
+    'v.reserve(n.next_power_of_two())',
+    'buf.resize(n.next_power_of_two(), 0)',
+    's.repeat(n.next_power_of_two())',
+  ]) {
+    const result = scan(code, DEFAULTS, { filename: 'x.rs' });
+    assert.equal(result.findings.length, 1, `${code} — the allocation pattern needs an operator, so only wrapping-capacity-call fires`);
+    assert.equal(result.findings[0].evidence[0].pattern, 'wrapping-capacity-call');
+  }
+  // The allocation call AFTER the call does not count: the
+  // call is not its argument, and no other leg holds, so
+  // under the AND guard nothing fires.
+  const after = scan('let x = wanted.next_power_of_two(); v.reserve(10);', DEFAULTS, { filename: 'x.rs' });
+  assert.equal(after.findings.length, 0);
+});
+
+test('rust-unchecked-arithmetic G-15: guard leg (a3) — a small literal as the tail of a reserve/capacity/grow function does NOT fire under AND', () => {
+  // Under the AND guard leg (a) alone never fires: the small
+  // literal fails leg (b), so the call stays suppressed even
+  // when it is the tail of a capacity function — the value is
+  // a deterministic constant, not a runtime wrap risk.
+  const inReserve = scan('fn reserve() -> usize {\n    8usize.next_power_of_two()\n}', DEFAULTS, { filename: 'x.rs' });
+  assert.equal(inReserve.findings.length, 0);
+  const inGrow = scan('fn grow_buffer(n: usize) -> usize {\n    return 8usize.next_power_of_two();\n}', DEFAULTS, { filename: 'x.rs' });
+  assert.equal(inGrow.findings.length, 0, 'the explicit return form counts as a tail expression, but leg (b) still fails');
+  // A runtime receiver as the tail of a reserve function fires
+  // (both legs hold) — the corpus shape.
+  const inReserveVar = scan('fn reserve(n: usize) -> usize {\n    n.next_power_of_two()\n}', DEFAULTS, { filename: 'x.rs' });
+  assert.equal(inReserveVar.findings.length, 1);
+  assert.equal(inReserveVar.findings[0].evidence[0].enclosing_function, 'reserve');
+  // The same small literal as the tail of an unrelated
+  // function stays suppressed.
+  const inCompute = scan('fn compute() -> usize {\n    8usize.next_power_of_two()\n}', DEFAULTS, { filename: 'x.rs' });
+  assert.equal(inCompute.findings.length, 0);
+});
+
+test('rust-unchecked-arithmetic G-15: guard leg (b) — a small literal receiver is suppressed, and a non-small receiver without capacity-feeding is suppressed too', () => {
+  const suppressed = [
+    'let n = 8usize.next_power_of_two();',
+    'let n = 8.next_power_of_two();',
+    'let n = 1023usize.next_power_of_two();',
+    'let n = 0x10.next_power_of_two();',
+    'let n = (8).next_power_of_two();',
+    'let n = 1_000usize.next_power_of_two();',
+  ];
+  for (const code of suppressed) {
+    const result = scan(code, DEFAULTS, { filename: 'x.rs' });
+    assert.equal(result.findings.length, 0, code);
+  }
+  // 1024 is not < 1024, so it is not a small literal — but
+  // leg (a) fails here (assigned to `n`, no allocation call,
+  // no enclosing capacity function), so under the AND guard
+  // it still does not fire. Leg (b) alone never fires.
+  const boundary = scan('let n = 1024usize.next_power_of_two();', DEFAULTS, { filename: 'x.rs' });
+  assert.equal(boundary.findings.length, 0);
+  // A small literal feeding a capacity decision still does
+  // NOT fire under AND: leg (a) holds but leg (b) fails.
+  assert.equal(scan('let cap = 8usize.next_power_of_two();', DEFAULTS, { filename: 'x.rs' }).findings.length, 0);
+  assert.equal(scan('Vec::with_capacity(8usize.next_power_of_two())', DEFAULTS, { filename: 'x.rs' }).findings.length, 0);
+});
+
+test('rust-unchecked-arithmetic G-15: kin — checked_next_power_of_two never matches, even capacity-feeding', () => {
+  const cases = [
+    'let n = x.checked_next_power_of_two();',
+    'let cap = n.checked_next_power_of_two().unwrap_or(0);',
+    'Vec::with_capacity(n.checked_next_power_of_two().unwrap_or(0))',
+    'fn reserve(n: usize) -> usize {\n    n.checked_next_power_of_two().unwrap_or(0)\n}',
+  ];
+  for (const code of cases) {
+    const result = scan(code, DEFAULTS, { filename: 'x.rs' });
+    assert.equal(result.findings.length, 0, `${code} — the checked kin returns Option, so the overflow is handled explicitly`);
+  }
+});
+
+test('rust-unchecked-arithmetic G-15: receiver shapes — field access, call results, parenthesised expressions fire when capacity-feeding; :: path form never matches', () => {
+  // Each shape feeds a capacity decision (assigned to `cap`)
+  // with a non-small-literal receiver, so both AND legs hold.
+  for (const code of [
+    'let cap = self.cap.next_power_of_two();',
+    'let cap = x.len().next_power_of_two();',
+    'let cap = (a + b).next_power_of_two();',
+    'let cap = foo(bar).next_power_of_two();',
+  ]) {
+    const result = scan(code, DEFAULTS, { filename: 'x.rs' });
+    assert.equal(result.findings.length, 1, code);
+    assert.equal(result.findings[0].evidence[0].pattern, 'wrapping-capacity-call');
+  }
+  // The same shapes assigned to an unrelated name do NOT fire
+  // under AND: leg (a) fails.
+  for (const code of [
+    'let n = self.cap.next_power_of_two();',
+    'let n = x.len().next_power_of_two();',
+    'let n = (a + b).next_power_of_two();',
+  ]) {
+    const result = scan(code, DEFAULTS, { filename: 'x.rs' });
+    assert.equal(result.findings.length, 0, code);
+  }
+  // The path form uses `::`, not `.`, so the dot-call pattern
+  // never touches it.
+  assert.equal(scan('let n = usize::next_power_of_two(x);', DEFAULTS, { filename: 'x.rs' }).findings.length, 0);
+  assert.equal(scan('// usize::next_power_of_two() wraps', DEFAULTS, { filename: 'x.rs' }).findings.length, 0);
+});
+
+test('rust-unchecked-arithmetic G-15: comment exclusion covers wrapping-capacity-call — code around a comment still fires', () => {
+  for (const line of [
+    '// wanted.next_power_of_two()',
+    '/// wanted.next_power_of_two()',
+    '/* wanted.next_power_of_two() */',
+    '// let cap = wanted.next_power_of_two();',
+  ]) {
+    const result = scan(line, DEFAULTS, { filename: 'x.rs' });
+    assert.equal(result.findings.length, 0, line);
+    assert.equal(result.skipped, 0, line);
+  }
+  const multiLine = '/*\nwanted.next_power_of_two()\n*/';
+  assert.equal(scan(multiLine, DEFAULTS, { filename: 'x.rs' }).findings.length, 0);
+  // A match whose call starts in code fires even with a
+  // trailing comment.
+  assert.equal(scan('let cap = wanted.next_power_of_two(); // grow', DEFAULTS, { filename: 'x.rs' }).findings.length, 1);
+});
+
+test('rust-unchecked-arithmetic G-15: the language gate does not block the pattern on .rs input and refuses .sol input', () => {
+  const rust = rustUncheckedArithmeticDetector(
+    { content: 'let cap = wanted.next_power_of_two();', filename: 'x.rs', language: 'rust' },
+    DEFAULTS,
+  );
+  assert.equal(rust.findings.length, 1);
+  assert.equal(rust.skipped, 0);
+  const sol = rustUncheckedArithmeticDetector(
+    { content: 'let cap = wanted.next_power_of_two();', filename: 'x.sol' },
+    DEFAULTS,
+  );
+  assert.equal(sol.findings.length, 0);
+  assert.equal(sol.skipped, 1);
+  assert.match(sol.errors[0], /language-mismatch/);
+});
+
+test('rust-unchecked-arithmetic G-15: noise review — the clean fixture yields exactly the two AND-guarded findings', () => {
+  const content = fs.readFileSync(
+    path.join(__dirname, 'fixtures', 'rust-next-power-of-two-clean.rs'),
+    'utf8',
+  );
+  const result = rustUncheckedArithmeticDetector({ content, filename: 'rust-next-power-of-two-clean.rs' }, DEFAULTS);
+  assert.equal(result.findings.length, 2, 'AND guard: only the two capacity-feeding uses on runtime values — the constant, assert, and log uses stay silent, as do the small literal and the checked kin');
+  assert.equal(result.skipped, 0);
+  const byLine = {};
+  for (const finding of result.findings) {
+    assert.equal(finding.evidence[0].pattern, 'wrapping-capacity-call');
+    byLine[finding.evidence[0].line] = finding.evidence[0];
+  }
+  assert.deepEqual(Object.keys(byLine).map(Number).sort((a, b) => a - b), [63, 71]);
+  assert.equal(byLine[63].match, 'wanted.next_power_of_two()');
+  assert.equal(byLine[63].enclosing_function, 'grow_buffer');
+  assert.equal(byLine[71].match, 'n.next_power_of_two()');
+  assert.equal(byLine[71].enclosing_function, 'reserve_more');
 });
