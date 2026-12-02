@@ -216,3 +216,27 @@ test('rounding: non-object input throws DETECTOR_INVALID_INPUT (round 110)', () 
   assert.throws(() => detect(null), /DETECTOR_INVALID_INPUT/);
   assert.throws(() => detect('nope'), /DETECTOR_INVALID_INPUT/);
 });
+
+// --- round 144: emit-only sites are not findings --------------------------
+
+test('rounding: division before multiplication used only in an emit is not flagged (round 144)', () => {
+  // The Merkl `_revokeTree` epoch floor: the truncated value flows
+  // only into the event log, never into state or funds.
+  const result = run(contract(`
+  event TreeUpdated(bytes32 merkleRoot, string ipfsHash, uint256 endOfPeriod);
+  function revokeTree(uint32 epochDuration) external {
+    emit TreeUpdated(bytes32(0), "", (uint48(block.timestamp) / epochDuration) * epochDuration);
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('rounding: emit-only suppression is per site — a state-write site in the same function is still flagged (round 144)', () => {
+  const result = run(contract(`
+  event TreeUpdated(bytes32 merkleRoot, string ipfsHash, uint256 endOfPeriod);
+  function revokeTree(uint256 a, uint256 b, uint32 epochDuration) external {
+    total = a / b * 2;
+    emit TreeUpdated(bytes32(0), "", (uint48(block.timestamp) / epochDuration) * epochDuration);
+  }`));
+  assert.equal(result.findings.length, 1);
+  assert.match(result.findings[0].evidence[0].multiplication, /\(a \/ b\) \* 2/);
+});

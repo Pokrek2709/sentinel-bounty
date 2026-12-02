@@ -128,7 +128,7 @@ function usage() {
     '  sentinel report stats <report.json> [--json]',
     '  sentinel report render <report.json> --format markdown|json|html|csv|summary|jsonl [--out <file>]',
     '  sentinel report-diff <old-report.json> <new-report.json> [--format markdown|json] [--out <diff.md>]',
-    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|all-js|tainted-pickle|tainted-include|tainted-unserialize|tainted-py-command-execution|tainted-py-eval-exec|tainted-php-command-execution|tainted-php-file-upload|tainted-php-sql-injection|tainted-py-ssrf|tainted-php-path-traversal|solidity-unchecked-erc20-transfer|tainted-py-xpath|rust-unwrap-expect|rust-unsafe-block|rust-transmute|rust-static-mut|rust-unchecked-arithmetic|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
+    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|all-js|tainted-pickle|tainted-include|tainted-unserialize|tainted-py-command-execution|tainted-py-eval-exec|tainted-php-command-execution|tainted-php-file-upload|tainted-php-sql-injection|tainted-py-ssrf|tainted-php-path-traversal|solidity-unchecked-erc20-transfer|tainted-py-xpath|rust-unwrap-expect|rust-unsafe-block|rust-transmute|rust-static-mut|rust-unchecked-arithmetic|tainted-py-ldap|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
     '  sentinel verify-install [--state-dir <path>] [--skill-dir <path>] [--fix]',
     '',
     'The checker performs no network requests and does not invoke security tools.',
@@ -1799,6 +1799,16 @@ async function runDetect(args) {
   // sinks (`lxml.etree.XPath`, `elementpath.select`)
   // (CWE-643), one finding per sink site, never
   // carrying a literal value;
+  // `tainted-py-ldap` (round 144) is the forty-sixth
+  // real detector and the SIXTH PYTHON detector — it
+  // runs a separate taint analysis over the Python
+  // subset AST, NOT the JavaScript taint engine,
+  // flagging tainted data reaching LDAP search sinks
+  // on a connection object
+  // (`ldap3.Connection.search`, python-ldap `search` /
+  // `search_s` / `search_st` / `search_ext` /
+  // `search_ext_s`) (CWE-90), one finding per sink
+  // site, never carrying a literal value;
   // `rust-unwrap-expect` (round 143) is the forty-first
   // real detector and the FIRST RUST detector — a regex
   // scan over operator-supplied text (no parser, no

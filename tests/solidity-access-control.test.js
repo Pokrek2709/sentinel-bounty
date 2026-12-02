@@ -512,3 +512,74 @@ test('access-control: an assembly block does not hide a surrounding unguarded wr
   }`));
   assert.equal(f.evidence[0].operation.variable, 'owner');
 });
+
+// --- round 144: low-level calls on address(this) --------------------------
+
+test('access-control: a low-level call on address(this) alone is not a sensitive call (round 144)', () => {
+  // The Symbiotic `deallocatable` self-call: value moves to the
+  // contract itself, never out of it, and the function writes no state.
+  const result = run(contract(`
+  function deallocatable() public returns (uint256) {
+    (, bytes memory returnDataInternal) = address(this).call(abi.encodeCall(this.staticDelegateCall, (address(this), abi.encodeCall(this.__deallocateAll, ()))));
+    (bool success, bytes memory returnData) = abi.decode(returnDataInternal, (bool, bytes));
+    if (!success) revert();
+    return abi.decode(returnData, (uint256));
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: address(this).transfer alone is not a sensitive call (round 144)', () => {
+  const result = run(contract(`
+  function refundSelf() external {
+    address(this).transfer(1);
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a self-call does not hide a surrounding unguarded state write (round 144)', () => {
+  const f = finding(contract(`
+  function setOwner(address next) external {
+    address(this).call("");
+    owner = next;
+  }`));
+  assert.equal(f.evidence[0].operation.type, 'state-write');
+  assert.equal(f.evidence[0].operation.variable, 'owner');
+});
+
+test('access-control: address(this).delegatecall is still a sensitive call (round 144)', () => {
+  const f = finding(contract(`
+  function exec(bytes memory data) external {
+    address(this).delegatecall(data);
+  }`));
+  assert.equal(f.evidence[0].operation.type, 'delegatecall');
+});
+
+// --- round 144: `isEntity` is a role call ----------------------------------
+
+test('access-control: a function gated by a registry isEntity check is not flagged (round 144)', () => {
+  const result = run(contract(`
+  function setMaxNetworkLimit(uint96 identifier, uint256 amount) external {
+    if (!IRegistry(networkRegistry).isEntity(msg.sender)) revert NotNetwork();
+    owner = amount;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: require(isEntity(msg.sender)) is not flagged (round 144)', () => {
+  const result = run(contract(`
+  function setMaxNetworkLimit(uint96 identifier, uint256 amount) external {
+    require(IRegistry(networkRegistry).isEntity(msg.sender), "not network");
+    owner = amount;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: isEntity without msg.sender is NOT a guard (round 144)', () => {
+  const f = finding(contract(`
+  function setMaxNetworkLimit(address who, uint256 amount) external {
+    require(IRegistry(networkRegistry).isEntity(who), "not network");
+    owner = amount;
+  }`));
+  assert.equal(f.evidence[0].operation.type, 'state-write');
+  assert.equal(f.evidence[0].operation.variable, 'owner');
+});

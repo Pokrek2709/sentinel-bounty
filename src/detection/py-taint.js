@@ -98,6 +98,47 @@
 // SafeLoader gate, the `subprocess` shell=False gate)
 // runs before the judged-argument test.
 //
+// Method sinks (round 144): a detector whose sinks are
+// methods on a locally created object — `conn.search`
+// on an LDAP connection — cannot use the import-bound
+// member-chain rule, because the receiver is a local
+// name, not a module. The config's
+// `connectionConstructors` table ({ canonical
+// constructor: { method: { sink, argIndex, keywords } }
+// }) enables a minimal, opt-in method resolution: the
+// analyzer tracks, per state, which local names are
+// bound to a known constructor call
+// (`ldap3.Connection(...)`, `ldap.initialize(...)`,
+// including the from-import forms and aliases — `c =
+// conn` copies the binding), and a call `obj.method(...)`
+// is a sink only when `obj` is a bare name bound to one
+// of the constructors and `method` is in that
+// constructor's table. A bare `search(...)` with no
+// binding is NOT a sink (the name is too generic — the
+// same rule as a bare `get` in the SSRF detector).
+// Reassigning the name to anything else clears the
+// binding, so a name reused for a non-LDAP object does
+// not resolve. Module-level bindings are collected
+// before analysis (like the module aliases) and merged
+// after the module walk, so a connection created at
+// module level is visible inside functions; branch
+// joins keep a binding only when both branches agree.
+// Method sinks report kind 'tainted-arg' — the binding
+// proves the receiver IS a connection, but the judged
+// argument must still be tainted. Not modeled: a
+// connection passed as a function parameter (no
+// constructor call in scope), `self.conn.search(...)`
+// (an attribute receiver, not a bare name), a chained
+// constructor call (`ldap3.Connection(...).search(...)`),
+// and a method alias (`s = conn.search`).
+// A sink's judged argument may be named by several
+// keywords (the `filter` argument of an LDAP search is
+// `search_filter` in ldap3 and `filterstr` in
+// python-ldap); a hit may therefore carry `keywords`
+// (an array) instead of the single `keyword` — the
+// judged-argument selection tries the keywords in
+// order.
+//
 // Safety properties (tested, not assumed): a raw hit
 // carries only the sink name, position, and a taint chain
 // of IDENTIFIER NAMES, never a literal value or a source
@@ -205,6 +246,39 @@ function sinkCheckerFromTable(sinks) {
   };
 }
 
+// Build a checkSink function from a
+// connection-constructor table:
+// { 'canonical.Constructor': { method: { sink, argIndex,
+// keywords } } }.
+// Returns { sink, argIndex, keywords } for a call
+// `obj.method(...)` whose receiver is a BARE NAME bound
+// in state.objectBindings to one of the constructors and
+// whose method is in that constructor's table, or null.
+// A bare `search(...)` with no binding is NOT a sink —
+// the name is too generic to attribute without a
+// binding. An attribute receiver (`self.conn.search`)
+// is not resolved either: only a bare name is tracked
+// (see the module header's method-sink section).
+function methodSinkCheckerFromTable(connectionConstructors) {
+  return function checkSink(node, state) {
+    if (!node.func || node.func.type !== 'Attribute') return null;
+    const receiver = memberChain(node.func.value);
+    if (!receiver) return null;
+    const constructor = state.objectBindings.get(receiver);
+    if (!constructor) return null;
+    const methods = connectionConstructors[constructor];
+    if (!methods) return null;
+    const entry = methods[node.func.attr];
+    if (!entry) return null;
+    return {
+      sink: entry.sink,
+      argIndex: entry.argIndex || 0,
+      keyword: entry.keyword || null,
+      keywords: entry.keywords || null,
+    };
+  };
+}
+
 // --- Analyzer ------------------------------------------------------------
 
 // One analysis of a function body (or the module body):
@@ -214,12 +288,16 @@ function sinkCheckerFromTable(sinks) {
 // never alias each other's state.
 //
 // Config: { sinks, checkSink, sanitizerCalls,
-// sanitizerMethods, optionsGate } — see the module
-// header. `sinks` is the canonical sink table (used
-// for alias resolution); `checkSink` decides whether a
-// call node is a sink hit; `optionsGate(sink, node,
-// state)` returns true when a sink call is clean
-// (may be null when the detector has no gate).
+// sanitizerMethods, optionsGate, connectionConstructors }
+// — see the module header. `sinks` is the canonical
+// sink table (used for alias resolution); `checkSink`
+// decides whether a call node is a sink hit;
+// `optionsGate(sink, node, state)` returns true when a
+// sink call is clean (may be null when the detector has
+// no gate); `connectionConstructors` is the optional
+// method-resolution table (round 144 — absent for
+// detectors whose sinks resolve through import
+// bindings alone).
 class PyTaintAnalyzer {
   constructor(program, config) {
     this.program = program;
@@ -241,6 +319,14 @@ class PyTaintAnalyzer {
     // analyses see them. Flow-insensitive may-alias: a
     // name rebound in a branch keeps its sink binding.
     this.collectModuleAliases();
+    // Module-level connection-object bindings (`conn =
+    // ldap3.Connection(...)`), collected the same way so
+    // a connection created at module level is visible
+    // inside functions even before the module walk
+    // reaches the assignment (round 144; a no-op when
+    // the config has no connectionConstructors table).
+    this.connectionBindings = new Map();
+    this.collectModuleConnections();
     // Memoized function analyses: `${name}|${mask}` ->
     // { returnsTainted }. Findings are reported to the
     // global list as they are found (deduped by site).
@@ -313,6 +399,60 @@ class PyTaintAnalyzer {
     }
   }
 
+  // Module-level connection-object bindings from
+  // assignments (`conn = ldap3.Connection(...)`, `c =
+  // conn`), collected in source order before any
+  // analysis so function analyses see them. A no-op
+  // when the config has no connectionConstructors table.
+  // Flow-insensitive may-alias, like the module
+  // aliases above: a name rebound later keeps its
+  // connection binding here (the walk-time
+  // bindTargets rule clears it on reassignment).
+  collectModuleConnections() {
+    if (!this.config.connectionConstructors) return;
+    for (const stmt of this.program.body || []) {
+      if (stmt.type !== 'Assign' && stmt.type !== 'AnnAssign') continue;
+      const targets = stmt.type === 'Assign' ? stmt.targets : [stmt.target];
+      const value = stmt.value;
+      if (!value || targets.length !== 1) continue;
+      const target = targets[0];
+      if (!target || target.type !== 'Name') continue;
+      const probe = {
+        env: new Map(), bindings: this.bindings,
+        objectBindings: this.connectionBindings,
+        returnsTainted: false, functionName: '<module>',
+      };
+      const resolved = this.resolveConnectionTarget(value, probe);
+      if (resolved) this.connectionBindings.set(target.id, resolved);
+    }
+  }
+
+  // The canonical constructor a value expression
+  // resolves to when it creates a tracked connection
+  // object, or null. A call to a known constructor
+  // (`ldap3.Connection(...)`, including the from-import
+  // form `Connection(...)`) resolves to that
+  // constructor; a bare name resolves through the
+  // state's connection bindings (`c = conn` copies the
+  // binding). Anything else — including a call to an
+  // unknown function — is not a connection, so a
+  // reassignment to it clears the binding.
+  resolveConnectionTarget(node, state) {
+    if (!node || typeof node !== 'object') return null;
+    const constructors = this.config.connectionConstructors;
+    if (!constructors) return null;
+    if (node.type === 'Call') {
+      const chain = memberChain(node.func);
+      const resolved = resolveChain(chain, state.bindings);
+      if (resolved && Object.prototype.hasOwnProperty.call(constructors, resolved)) return resolved;
+      return null;
+    }
+    if (node.type === 'Name') {
+      return state.objectBindings.get(node.id) || null;
+    }
+    return null;
+  }
+
   // Import bindings declared inside one function body
   // (flow-insensitive: collected regardless of the branch
   // they sit in, exactly like the module-level table).
@@ -348,6 +488,7 @@ class PyTaintAnalyzer {
     const state = {
       env: new Map(),
       bindings: new Map(this.bindings),
+      objectBindings: new Map(this.connectionBindings),
       returnsTainted: false,
       functionName: fn ? fn.name : '<module>',
     };
@@ -359,6 +500,7 @@ class PyTaintAnalyzer {
     return {
       env: new Map(state.env),
       bindings: new Map(state.bindings),
+      objectBindings: new Map(state.objectBindings),
       returnsTainted: state.returnsTainted,
       functionName: state.functionName,
     };
@@ -370,6 +512,8 @@ class PyTaintAnalyzer {
   // branches agree on it (a disagreement is dropped
   // rather than misattributed); a tainted return in
   // either branch marks the function as returning taint.
+  // A connection-object binding follows the same
+  // agreement rule as an alias binding.
   joinStates(state, branches) {
     for (const branch of branches) {
       for (const [name, entry] of branch.env) {
@@ -380,6 +524,9 @@ class PyTaintAnalyzer {
       }
       for (const [name, target] of [...state.bindings]) {
         if (branch.bindings.get(name) !== target) state.bindings.delete(name);
+      }
+      for (const [name, target] of [...state.objectBindings]) {
+        if (branch.objectBindings.get(name) !== target) state.objectBindings.delete(name);
       }
       if (branch.returnsTainted) state.returnsTainted = true;
     }
@@ -401,6 +548,23 @@ class PyTaintAnalyzer {
     for (const [name, target] of moduleState.bindings) {
       if (!this.bindings.has(name)) this.bindings.set(name, target);
     }
+    // Connection bindings discovered or cleared during
+    // the module walk REPLACE the constructor-time
+    // collection: the walk is flow-sensitive (a
+    // module-level reassignment to a non-LDAP object
+    // clears the binding), so its final state is the
+    // accurate one for the fallback pass. The memo is
+    // cleared with it: a function analyzed during the
+    // module walk (an inter-procedural call) was
+    // memoized against the pre-merge bindings, and the
+    // fallback pass must re-analyze it against the
+    // merged ones. (Only the connection bindings
+    // change after the walk — import bindings and
+    // module aliases are fixed in the constructor — so
+    // the clear costs a re-analysis only when a
+    // connection binding moved.)
+    this.connectionBindings = new Map(moduleState.objectBindings);
+    this.memo.clear();
     // Fallback (the round-95 rule): every function is
     // analyzed once with ALL of its parameters tainted,
     // so a helper never called (or called only with
@@ -471,6 +635,18 @@ class PyTaintAnalyzer {
         if (taint.node) {
           const aliasTarget = this.resolveBindingTarget(taint.node, state);
           if (aliasTarget) state.bindings.set(target.id, aliasTarget);
+          // Connection-object binding (round 144):
+          // `conn = ldap3.Connection(...)` records the
+          // constructor; `c = conn` copies the binding;
+          // any other value CLEARS it, so a name reused
+          // for a non-LDAP object does not resolve.
+          // A no-op when the config has no
+          // connectionConstructors table.
+          if (this.config.connectionConstructors) {
+            const connTarget = this.resolveConnectionTarget(taint.node, state);
+            if (connTarget) state.objectBindings.set(target.id, connTarget);
+            else state.objectBindings.delete(target.id);
+          }
         }
         continue;
       }
@@ -810,7 +986,14 @@ class PyTaintAnalyzer {
       let judgedTaint = CLEAN;
       const judgedIndex = hit.argIndex || 0;
       if (node.args.length > judgedIndex) judgedTaint = argTaints[judgedIndex];
-      else if (hit.keyword) {
+      else if (hit.keywords) {
+        // A sink whose judged argument has several
+        // keyword spellings (round 144: an LDAP filter
+        // is `search_filter` in ldap3, `filterstr` in
+        // python-ldap) — the first present one wins.
+        const named = keywordTaints.find((kw) => hit.keywords.includes(kw.arg));
+        if (named) judgedTaint = named.taint;
+      } else if (hit.keyword) {
         const named = keywordTaints.find((kw) => kw.arg === hit.keyword);
         if (named) judgedTaint = named.taint;
       }
@@ -929,6 +1112,7 @@ module.exports = {
   resolveChain,
   sourceOfChain,
   sinkCheckerFromTable,
+  methodSinkCheckerFromTable,
   REQUEST_ATTRS,
   MAX_CALL_DEPTH,
   MAX_CONTENT_CHARS,

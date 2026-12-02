@@ -75,9 +75,17 @@ const ACCESS_MODIFIERS = new Set([
 // 128: Merkl's access-control manager exposes exactly
 // these, and `_onlyGovernor` / `_onlyGuardian` are built
 // on them.
+// `isEntity` joined in round 144: Symbiotic's network
+// registry exposes exactly this, and
+// `BaseDelegator.setMaxNetworkLimit` is gated on it (FP
+// corpus pattern 22). The name is generic — the same
+// name-based trade-off the set already accepts for
+// `isWhitelisted` et al.; a require / if-revert on
+// `isEntity(msg.sender)` IS a membership gate by
+// construction.
 const ROLE_CALLS = new Set([
   'hasRole', 'hasRoleOr', 'isAdmin', 'isAuthorized', 'isWhitelisted',
-  'isGovernor', 'isGovernorOrGuardian',
+  'isGovernor', 'isGovernorOrGuardian', 'isEntity',
 ]);
 
 // --- generic walkers -----------------------------------------------------

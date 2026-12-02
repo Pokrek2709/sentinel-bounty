@@ -118,11 +118,29 @@ function makeFinding({ division, multiplication, functionName, contractName }) {
 // anywhere an expression sits. Each `*` node is visited
 // once, so one finding per multiplication site with no
 // dedup step.
+//
+// EXCEPTION (round 144): a site inside an `emit`
+// argument is NOT a finding. The truncated value flows
+// only into the event log — never into state, never
+// into a transfer — so no funds can be lost to the
+// rounding (the Merkl `_revokeTree` epoch floor,
+// `(block.timestamp / epochDuration) * epochDuration`,
+// used only in the `TreeUpdated` event). The exclusion
+// is per site: a node inside an emit is one AST node,
+// so the same shape assigned to state or returned in
+// the same function is still flagged.
 function collectRoundingSites(fn) {
   const sites = [];
   if (!fn.body) return sites;
+  const emitNodes = new Set();
+  walkExpression(fn.body, (node) => {
+    if (node.type === 'EmitStatement') {
+      walkExpression(node.call, (inner) => emitNodes.add(inner));
+    }
+  });
   walkExpression(fn.body, (node) => {
     if (node.type !== 'BinaryExpression' || node.operator !== '*') return;
+    if (emitNodes.has(node)) return;
     for (const operand of [node.left, node.right]) {
       if (operand && operand.type === 'BinaryExpression' && operand.operator === '/') {
         sites.push({

@@ -1,0 +1,102 @@
+// Round 144 — false-positive regression corpus (Track A).
+//
+// Minimal reproductions of the 22 detector findings dismissed as false
+// positives in the three Track C audits (Merkl r129: 8, Ethena r138: 4,
+// Symbiotic r134: 10). One fixture per pattern in
+// tests/fixtures/fp-corpus/ (patterns 14 and 15 share one fixture —
+// the same function flagged by two detectors). The full table, with
+// the FP reason per pattern and the verdict per pattern, lives in
+// docs/fp-regression-corpus-v1.md.
+//
+// Two verdicts exist in this corpus, and the test asserts them
+// differently — deliberately, so nothing is hidden:
+//
+//   - suppressed: the round-144 narrowing in the detector suppresses
+//     the pattern, and the test asserts 0 findings. (Patterns 07, 14,
+//     and 22.)
+//   - known limitation: the pattern still flags, because the narrowing
+//     that would suppress it would also suppress true positives (the
+//     pattern is structurally indistinguishable from a real finding),
+//     or because the narrowing would need analysis the detector does
+//     not do. The test asserts the finding STILL EXISTS — exactly one
+//     finding, from the expected detector, on the expected function —
+//     so a future detector change that silently suppresses (or
+//     multiplies) it fails loudly here. The coordinator decides how
+//     these patterns are asserted long-term; this file pins current
+//     behavior until then. Never "fix" one of these tests by weakening
+//     a detector without the analysis in the doc.
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const IDS = { session_id: 'fp-corpus', target_id: 'fp-corpus', asset_id: 'fp-corpus' };
+const FIXTURE_DIR = path.join(__dirname, 'fixtures', 'fp-corpus');
+
+function load(name) {
+  return fs.readFileSync(path.join(FIXTURE_DIR, name), 'utf8');
+}
+
+function run(detectorName, content) {
+  const detect = require(`../src/detection/${detectorName}.js`);
+  const result = detect({ content, language: 'solidity', ...IDS });
+  assert.equal(result.skipped, 0, `fixture skipped by ${detectorName}: ${JSON.stringify(result.errors)}`);
+  assert.deepEqual(result.errors, []);
+  return result;
+}
+
+// [pattern, fixture, detector, expected function, verdict]
+// verdict 'suppressed' -> 0 findings; 'known limitation' -> exactly 1 finding.
+const CASES = [
+  // Merkl (r129) — 8
+  ['01', '01-access-control-distribution-creator-initialize.sol', 'solidity-access-control', 'initialize', 'known limitation'],
+  ['02', '02-access-control-accept-conditions.sol', 'solidity-access-control', 'acceptConditions', 'known limitation'],
+  ['03', '03-tx-origin-has-signed-whitelist.sol', 'solidity-tx-origin', 'modifier hasSigned', 'known limitation'],
+  ['04', '04-tx-origin-has-signed-signature.sol', 'solidity-tx-origin', 'modifier hasSigned', 'known limitation'],
+  ['05', '05-access-control-distributor-initialize.sol', 'solidity-access-control', 'initialize', 'known limitation'],
+  ['06', '06-access-control-dispute-tree.sol', 'solidity-access-control', 'disputeTree', 'known limitation'],
+  ['07', '07-rounding-revoke-tree.sol', 'solidity-rounding', '_revokeTree', 'suppressed'],
+  ['08', '08-tx-origin-distributor-claim.sol', 'solidity-tx-origin', '_claim', 'known limitation'],
+  // Ethena (r138) — 4
+  ['09', '09-access-control-set-delegated-signer.sol', 'solidity-access-control', 'setDelegatedSigner', 'known limitation'],
+  ['10', '10-access-control-remove-delegated-signer.sol', 'solidity-access-control', 'removeDelegatedSigner', 'known limitation'],
+  ['11', '11-access-control-cooldown-assets.sol', 'solidity-access-control', 'cooldownAssets', 'known limitation'],
+  ['12', '12-access-control-cooldown-shares.sol', 'solidity-access-control', 'cooldownShares', 'known limitation'],
+  // Symbiotic (r134) — 10
+  ['13', '13-access-control-accrue-interest.sol', 'solidity-access-control', 'accrueInterest', 'known limitation'],
+  ['14', '14-access-control-deallocatable.sol', 'solidity-access-control', 'deallocatable', 'suppressed'],
+  ['15', '14-access-control-deallocatable.sol', 'solidity-unchecked-call', 'deallocatable', 'known limitation'],
+  ['16', '16-access-control-decrease-limits.sol', 'solidity-access-control', 'decreaseLimits', 'known limitation'],
+  ['17', '17-access-control-request-redeem.sol', 'solidity-access-control', 'requestRedeem', 'known limitation'],
+  ['18', '18-access-control-set-receiver.sol', 'solidity-access-control', 'setReceiver', 'known limitation'],
+  ['19', '19-access-control-withdraw-to-acquire.sol', 'solidity-access-control', 'withdrawToAcquire', 'known limitation'],
+  ['20', '20-access-control-on-request-consumed.sol', 'solidity-access-control', 'onRequestConsumed', 'known limitation'],
+  ['21', '21-access-control-finalize-request.sol', 'solidity-access-control', 'finalizeRequest', 'known limitation'],
+  ['22', '22-access-control-set-max-network-limit.sol', 'solidity-access-control', 'setMaxNetworkLimit', 'suppressed'],
+];
+
+test('fp-corpus: the fixture directory holds exactly the 21 expected files', () => {
+  const expected = [...new Set(CASES.map((c) => c[1]))].sort();
+  const actual = fs.readdirSync(FIXTURE_DIR).filter((f) => f.endsWith('.sol')).sort();
+  assert.deepEqual(actual, expected);
+});
+
+for (const [num, file, detector, fn, verdict] of CASES) {
+  test(`fp-corpus pattern ${num}: ${detector} on ${file} (${verdict})`, () => {
+    const result = run(detector, load(file));
+    if (verdict === 'suppressed') {
+      assert.equal(result.findings.length, 0, `expected the r144 narrowing to suppress pattern ${num}, got ${result.findings.length} finding(s)`);
+      return;
+    }
+    // Known limitation: pin the current behavior exactly — one finding,
+    // from this detector, on this function. If a future detector change
+    // suppresses it, this test fails and the doc verdict must be
+    // revisited; it must never be "fixed" by deleting the case.
+    assert.equal(result.findings.length, 1, `expected pattern ${num} to still flag exactly once, got ${result.findings.length}`);
+    const finding = result.findings[0];
+    assert.equal(finding.discovery_tool, detector);
+    assert.equal(finding.evidence[0].function, fn);
+  });
+}

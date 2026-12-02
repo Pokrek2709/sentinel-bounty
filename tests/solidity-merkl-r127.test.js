@@ -20,10 +20,13 @@
 // benign in round 127), everything else 0. Distributor
 // — access-control 2 (initialize, disputeTree:
 // permissionless by design with a collateral deposit),
-// rounding 1 (_revokeTree: the intentional
-// floor-to-epoch, reviewed benign), tx-origin 1
-// (_claim: the OR-allowlist clause, reviewed benign),
-// everything else 0.
+// tx-origin 1 (_claim: the OR-allowlist clause, reviewed
+// benign), everything else 0. Rounding was 1 here
+// (_revokeTree: the intentional floor-to-epoch, reviewed
+// benign) until round 144, when the emit-only narrowing
+// suppressed it: the truncated value flows only into the
+// `TreeUpdated` event, never into state or funds (see
+// docs/fp-regression-corpus-v1.md, pattern 07).
 'use strict';
 
 const test = require('node:test');
@@ -117,11 +120,14 @@ test('merkl-r127: Distributor access-control is down to the 2 genuine candidates
 
 test('merkl-r127: Distributor other detectors match the round-127 manual review (round 128)', () => {
   const results = runAll(load('merkl-Distributor.sol'));
-  assert.deepEqual(functionsOf(results['solidity-rounding']), ['_revokeTree']);
+  // Round 144: the _revokeTree epoch floor is emit-only and no longer
+  // flagged — the rounding detector suppresses divide-before-multiply
+  // sites whose value flows only into an event log (see
+  // docs/fp-regression-corpus-v1.md, pattern 07).
+  assert.equal(results['solidity-rounding'].findings.length, 0, 'solidity-rounding');
   assert.deepEqual(functionsOf(results['solidity-tx-origin']), ['_claim']);
   for (const name of DETECTORS) {
-    if (name === 'solidity-access-control' || name === 'solidity-rounding'
-      || name === 'solidity-tx-origin') continue;
+    if (name === 'solidity-access-control' || name === 'solidity-tx-origin') continue;
     assert.equal(results[name].findings.length, 0, name);
   }
 });

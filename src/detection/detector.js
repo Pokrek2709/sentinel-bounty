@@ -103,6 +103,7 @@ const taintedPyCommandExecutionDetector = require('./tainted-py-command-executio
 const taintedPyEvalExecDetector = require('./tainted-py-eval-exec');
 const taintedPySsrfDetector = require('./tainted-py-ssrf');
 const taintedPyXpathDetector = require('./tainted-py-xpath');
+const taintedPyLdapDetector = require('./tainted-py-ldap');
 const rustUnwrapExpectDetector = require('./rust-unwrap-expect');
 const rustUnsafeBlockDetector = require('./rust-unsafe-block');
 const rustTransmuteDetector = require('./rust-transmute');
@@ -472,6 +473,18 @@ function runDetector(detector, input, defaults) {
 //     in py-taint.js, flagging tainted data reaching
 //     XPath evaluation sinks (CWE-643), source
 //     'tainted-py-xpath'.
+//   - 'tainted-py-ldap' -> the forty-sixth real detector
+//     (round 144), the SIXTH PYTHON detector — it runs
+//     a separate taint analysis over the Python subset
+//     AST (py-parser.js), NOT the JavaScript taint
+//     engine, sharing the same config-driven analyzer
+//     in py-taint.js (extended this round with minimal
+//     method resolution: connection-constructor
+//     bindings), flagging tainted data reaching LDAP
+//     search sinks on a connection object
+//     (`ldap3.Connection.search`, python-ldap `search` /
+//     `search_s` / `search_st` / `search_ext` /
+//     `search_ext_s`) (CWE-90), source 'tainted-py-ldap'.
 //   - 'rust-unwrap-expect' -> the forty-first real detector
 //     (round 143), the FIRST RUST detector — a regex scan
 //     over operator-supplied text (no parser, no toolchain),
@@ -530,6 +543,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'tainted-py-eval-exec') return { detector: taintedPyEvalExecDetector, source: 'tainted-py-eval-exec' };
   if (spec === 'tainted-py-ssrf') return { detector: taintedPySsrfDetector, source: 'tainted-py-ssrf' };
   if (spec === 'tainted-py-xpath') return { detector: taintedPyXpathDetector, source: 'tainted-py-xpath' };
+  if (spec === 'tainted-py-ldap') return { detector: taintedPyLdapDetector, source: 'tainted-py-ldap' };
   if (spec === 'rust-unwrap-expect') return { detector: rustUnwrapExpectDetector, source: 'rust-unwrap-expect' };
   if (spec === 'rust-unsafe-block') return { detector: rustUnsafeBlockDetector, source: 'rust-unsafe-block' };
   if (spec === 'rust-transmute') return { detector: rustTransmuteDetector, source: 'rust-transmute' };

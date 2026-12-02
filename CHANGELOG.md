@@ -8,6 +8,66 @@ v1.x tag line (see `docs/release-process-v1.md`).
 
 ## [Unreleased]
 
+### Round 144 — Python method resolution (`tainted-py-ldap`) + false-positive regression corpus (2026-12-02)
+
+Track A — detector precision. Approved by the user 2026-12-02 ~14:39 WIB
+("Jalankan") as part of the round 143–148 plan.
+
+- **New detector 46 — `tainted-py-ldap` (CWE-90, high).** The Python
+  LDAP detector deferred since round 139 (its canonical sinks are
+  methods on a locally constructed connection object) is delivered by
+  minimal method resolution in `src/detection/py-taint.js` (+198
+  lines, opt-in per detector via a `connectionConstructors` config;
+  `src/detection/py-parser.js` untouched): the analyzer tracks
+  bindings from `ldap3.Connection(...)` / `ldap.initialize(...)`
+  construction, follows alias copies, clears the binding on
+  reassignment, and joins branch state only on agreement, then
+  resolves `obj.method()` against the sink table. Sinks: ldap3
+  `Connection.search` (argument 1) and python-ldap `search`,
+  `search_s`, `search_st`, `search_ext`, `search_ext_s` (argument 2);
+  `search_filter` / `filterstr` / `filter` keywords are also judged.
+  Sanitizers: scalar sources, plus `escape_filter_chars` modeled as
+  a filter (not `escape_dn_chars`, which escapes DNs, not filters).
+  33 new tests (all passing), including out-of-scope pins: connection
+  as a function parameter, attribute receivers, chained constructors,
+  method aliases, and non-search operations. Registered in
+  `src/detection/detector.js`, `bin/sentinel.js`, and both copies of
+  `SKILL.md` (byte-identical). Detail: `docs/detection-tainted-py-ldap-v1.md`.
+  One doc line from round 139 is now stale (it said LDAP needed method
+  resolution) — noted here, to be corrected in a later round.
+- **False-positive regression corpus — 22 patterns, 3 suppressed,
+  19 pinned as known limitations.** All 22 detector findings
+  dismissed as false positives in the Merkl r129 (8), Ethena r138
+  (4), and Symbiotic r134 (10) audits were re-verified against the
+  audit docs, reproduced as minimal fixtures in
+  `tests/fixtures/fp-corpus/` (21 fixtures; pattern 13 needs no
+  fixture), and pinned by `tests/fp-regression.test.js` (23 tests).
+  No pattern turned out to be a missed real finding. Two safe
+  narrowings from the builder: rounding no longer flags a
+  divide-before-multiply inside an `emit` argument (pattern 07,
+  per-site, via the emit node) and access-control no longer flags
+  `.call` / `.transfer` / `.send` on `address(this)` (pattern 14;
+  `delegatecall` deliberately NOT exempted). A third narrowing from
+  the coordinator: `isEntity` joins `ROLE_CALLS` in the shared guard
+  module `src/detection/sol-guards.js` (pattern 22 — a require /
+  if-revert on `isEntity(msg.sender)` is a registry-membership gate
+  by construction; same name-based trade-off the set already accepts,
+  precedent round 128), with 3 regression tests pinning the guard and
+  its non-guard boundary. A fourth proposed narrowing was DEFERRED:
+  accepting the `!=` form of a role check in an if-revert guard
+  (pattern 20) is unsafe without enum resolution — `!= Whitelisted`
+  is a guard but `!= Blacklisted` is an anti-guard — and the safe
+  name-match refinement (compared identifier must equal the predicate
+  name minus its `is` prefix) is recorded in the corpus doc as the
+  design for a future round. The 19 known limitations are documented
+  with the analysis each would need (value-taint, fund-flow tracking,
+  cross-file resolution, enum resolution) and pinned so a future
+  change fails loudly. Detail: `docs/fp-regression-corpus-v1.md`.
+  The Merkl r127 test expectation changed by the rounding narrowing
+  (1 finding → 0) is intentional and commented.
+- **Suite: 2566 tests, 2561 pass, 0 fail, 5 skipped** (win32-only
+  skips). Detector count: 45 → 46.
+
 ### Round 143: Track A — five Rust regex detectors, layer 1 (40 → 45 detectors) (2026-12-02)
 
 - User decision 2 Dec ~14:39 WIB, "Jalankan" — the approved plan r143–r148 (`~/workspace/sentinel-bounty/plan-r143-r148.md`); round 143 is the first Rust layer. **No Rust toolchain in this VM** (cargo/rustc/semgrep/Docker not installed, verified 2 Dec), so all five detectors are regex scans over operator-supplied text, following the `dangerous-call` module pattern (deterministic `finding_id`, batch `{tool, results}`, `DETECTOR_INVALID_INPUT`, cap 100, `skipped` for bad records): `rust-unwrap-expect` (forty-first, FIRST Rust detector — `.unwrap()` / `.expect(` calls, CWE-754, medium), `rust-unsafe-block` (forty-second — `unsafe` blocks and `unsafe fn` / `extern` / `impl` / `trait`, CWE-693, medium), `rust-transmute` (forty-third — `transmute` / `transmute_copy` with an optional single-level turbofish, CWE-704, high; nested generics in a turbofish are a documented miss), `rust-static-mut` (forty-fourth — `static mut`, CWE-362, medium), `rust-unchecked-arithmetic` (forty-fifth — arithmetic inside brackets, `vec![0; n + 1]`, and inside allocation calls, `with_capacity` / `reserve` / `resize` / `repeat`, CWE-190, medium). **Deliberate narrowing, documented in each doc's Limits:** plain arithmetic such as `let x = a + b;` is out of scope — the regex layer cannot tell whether the operands can overflow. Every finding is confidence `potential`; each detector's `vulnerability_type` has no dedicated checklist, so findings resolve to the generic checklist (`proof_of_concept`, `evidence`, `steps_to_reproduce`).

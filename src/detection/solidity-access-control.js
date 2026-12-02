@@ -18,7 +18,9 @@
 //   - a write to a state variable (assignment, update,
 //     delete), or
 //   - an external fund-moving call (.call / .transfer /
-//     .send on any receiver), or
+//     .send on any receiver except `address(this)` — a
+//     call to the contract itself moves value to itself,
+//     never out of it; round 144), or
 //   - a selfdestruct call, or
 //   - a delegatecall (arbitrary code in this contract's
 //     context — the SWC-112 shape; the call itself moves
@@ -265,12 +267,32 @@ function collectStateWrites(fn, stateVars) {
   return writes;
 }
 
+// Is this node exactly `address(this)` — a call
+// expression converting the identifier `this` to an
+// address? The receiver of a low-level call on the
+// contract itself.
+function isAddressThis(node) {
+  return !!node && node.type === 'CallExpression'
+    && node.callee && node.callee.type === 'Identifier' && node.callee.name === 'address'
+    && Array.isArray(node.arguments) && node.arguments.length === 1
+    && node.arguments[0] && node.arguments[0].type === 'Identifier' && node.arguments[0].name === 'this';
+}
+
 // Collect the fund-moving / destructive calls in a
 // function body: .call / .transfer / .send on any
 // receiver, selfdestruct, and .delegatecall. One pass
 // over the whole body — no scope is needed, a call is a
 // call wherever it sits. Returns
 // [{ sink, kind, line, column }] in source order.
+//
+// EXCEPTION (round 144): a .call / .transfer / .send
+// on `address(this)` is NOT a sensitive call — it moves
+// value to the contract itself, never out of it, so it
+// cannot drain funds (the Symbiotic `deallocatable`
+// self-call, which also moves no funds and mutates no
+// state). `delegatecall` is NOT excluded: a delegatecall
+// runs arbitrary code in this contract's context even
+// when the target is self, so it stays a sensitive call.
 function collectSensitiveCalls(fn) {
   const calls = [];
   if (!fn.body) return calls;
@@ -282,6 +304,7 @@ function collectSensitiveCalls(fn) {
       && callee.property && callee.property.type === 'Identifier') {
       const member = callee.property.name;
       if (FUND_MEMBERS.has(member)) {
+        if (isAddressThis(callee.object)) return;
         calls.push({ sink: renderCallee(callee), kind: 'fund-call', line: node.line, column: node.column });
       } else if (member === 'delegatecall') {
         calls.push({ sink: renderCallee(callee), kind: 'delegatecall', line: node.line, column: node.column });
