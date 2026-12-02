@@ -42,9 +42,28 @@
 // `vec![0; n + 1]` is reported under bracket-arithmetic only:
 // its argument sits in square brackets, not in a call's
 // parentheses, so the allocation pattern never touches the
-// `vec![...]` form. A match in a comment or a string literal
-// still matches — the detector has no parser and cannot tell
-// code from prose, so a match is a lead, never a verdict.
+// `vec![...]` form.
+//
+// COMMENT EXCLUSION (round 164, G-13): a bracket-arithmetic
+// match whose opening bracket sits inside a comment — a `//`
+// line comment (including `///` doc comments) or a `/* ... */`
+// block comment, spanning lines — does NOT fire. The scan is
+// string-aware, so `//` inside a string literal never starts
+// a comment, and a lifetime (`'a`, `'static`) never starts a
+// char literal; the state machine mirrors the line blanker in
+// rust-enclosing-function.js. The exclusion covers
+// bracket-arithmetic only: an allocation-arithmetic match in
+// a comment still fires, and a match in a string literal
+// still fires for both patterns — both stay out of scope
+// until a parser layer exists. A match whose bracket opens in
+// code still fires even when a comment follows inside the
+// brackets; only the match START decides.
+//
+// LANGUAGE GATE (round 164, G-13): the record is refused
+// (skipped, reason `language-mismatch`) when its `language`
+// is set and not Rust, or its `filename` does not end in
+// `.rs` — see rust-language-gate.js. A record carrying
+// neither signal scans as written.
 //
 // Safety properties (tested, not assumed):
 // - A finding carries only the matched text (for example
@@ -91,6 +110,7 @@
 const crypto = require('node:crypto');
 const { normalizeRawFinding } = require('./normalized-record');
 const { parseRustFunctionSpans, enclosingFunctionInSpans } = require('./rust-enclosing-function');
+const { checkRustLanguageGate } = require('./rust-language-gate');
 
 const MAX_CONTENT_CHARS = 1_000_000;
 const MAX_FINDINGS_PER_RECORD = 100;
@@ -135,6 +155,98 @@ function findingIdFor(patternId, lineNumber, column, match) {
   return `rust-unchecked-arithmetic-${digest.slice(0, 16)}`;
 }
 
+// Comment spans per line: rustCommentSpans(content) returns
+// one array of { start, end } (0-based, end-exclusive) per
+// content line, covering `//` line comments (including `///`)
+// and `/* ... */` block comments. The state machine mirrors
+// scanRustLine in rust-enclosing-function.js: block comments
+// span lines, so `inBlockComment` carries across calls;
+// strings and char literals never span lines in Rust, so
+// those two states reset per line; a `'` starts a char
+// literal only when the next character is a backslash or the
+// character after next is a closing quote — a lifetime (`'a`,
+// `'static`) does not.
+function rustCommentSpans(content) {
+  const lines = content.split('\n');
+  const spansByLine = [];
+  let inBlockComment = false;
+  for (const line of lines) {
+    const spans = [];
+    let inString = false;
+    let inChar = false;
+    let spanStart = inBlockComment ? 0 : -1;
+    let i = 0;
+    while (i < line.length) {
+      const ch = line[i];
+      const next = line[i + 1];
+      if (inBlockComment) {
+        if (ch === '*' && next === '/') {
+          spans.push({ start: spanStart, end: i + 2 });
+          spanStart = -1;
+          inBlockComment = false;
+          i += 2;
+        } else {
+          i += 1;
+        }
+        continue;
+      }
+      if (inString) {
+        if (ch === '\\') {
+          i += 2;
+          continue;
+        }
+        if (ch === '"') inString = false;
+        i += 1;
+        continue;
+      }
+      if (inChar) {
+        if (ch === '\\') {
+          i += 2;
+          continue;
+        }
+        if (ch === "'") inChar = false;
+        i += 1;
+        continue;
+      }
+      if (ch === '/' && next === '/') {
+        spans.push({ start: i, end: line.length });
+        break;
+      }
+      if (ch === '/' && next === '*') {
+        inBlockComment = true;
+        spanStart = i;
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+        i += 1;
+        continue;
+      }
+      if (ch === "'" && (next === '\\' || line[i + 2] === "'")) {
+        inChar = true;
+        i += 1;
+        continue;
+      }
+      i += 1;
+    }
+    if (inBlockComment && spanStart >= 0) {
+      spans.push({ start: spanStart, end: line.length });
+    }
+    spansByLine.push(spans);
+  }
+  return spansByLine;
+}
+
+// True when a 0-based column on a line falls inside one of
+// that line's comment spans.
+function matchStartsInComment(spans, index) {
+  for (const span of spans) {
+    if (index >= span.start && index < span.end) return true;
+  }
+  return false;
+}
+
 // Scan one content record into raw findings. Throws on a record
 // that cannot be scanned (no usable content, oversized content,
 // wrong-typed `source`); the caller counts those in `skipped`.
@@ -150,6 +262,7 @@ function scanRecord(record, tool) {
   if (record.source !== undefined && record.source !== null && !isNonEmptyString(record.source)) {
     throw new Error('rust-unchecked-arithmetic: "source" must be a non-empty string when present.');
   }
+  checkRustLanguageGate(record, 'rust-unchecked-arithmetic');
   const source = isNonEmptyString(record.source) ? record.source : null;
 
   const lines = record.content.split('\n');
@@ -157,6 +270,10 @@ function scanRecord(record, tool) {
   // below carries the name of the function enclosing its
   // match line (round 160, G-09).
   const functionSpans = parseRustFunctionSpans(record.content);
+  // Comment spans, computed once per record: a
+  // bracket-arithmetic match whose opening bracket sits
+  // inside one does not fire (round 164, G-13).
+  const commentSpans = rustCommentSpans(record.content);
   const seen = new Set();
   const rawFindings = [];
   let truncated = 0;
@@ -169,6 +286,9 @@ function scanRecord(record, tool) {
       pattern.regex.lastIndex = 0;
       let match;
       while ((match = pattern.regex.exec(line)) !== null) {
+        if (pattern.id === 'bracket-arithmetic' && matchStartsInComment(commentSpans[index], match.index)) {
+          continue;
+        }
         const value = match[0];
         const column = match.index + 1;
         const key = `${pattern.id}:${lineNumber}:${column}:${value}`;

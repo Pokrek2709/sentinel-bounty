@@ -334,3 +334,32 @@ test('measure-recall G-09: Rust fixture scores 2/3, transpose and mopa now via n
   assert.deepEqual(mopa.matched_finding_lines, [23]);
   assert.equal(mopa.matched_finding_ids.length, 1);
 });
+
+// The harness passes the label file as `filename` (round 164,
+// G-13), so the Rust language gate engages on the override
+// path too. The fixture carries bracket arithmetic in code
+// and its label carries function null, so without the gate
+// the detector would fire and the row would read caught.
+test('measure-recall G-13: override rust-unchecked-arithmetic over a .sol fixture is refused, not caught', () => {
+  const labels = loadLabels(path.join(FIXTURES, 'labels-rust-override.json'));
+  assert.equal(labels.length, 1);
+  const result = measureRecall(labels, { corpusDir: FIXTURES, detectorOverride: 'rust-unchecked-arithmetic' });
+
+  assert.deepEqual(result.totals, {
+    labels: 1,
+    measured: 1,
+    no_detector: 0,
+    caught: 0,
+    missed: 1,
+    recall: 0,
+  });
+  assert.deepEqual(result.unknown, []);
+  assert.deepEqual(result.unknown_by_file, {});
+
+  const row = byId(result, 'mr-rust-gate-01');
+  assert.equal(row.status, 'missed');
+  assert.equal(row.reason, 'language-mismatch');
+  assert.equal(row.findings, 0);
+  assert.equal(row.match_path, null);
+  assert.deepEqual(row.matched_finding_lines, []);
+});

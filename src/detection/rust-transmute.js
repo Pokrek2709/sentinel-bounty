@@ -44,6 +44,11 @@
 // A match is a lead to review, not a verdict that the
 // conversion is wrong.
 //
+// LANGUAGE GATE (round 164, G-13): the record is refused
+// (skipped, reason `language-mismatch`) when its `language`
+// is set and not Rust, or its `filename` does not end in
+// `.rs` — see rust-language-gate.js. A record carrying
+// neither signal scans as written.
 // Safety properties (tested, not assumed):
 // - A finding carries only the matched call text (for example
 //   `transmute(` or `transmute::<u32, f32>(`), never the whole
@@ -98,6 +103,7 @@
 const crypto = require('node:crypto');
 const { normalizeRawFinding } = require('./normalized-record');
 const { parseRustFunctionSpans, enclosingFunctionInSpans } = require('./rust-enclosing-function');
+const { checkRustLanguageGate } = require('./rust-language-gate');
 
 const MAX_CONTENT_CHARS = 1_000_000;
 const MAX_FINDINGS_PER_RECORD = 100;
@@ -161,6 +167,7 @@ function scanRecord(record, tool) {
   if (record.source !== undefined && record.source !== null && !isNonEmptyString(record.source)) {
     throw new Error('rust-transmute: "source" must be a non-empty string when present.');
   }
+  checkRustLanguageGate(record, 'rust-transmute');
   const source = isNonEmptyString(record.source) ? record.source : null;
 
   const lines = record.content.split('\n');

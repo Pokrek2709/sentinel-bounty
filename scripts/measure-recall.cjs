@@ -48,14 +48,23 @@
 //     usage).
 //
 // Detector input: one record per label,
-//   { content, session_id: 'measure-recall', target_id: 'corpus',
-//     asset_id: <label id> }
+//   { content, filename: <label file>, session_id: 'measure-recall',
+//     target_id: 'corpus', asset_id: <label id> }
 // passed as the input and as the defaults to runDetector. This is
 // the record shape the detector tests use (solidity-reentrancy,
 // rust-unwrap-expect, and the tainted-* tests all call a detector
 // with { content, ...IDS }); the language field is left unset
 // because every detector treats an absent language as "scan as
-// written" and only refuses a WRONG language.
+// written" and only refuses a WRONG language. `filename` IS
+// passed — the label's corpus-relative path — so detectors with
+// a filename-based language gate can refuse cross-language
+// input (round 164, G-13: the five Rust detectors refuse a
+// non-`.rs` filename with reason `language-mismatch`). The
+// filename is a dedicated field no detector copies into a
+// finding, so it cannot leak into the name-text match path
+// the way `source` would (a corpus filename can carry the
+// labeled function name, for example
+// `transpose-overflow.rs`).
 //
 // Content cap: detectors refuse content over MAX_CONTENT_CHARS
 // (1,000,000 for the Rust regex detectors and the other capped
@@ -665,7 +674,7 @@ function measureRecall(rawLabels, options) {
     if (!contentByFile.has(label.file)) contentByFile.set(label.file, content);
 
     const ids = { session_id: SESSION_ID, target_id: TARGET_ID, asset_id: label.id };
-    const result = runDetector(detectors.get(detectorName), { content, ...ids }, ids);
+    const result = runDetector(detectors.get(detectorName), { content, filename: label.file, ...ids }, ids);
     // Third argument carries the file content (for the G-02
     // silent-empty '<?' check) and the envelope's
     // parsedStatementCount when the detector side supplies it

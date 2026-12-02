@@ -45,6 +45,13 @@ operator already handled the overflow.
   makes a request, and never executes the code it scans.
 - `source` (optional, non-empty string) labels where the text
   came from and is carried into the description and evidence.
+- `language` (optional) and `filename` (optional, non-empty
+  string) feed the language gate (round 164, G-13, below):
+  a set `language` must name Rust (`rust` / `rs`), and a set
+  `filename` must end in `.rs`; either signal refusing skips
+  the record with reason `language-mismatch`. A record
+  carrying neither scans as written. `source` is NOT read as
+  a filename — its meaning is a free-form label.
 - `session_id` / `target_id` / `asset_id` come from the
   record, else from `defaults` (the CLI `--session-id` /
   `--target-id` / `--asset-id` options); a record missing an
@@ -76,10 +83,62 @@ so `resize(len + 1, 0)` and `resize(n + 1, v)` both match.
 Checked/saturating/wrapping arithmetic, bare indices
 (`arr[i]`), sizing without arithmetic (`with_capacity(10)`),
 repeat-counts without arithmetic (`vec![0; 10]`), and general
-arithmetic (`let x = a + b;`) do not match. A match in a
-comment or a string literal still matches — the detector has
-no parser and cannot tell code from prose, so a match is a
-lead, never a verdict.
+arithmetic (`let x = a + b;`) do not match. A
+bracket-arithmetic match whose opening bracket sits inside
+a comment does not fire (round 164, G-13, below); an
+allocation-arithmetic match in a comment still fires, and a
+match in a string literal still fires for both patterns —
+the detector has no parser and cannot tell code from prose
+there, so such a match is a lead, never a verdict.
+
+## Language gate and comment exclusion (round 164, G-13)
+
+- **Language gate** (`src/detection/rust-language-gate.js`,
+  shared by all five Rust regex detectors): the record is
+  refused — skipped, with reason `language-mismatch` (the
+  shared G-03 vocabulary) in `errors` — when its `language`
+  is set and not Rust (`rust` / `rs`, case-insensitive), or
+  its `filename` is set and does not end in `.rs` (a filename
+  with no extension refuses). The gate exists because the
+  regex detectors scan whatever text they are handed: before
+  it, `rust-unchecked-arithmetic` fired 23 findings on `.sol`
+  files over 118 invocations, and one cross-language
+  "caught" under override (`dvd-naive-receiver`). The
+  harness (`scripts/measure-recall.cjs`) passes the label
+  file as `filename`, and the FP measurement passes the
+  file path as `filename`, so the gate engages on every
+  measurement path; the CLI passes the record through
+  as-is, so a record carrying `language` and/or `filename`
+  engages it there too. The `language` field is deliberately
+  NOT wired in the harness: setting it would change the
+  other detectors' own language refusals on cross-family
+  files, and the filename signal alone engages the gate.
+- **Comment exclusion** (bracket-arithmetic only): a match
+  whose opening bracket sits inside a `//` line comment
+  (including `///` doc comments) or a `/* ... */` block
+  comment, spanning lines, does not fire. The scan is
+  string-aware — `//` inside a string literal never starts
+  a comment, and a lifetime (`'a`, `'static`) never starts
+  a char literal — mirroring the line blanker in
+  `src/detection/rust-enclosing-function.js`. Only the match
+  start decides: a bracket that opens in code still fires
+  even when a comment follows inside the brackets.
+  Allocation-arithmetic matches in comments and matches in
+  string literals stay out of scope for this round.
+- **Measured effect** (Builder A, independent re-runs):
+  baseline harness unchanged — overall recall 80.0% (8/10),
+  Solidity 85.7% (6/7), Rust 66.7% (2/3); override run
+  `--detector rust-unchecked-arithmetic` caught 2/24 → 1/24
+  (transpose only; `dvd-naive-receiver` now missed with
+  reason `language-mismatch`; unknown 4 → 0); clean-set FP
+  re-run 118 files / 5,428 invocations: findings 53 → 30
+  (exactly the 23 `rust-unchecked-arithmetic` findings,
+  across 10 files), FP rate 0.98 → 0.55 per 100 invocations,
+  skipped 2,242 → 2,832 (5 Rust detectors × 118 files, each
+  refusing with `language-mismatch`); no other detector
+  changed on any record (per-record diff against the r163
+  raw output). Positive controls still fire on `.rs` input
+  (`arr[i + 1]` 1 finding, `let x = a + b;` 0 by design).
 
 ## Finding shape
 
@@ -133,10 +192,12 @@ lead, never a verdict.
   checklist, whose required items the finding already
   carries — that verdict means the finding is well-formed,
   not that the overflow is real.
-- **No parser, no types.** Comments, string literals, and
+- **No parser, no types.** String literals and
   documentation examples match exactly like real code, and
-  the detector cannot tell a `u8` from a `usize`. Triage
-  stays the operator's job, and the validator's
+  the detector cannot tell a `u8` from a `usize`; comments
+  match like code for allocation-arithmetic (bracket
+  arithmetic in comments does not fire since round 164,
+  G-13). Triage stays the operator's job, and the validator's
   `false_positive` verdict is the mechanism.
 - **No data flow.** Whether the index or the allocation size
   is derived from untrusted input is the operator's

@@ -327,3 +327,49 @@ test('rust-unchecked-arithmetic: a finding outside every function carries no enc
   assert.equal(finding.description.includes('inside function'), false);
   assert.equal(finding.finding_id, findingIdFor('bracket-arithmetic', 1, 10, '[i + 1]'));
 });
+
+test('rust-unchecked-arithmetic G-13: a bracket-arithmetic match inside a comment does not fire', () => {
+  const commented = [
+    '// arr[i + 1]', // line comment
+    '/// arr[i + 1]', // doc comment
+    '//! arr[i + 1]', // module doc comment
+    '/* arr[i + 1] */', // block comment, one line
+    '// let v = vec![0; n + 1];', // vec! form in a comment
+  ];
+  // A block comment spanning lines is one content, not three
+  // scans: the block state carries across lines of one record.
+  for (const line of commented) {
+    const result = scan(line, DEFAULTS, { filename: 'x.rs' });
+    assert.equal(result.findings.length, 0, line);
+    assert.equal(result.skipped, 0, line);
+  }
+  const multiLine = '/*\narr[i + 1]\n*/';
+  assert.equal(scan(multiLine, DEFAULTS, { filename: 'x.rs' }).findings.length, 0);
+});
+
+test('rust-unchecked-arithmetic G-13: code around a comment still fires — trailing comment, string with //, comment inside brackets', () => {
+  // Bracket arithmetic in code with a trailing comment fires.
+  assert.equal(scan('let y = arr[i + 1]; // note', DEFAULTS, { filename: 'x.rs' }).findings.length, 1);
+  // `//` inside a string literal never starts a comment, so the
+  // bracket arithmetic after the string still fires.
+  assert.equal(scan('let s = "http://x"; let y = arr[i + 1];', DEFAULTS, { filename: 'x.rs' }).findings.length, 1);
+  // A match whose bracket opens in code fires even when a comment
+  // follows inside the brackets; only the match start decides.
+  assert.equal(scan('let y = arr[i + 1 /* pad */];', DEFAULTS, { filename: 'x.rs' }).findings.length, 1);
+  // A lifetime is not a char literal: the `//` after it still
+  // starts a comment, and the code bracket on the next line fires.
+  const lifetime = "fn f<'a>(x: &'a [u8]) -> u8 {\n    x[0 + 1]\n}";
+  assert.equal(scan(lifetime, DEFAULTS, { filename: 'x.rs' }).findings.length, 1);
+});
+
+test('rust-unchecked-arithmetic G-13: the comment exclusion covers bracket-arithmetic only', () => {
+  // Allocation-arithmetic in a comment still fires — out of
+  // scope for this round, documented in the detector header.
+  const commented = scan('// Vec::with_capacity(n + 1)', DEFAULTS, { filename: 'x.rs' });
+  assert.equal(commented.findings.length, 1);
+  assert.equal(commented.findings[0].evidence[0].pattern, 'allocation-arithmetic');
+  // A match in a string literal still fires for both patterns.
+  const stringed = scan('let s = "[i + 1]";', DEFAULTS, { filename: 'x.rs' });
+  assert.equal(stringed.findings.length, 1);
+  assert.equal(stringed.findings[0].evidence[0].pattern, 'bracket-arithmetic');
+});

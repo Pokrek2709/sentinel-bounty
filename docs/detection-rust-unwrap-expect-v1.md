@@ -23,6 +23,15 @@ changed.
   never makes a request, and never executes the code it scans.
 - `source` (optional, non-empty string) labels where the text
   came from and is carried into the description and evidence.
+- `language` (optional) and `filename` (optional, non-empty
+  string) feed the language gate (round 164, G-13): a set
+  `language` must name Rust (`rust` / `rs`), and a set
+  `filename` must end in `.rs`; either signal refusing skips
+  the record with reason `language-mismatch` (the shared G-03
+  vocabulary). A record carrying neither scans as written.
+  `source` is NOT read as a filename — its meaning is a
+  free-form label. The harness passes the label file as
+  `filename`, so the gate engages on every measurement path.
 - `session_id` / `target_id` / `asset_id` come from the
   record, else from `defaults` (the CLI `--session-id` /
   `--target-id` / `--asset-id` options); a record missing an
