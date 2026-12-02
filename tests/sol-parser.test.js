@@ -545,3 +545,235 @@ test('parser: empty tuple parses (round 134)', () => {
   assert.equal(call.arguments[1].type, 'TupleExpression');
   assert.equal(call.arguments[1].elements.length, 0);
 });
+
+test('parser: modifier with override parses (round 156)', () => {
+  // The exact PositionManager.sol:156,162 shapes (G-04a).
+  const ast = parse(`
+    contract C is Base {
+      modifier onlyIfApproved(address caller, uint256 tokenId) override {
+        _;
+      }
+      modifier onlyIfPoolManagerLocked() override {
+        _;
+      }
+    }
+  `);
+  const modifiers = ast.body[0].modifiers;
+  assert.equal(modifiers.length, 2);
+  assert.equal(modifiers[0].name, 'onlyIfApproved');
+  assert.equal(modifiers[0].override, true);
+  assert.ok(modifiers[0].body);
+  assert.equal(modifiers[1].name, 'onlyIfPoolManagerLocked');
+  assert.equal(modifiers[1].override, true);
+  assert.ok(modifiers[1].body);
+});
+
+test('parser: modifier with override and base list parses (round 156)', () => {
+  const ast = parse(`
+    contract C is Base {
+      modifier m() override(Base, Other);
+      modifier n() override(Base) {
+        _;
+      }
+    }
+  `);
+  const modifiers = ast.body[0].modifiers;
+  assert.equal(modifiers.length, 2);
+  assert.equal(modifiers[0].name, 'm');
+  assert.equal(modifiers[0].override, true);
+  assert.equal(modifiers[0].body, null);
+  assert.equal(modifiers[1].name, 'n');
+  assert.equal(modifiers[1].override, true);
+  assert.ok(modifiers[1].body);
+});
+
+test('parser: tuple type list with array types in abi.decode parses (round 156)', () => {
+  // The exact BasicCallResolver.sol:80-83 shape (G-04b).
+  const ast = parse(`
+    contract C {
+      function execute(bytes calldata data) external {
+        (Call[] memory calls, Sweep[] memory sweeps) = abi.decode(data, (Call[], Sweep[]));
+        (Call[][] memory nested) = abi.decode(data, (Call[][]));
+      }
+    }
+  `);
+  const body = ast.body[0].functions[0].body.body;
+  assert.equal(body[0].type, 'VariableDeclarationStatement');
+  assert.deepEqual(body[0].declarations.map((d) => d.name), ['calls', 'sweeps']);
+  const decode = body[0].initialValue;
+  assert.equal(decode.arguments[1].type, 'TupleExpression');
+  assert.equal(decode.arguments[1].elements[0].type, 'TypeExpression');
+  assert.equal(decode.arguments[1].elements[0].typeText, 'Call[]');
+  assert.equal(decode.arguments[1].elements[1].typeText, 'Sweep[]');
+  assert.equal(body[1].declarations[0].name, 'nested');
+  const nestedDecode = body[1].initialValue;
+  assert.equal(nestedDecode.arguments[1].type, 'TypeExpression');
+  assert.equal(nestedDecode.arguments[1].typeText, 'Call[][]');
+});
+
+test('parser: member-access array type in a tuple type list parses (round 156)', () => {
+  // Coordinator integration fix: the builder's G-04b check
+  // only covered a bare name before `[` — a member-access
+  // type (`DataTypes.X[]`) failed with the same `"]"` error.
+  // The lookahead now walks `.name` segments first.
+  const ast = parse(`
+    contract C {
+      function f(bytes calldata data) external {
+        (DataTypes.X[] memory a, uint[] memory b) = abi.decode(data, (DataTypes.X[], uint[]));
+      }
+    }
+  `);
+  const body = ast.body[0].functions[0].body.body;
+  const decode = body[0].initialValue;
+  assert.equal(decode.arguments[1].type, 'TupleExpression');
+  assert.equal(decode.arguments[1].elements[0].type, 'TypeExpression');
+  assert.equal(decode.arguments[1].elements[0].typeText, 'DataTypes.X[]');
+  assert.equal(decode.arguments[1].elements[1].typeText, 'uint[]');
+  // A member-access index stays an index, not a type.
+  const indexed = parse(`
+    contract C {
+      function f() public {
+        (uint256 x, uint256 y) = (a.b[0], c.d[1]);
+      }
+    }
+  `);
+  const tuple = indexed.body[0].functions[0].body.body[0].initialValue;
+  assert.equal(tuple.elements[0].type, 'MemberExpression');
+  assert.equal(tuple.elements[0].computed, true);
+  assert.equal(tuple.elements[1].type, 'MemberExpression');
+});
+
+test('parser: sized index in a tuple stays an index expression (round 156)', () => {
+  // Only EMPTY brackets mark a type-list element (G-04b):
+  // `[n]` must still parse as an index, never as a type.
+  const ast = parse(`
+    contract C {
+      function f() public {
+        (uint256 x, uint256 y) = (a[0], b[1]);
+      }
+    }
+  `);
+  const body = ast.body[0].functions[0].body.body;
+  const tuple = body[0].initialValue;
+  assert.equal(tuple.type, 'TupleExpression');
+  assert.equal(tuple.elements[0].type, 'MemberExpression');
+  assert.equal(tuple.elements[0].computed, true);
+  assert.equal(tuple.elements[1].type, 'MemberExpression');
+  assert.equal(tuple.elements[1].computed, true);
+});
+
+test('parser: layout at erc7201 on one line parses (round 156)', () => {
+  // The exact IrmRouter.sol:18 shape (G-05a), plus a
+  // numeric-slot form.
+  const ast = parse(`
+    contract IrmRouter layout at erc7201("lido.lend.storage.IrmRouter") is IIrmRouter, OwnerManagerBase {
+      uint256 public x;
+    }
+    contract Slot layout at 0 is Base {
+    }
+  `);
+  const router = ast.body[0];
+  assert.equal(router.layoutAt.type, 'CallExpression');
+  assert.equal(router.layoutAt.callee.name, 'erc7201');
+  assert.equal(router.layoutAt.arguments[0].value, 'lido.lend.storage.IrmRouter');
+  assert.deepEqual(router.bases, ['IIrmRouter', 'OwnerManagerBase']);
+  const slot = ast.body[1];
+  assert.equal(slot.layoutAt.type, 'Literal');
+  assert.equal(slot.layoutAt.value, '0');
+  assert.deepEqual(slot.bases, ['Base']);
+});
+
+test('parser: layout at erc7201 multi-line with bases parses (round 156)', () => {
+  // The exact GuardianSignals.sol:29-32 shape (G-05a):
+  // `layout at ...` on the declaration line, `is` and the
+  // bases on the following lines.
+  const ast = parse(`
+    contract GuardianSignals layout at erc7201("lido.lend.storage.GuardianSignals")
+        is
+        AccessControlEnumerableUpgradeable,
+        IGuardianSignals
+    {
+    }
+  `);
+  const contract = ast.body[0];
+  assert.equal(contract.layoutAt.type, 'CallExpression');
+  assert.equal(contract.layoutAt.callee.name, 'erc7201');
+  assert.deepEqual(contract.bases, ['AccessControlEnumerableUpgradeable', 'IGuardianSignals']);
+});
+
+test('parser: free file-level constants parse (round 156)', () => {
+  // The exact Constants.sol:5, MathLib.sol:4,6,
+  // ConstantsLib.sol:17, SSVCoreTypes.sol:7,12 shapes (G-05b).
+  const ast = parse(`
+    type PackedETH is uint64;
+    uint256 constant WAD = 1e18;
+    int256 constant WAD_INT = int256(WAD);
+    bytes32 constant DOMAIN_TYPEHASH = keccak256("EIP712Domain(uint256 chainId,address verifyingContract)");
+    PackedETH constant PACKED_ETH_ZERO = PackedETH.wrap(0);
+    uint8 constant VERSION_UNDEFINED = type(uint8).max;
+  `);
+  assert.equal(ast.body[0].type, 'UserDefinedValueTypeDefinition');
+  const constants = ast.body.slice(1);
+  assert.deepEqual(
+    constants.map((c) => c.name),
+    ['WAD', 'WAD_INT', 'DOMAIN_TYPEHASH', 'PACKED_ETH_ZERO', 'VERSION_UNDEFINED'],
+  );
+  assert.ok(constants.every((c) => c.type === 'StateVariableDeclaration'));
+  assert.deepEqual(
+    constants.map((c) => c.typeText),
+    ['uint256', 'int256', 'bytes32', 'PackedETH', 'uint8'],
+  );
+  assert.equal(constants[0].initialValue.type, 'Literal');
+  assert.equal(constants[0].initialValue.value, '1e18');
+  assert.equal(constants[1].initialValue.type, 'CallExpression');
+  assert.equal(constants[4].initialValue.type, 'MemberExpression');
+});
+
+test('parser: state variable with public override parses (round 156)', () => {
+  // The exact OwnerManagerBase.sol:19,22 shapes (G-05c) —
+  // the third `override` position found in the r153 set.
+  const ast = parse(`
+    contract C is Base {
+      address public override owner;
+      address public override manager;
+      uint256 public override(Base) x;
+    }
+  `);
+  assert.deepEqual(
+    ast.body[0].stateVars.map((v) => v.name),
+    ['owner', 'manager', 'x'],
+  );
+});
+
+test('parser: user-defined value type inside a contract parses (round 156)', () => {
+  // `type PackedSSV is uint64;` inside a contract (G-05d)
+  // — mirrors the top-level case; the part carries no
+  // analyzable code, so the contract parses and the state
+  // variable after it is kept.
+  const ast = parse(`
+    contract C {
+      type PackedSSV is uint64;
+      PackedSSV public x;
+    }
+  `);
+  assert.equal(ast.body[0].type, 'ContractDefinition');
+  assert.deepEqual(ast.body[0].stateVars.map((v) => v.name), ['x']);
+  assert.equal(ast.body[0].stateVars[0].typeText, 'PackedSSV');
+});
+
+test('parser: malformed new shapes still fail loudly (round 156)', () => {
+  // Negative tests: syntax outside the subset still fails
+  // with a SolParseError, never silently skipped.
+  assert.throws(
+    () => parse('contract C layout erc7201("x") {}'),
+    (error) => error instanceof SolParseError,
+  );
+  assert.throws(
+    () => parse('contract C { modifier m() overrides {} }'),
+    (error) => error instanceof SolParseError,
+  );
+  assert.throws(
+    () => parse('uint256 constant WAD = 1e18'),
+    (error) => error instanceof SolParseError,
+  );
+});

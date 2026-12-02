@@ -27,12 +27,17 @@ same test posture (valid code parses, unsupported syntax fails loudly).
 
 - Programs: `pragma`, `import`, `using` (skipped structurally — no
   analyzable code), `contract` / `library` / `interface`, free
-  functions, `struct` / `enum` (bodies skipped), `event` / `error` /
-  user-defined value types (skipped to `;`).
+  functions, free file-level constants (`uint256 constant WAD =
+  1e18;`, round 156), `struct` / `enum` (bodies skipped), `event` /
+  `error` / user-defined value types (skipped to `;`).
 - Contracts: inheritance lists (`is A, B("arg")` — base constructor
-  arguments skipped), state variables (including `mapping`, visibility,
-  mutability, initializers), functions, `constructor` / `receive` /
-  `fallback`, modifiers (name + arguments recorded; bodies parsed).
+  arguments skipped), `layout at erc7201("...")` in the contract
+  header (round 156), state variables (including `mapping`,
+  visibility, mutability, `override`, initializers), functions,
+  `constructor` / `receive` / `fallback`, modifiers (name +
+  arguments recorded; bodies parsed; `override` after the parameter
+  list, round 156), user-defined value types inside contracts
+  (round 156).
 - Function headers: visibility, mutability, `virtual` / `override`,
   modifiers in any order, `returns (...)`. Interface functions without
   bodies are accepted (`body: null`). FunctionDefinition nodes record
@@ -54,7 +59,10 @@ same test posture (valid code parses, unsupported syntax fails loudly).
   member / index / call (including call options `{value: ...}` —
   critical for `.call{value:}("")`), `new`, type conversions
   (`address(x)`, `payable(x)`, `type(X)`), unary / binary / ternary,
-  `msg.sender` / `msg.value` / `block.timestamp` / `tx.origin`.
+  `msg.sender` / `msg.value` / `block.timestamp` / `tx.origin`,
+  tuple type lists holding array types in `abi.decode`
+  (`(Call[], Sweep[])` → `TypeExpression` nodes, round 156;
+  `[n]` stays an index expression, never a type).
 
 ## What fails loudly
 

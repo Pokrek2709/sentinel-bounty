@@ -459,6 +459,17 @@ class Parser {
           return { type: 'UserDefinedValueTypeDefinition', line: start.line, column: start.column };
         }
         default:
+          // A free file-level declaration — currently only
+          // constants (`uint256 constant WAD = 1e18;`,
+          // `PackedETH constant X = PackedETH.wrap(0);`)
+          // parse here, via the state-variable parser:
+          // type, qualifiers, name, optional initializer,
+          // `;`. (Round 156, G-05b: Constants.sol,
+          // ConstantsLib.sol, MathLib.sol, SSVCoreTypes.sol.)
+          // Anything else still errors below.
+          if (token.type === 'name' && !RESERVED.has(token.value)) {
+            return this.parseStateVariable();
+          }
           break;
       }
     }
@@ -480,6 +491,19 @@ class Parser {
     const start = this.next(); // contract | library | interface
     const kind = start.value;
     const name = this.parseName('contract name');
+    // ERC-7201 namespaced storage layout: `contract C
+    // layout at erc7201("...") is ... {` — the `layout at
+    // <expr>` annotation sits between the name and the `is`
+    // bases (and may span lines, with the bases on the
+    // following lines). The expression is a call
+    // (`erc7201("...")`) or a numeric slot. (Round 156,
+    // G-05a: IrmRouter.sol:18, GuardianSignals.sol:29.)
+    let layoutAt = null;
+    if (this.at('layout')) {
+      this.next(); // 'layout'
+      this.expect('at', "'at' after layout");
+      layoutAt = this.parseExpression();
+    }
     const bases = [];
     if (this.at('is')) {
       this.next();
@@ -511,7 +535,7 @@ class Parser {
     this.expect('}', "'}' after contract body");
     return {
       type: 'ContractDefinition', name: name.name, kind, bases,
-      stateVars, functions, modifiers, line: start.line, column: start.column,
+      layoutAt, stateVars, functions, modifiers, line: start.line, column: start.column,
     };
   }
 
@@ -567,6 +591,14 @@ class Parser {
           this.skipToSemicolon();
           return { type: 'ErrorDefinition', line: start.line, column: start.column };
         }
+        case 'type': {
+          // A user-defined value type inside a contract
+          // (`type PackedSSV is uint64;`) — mirrors the
+          // top-level case. (Round 156, G-05d.)
+          const start = this.next();
+          this.skipToSemicolon();
+          return { type: 'UserDefinedValueTypeDefinition', line: start.line, column: start.column };
+        }
         case 'using': {
           const start = this.next();
           this.skipToSemicolon();
@@ -586,7 +618,18 @@ class Parser {
   parseStateVariable() {
     const start = this.peek();
     const type = this.parseType();
-    while (this.peek().type === 'name' && TYPE_QUALIFIERS.has(this.peek().value)) this.next();
+    // Qualifiers (visibility, mutability, location) are
+    // skipped — only the name matters for the analysis.
+    // `override` is skipped here too, with an optional
+    // base list (`address public override(Base) owner;`).
+    // (Round 156, G-05c: OwnerManagerBase.sol:19,22 — the
+    // third `override` position found in the r153 set, after
+    // functions and modifiers.)
+    while (this.peek().type === 'name'
+      && (TYPE_QUALIFIERS.has(this.peek().value) || this.peek().value === 'override')) {
+      const qualifier = this.next();
+      if (qualifier.value === 'override' && this.at('(')) this.skipParens();
+    }
     const name = this.parseName('state variable name');
     let initialValue = null;
     if (this.at('=')) {
@@ -691,17 +734,27 @@ class Parser {
     const start = this.next(); // 'modifier'
     const name = this.parseName('modifier name');
     const params = this.parseParams();
+    // `override` (optionally with a base list, as on
+    // functions) may follow the parameter list, before
+    // `;` or the body. (Round 156, G-04a:
+    // PositionManager.sol:156,162.)
+    let override = false;
+    if (this.at('override')) {
+      this.next();
+      override = true;
+      if (this.at('(')) this.skipParens();
+    }
     if (this.at(';')) {
       this.next();
       return {
         type: 'ModifierDefinition', name: name.name, params, body: null,
-        line: start.line, column: start.column,
+        override, line: start.line, column: start.column,
       };
     }
     const body = this.parseBlock();
     return {
       type: 'ModifierDefinition', name: name.name, params, body,
-      line: start.line, column: start.column,
+      override, line: start.line, column: start.column,
     };
   }
 
@@ -1353,6 +1406,54 @@ class Parser {
       // expression tuple. (Round 134: Symbiotic's
       // UniversalDelegator failed here.)
       const element = () => {
+        // A type-list element: a type name followed by
+        // empty brackets (`Call[]`, `Call[][]`,
+        // `uint256[]`) — the second argument of
+        // `abi.decode(data, (Call[], Sweep[]))`. Empty
+        // brackets are never a valid index expression, so
+        // this cannot misparse a real expression; `[n]`
+        // stays an index expression and is untouched.
+        // (Round 156, G-04b: BasicCallResolver.sol:80-83.)
+        // The name may carry a member-access chain
+        // (`DataTypes.X[]`) — the lookahead walks `.name`
+        // segments before the brackets. (Coordinator
+        // integration fix, round 156: the builder's check
+        // only covered a bare name.)
+        // A declarator may follow the type (`uint256[]
+        // memory x`), as with the bare-name declarator
+        // below — as an expression `uint256[] x` is
+        // invalid, so consuming it cannot misparse a real
+        // expression tuple.
+        let typeEnd = -1;
+        if (this.peek().type === 'name' && !RESERVED.has(this.peek().value)) {
+          let j = this.pos + 1;
+          while (this.tokens[j] && this.tokens[j].value === '.'
+            && this.tokens[j + 1] && this.tokens[j + 1].type === 'name') j += 2;
+          if (this.tokens[j] && this.tokens[j].value === '['
+            && this.tokens[j + 1] && this.tokens[j + 1].value === ']') typeEnd = j;
+        }
+        if (typeEnd !== -1) {
+          const type = this.parseType();
+          let isDeclarator = false;
+          if (TYPE_QUALIFIERS.has(this.peek().value)) {
+            const after = this.tokens[this.pos + 1];
+            isDeclarator = !!after && after.type === 'name' && !RESERVED.has(after.value);
+          } else if (this.peek().type === 'name' && !RESERVED.has(this.peek().value)) {
+            isDeclarator = true;
+          }
+          if (isDeclarator) {
+            if (TYPE_QUALIFIERS.has(this.peek().value)) this.next();
+            const name = this.next();
+            return {
+              type: 'VariableDeclarator', name: name.value, typeText: type.text,
+              line: type.line, column: type.column,
+            };
+          }
+          return {
+            type: 'TypeExpression', typeText: type.text,
+            line: type.line, column: type.column,
+          };
+        }
         const expr = this.parseExpression();
         if (expr.type === 'Identifier') {
           // A bare name followed by a data-location
