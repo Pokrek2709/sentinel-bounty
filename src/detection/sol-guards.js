@@ -53,7 +53,8 @@
 //     (`_checkAuthorized`, round 163 — Lido's
 //     OwnerManagerBase helper, defined in a base contract
 //     in another file, so same-file resolution cannot see
-//     its body) on every path in the body.
+//     its body; the `_assertOnly*` ProxyAdmin asserts,
+//     round 177 — same shape) on every path in the body.
 //
 // Deliberately NOT guards (pinned by tests in the two
 // detector files):
@@ -87,11 +88,22 @@
 // The name joins the list on the same basis as the rest
 // of it: a modifier whose name asserts a single
 // authorized role.
+// `onlyOtherBridge` joined in round 177: the OP Stack
+// messenger-auth modifier — `require(msg.sender ==
+// address(messenger) && messenger.xDomainMessageSender()
+// == address(otherBridge))`, defined in StandardBridge /
+// ERC721Bridge in another file, so same-file resolution
+// never sees its body. The name asserts a single
+// authorized caller (the bridge on the other chain,
+// relayed through the messenger); a function carrying it
+// can only be entered by that bridge. Same basis as
+// `onlyRecoverer` above.
 const ACCESS_MODIFIERS = new Set([
   'onlyOwner', 'onlyAdmin', 'onlyRole', 'onlyGovernance',
   'onlyGovernor', 'onlyGuardian',
   'onlyMinter', 'onlyPauser', 'onlyOperator', 'onlyManager',
   'onlyAuthorized', 'onlyWhitelisted', 'onlySelf', 'onlyRecoverer',
+  'onlyOtherBridge',
   'authorized', 'requiresAuth',
 ]);
 
@@ -115,25 +127,43 @@ const ROLE_CALLS = new Set([
   'isGovernor', 'isGovernorOrGuardian', 'isEntity',
 ]);
 
-// Internal auth helpers the detector cannot resolve from a
-// body alone, named explicitly because their definitions
-// live in a base contract in ANOTHER file, so same-file
-// resolution never sees them: `_checkAuthorized()` (Lido
-// OwnerManagerBase, `require(msg.sender == owner ||
-// msg.sender == manager)`). A bare-statement call to one
-// counts as a guard, on the same name-based trade-off the
-// set above already accepts for `isEntity` et al.: another
+// `REVERTING_AUTH_HELPERS_BY_NAME` — internal auth
+// helpers the detector cannot resolve from a body alone,
+// named explicitly because their definitions live in a
+// base contract in ANOTHER file, so same-file resolution
+// never sees them. A bare-statement call to one counts
+// as a guard, on the same name-based trade-off the set
+// above already accepts for `isEntity` et al.: another
 // codebase could define a helper of this name with
-// different semantics, but the name plus the zero-argument
-// internal-view shape is the Lido two-role base helper.
-// When the helper IS defined in the same file (or a
-// same-file base), the definition wins: the name joins
-// the guarded-helper set only when no visible definition
-// exists, so a visible body is never overruled by the
-// name (see bodyAuthCallGuard). A void helper cannot
-// appear inside a `require` — only the bare-statement
-// path uses this set.
-const REVERTING_AUTH_HELPERS_BY_NAME = new Set(['_checkAuthorized']);
+// different semantics, but the name plus the
+// zero-argument internal-view shape is the Lido two-role
+// base helper. When the helper IS defined in the same
+// file (or a same-file base), the definition wins: the
+// name joins the guarded-helper set only when no visible
+// definition exists, so a visible body is never
+// overruled by the name (see bodyAuthCallGuard). A void
+// helper cannot appear inside a `require` — only the
+// bare-statement path uses this set.
+//
+// `_checkAuthorized` (round 163): Lido OwnerManagerBase,
+// `require(msg.sender == owner || msg.sender ==
+// manager)`.
+//
+// `_assertOnlyProxyAdminOwner`, `_assertOnlyProxyAdmin`,
+// `_assertOnlyProxyAdminOrProxyAdminOwner` (round 177):
+// the OP Stack ProxyAdminOwnedBase asserts — each
+// reverts unless msg.sender is the proxy admin, its
+// owner, or either (verified against
+// ProxyAdminOwnedBase.sol:89-106 at
+// op-contracts/v9.0.0). Same discipline as
+// `_checkAuthorized`: the name joins only when no
+// visible definition exists.
+const REVERTING_AUTH_HELPERS_BY_NAME = new Set([
+  '_checkAuthorized',
+  '_assertOnlyProxyAdminOwner',
+  '_assertOnlyProxyAdmin',
+  '_assertOnlyProxyAdminOrProxyAdminOwner',
+]);
 
 // --- generic walkers -----------------------------------------------------
 

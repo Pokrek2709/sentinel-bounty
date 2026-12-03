@@ -636,6 +636,88 @@ not repeated):
   A fund call to `msg.sender` stays flagged by design.
   Stays.
 
+## Narrowing (round 177, OP Stack guards)
+
+The round-177 Coinbase/Base bridge audit (OP Stack
+Bedrock `op-contracts/v9.0.0`, 9 files, 117 invocations)
+raised 10 findings; 3 were the same repeated miss — a
+guard the detector could not see because its definition
+lives in a base contract in another file. Both narrowings
+reuse the round-163 name-based trade-off, with the same
+discipline: the name joins only when no visible
+definition exists, so a visible body is judged by what
+it does, never overruled by its name.
+
+- **`onlyOtherBridge` joins `ACCESS_MODIFIERS`** (the
+  OP Stack messenger-auth modifier). Its body —
+  `require(msg.sender == address(messenger) &&
+  messenger.xDomainMessageSender() == address(otherBridge))`
+  — lives in `StandardBridge` / `ERC721Bridge` in another
+  file, so same-file resolution never sees it. The name
+  asserts a single authorized caller (the bridge on the
+  other chain, relayed through the messenger), on the
+  same basis as `onlyRecoverer` (round 163). Closes 1
+  finding: `L1ERC721Bridge.finalizeBridgeERC721`
+  (`finalizeBridgeERC721` carries `onlyOtherBridge` at
+  `L1ERC721Bridge.sol:97`; the modifier body was verified
+  at `ERC721Bridge.sol:64-70`). The allow-list stays
+  explicit, not a prefix rule — `onlyAfter` (a time lock)
+  is still not a guard, pinned by test.
+- **The `_assertOnly*` ProxyAdmin asserts join
+  `REVERTING_AUTH_HELPERS_BY_NAME`**:
+  `_assertOnlyProxyAdminOwner`,
+  `_assertOnlyProxyAdmin`,
+  `_assertOnlyProxyAdminOrProxyAdminOwner` — the OP Stack
+  `ProxyAdminOwnedBase` asserts, each reverting unless
+  `msg.sender` is the proxy admin, its owner, or either
+  (verified at `ProxyAdminOwnedBase.sol:89-106`,
+  `op-contracts/v9.0.0`). A bare-statement call to one
+  counts as a guard through `bodyAuthCallGuard` (every
+  path), exactly like `_checkAuthorized` (round 163).
+  Closes 2 findings:
+  `OptimismPortal2.migrateToSharedDisputeGame`
+  (`_assertOnlyProxyAdminOwner()` at
+  `OptimismPortal2.sol:540`) and
+  `SystemConfig.setFeature`
+  (`_assertOnlyProxyAdminOrProxyAdminOwner()` at
+  `SystemConfig.sol:534`). Pinned by tests: all three
+  names guard when undefined in-file; a visible empty
+  in-file definition guards nothing; a visible definition
+  whose body checks `msg.sender` guards through its own
+  body; a call inside an `if` with no `else` guards
+  nothing (the else path skips it).
+- **Measured effect:** recall unchanged at 29/29 (100%);
+  FP sweep unchanged at 26 (access-control still 12 —
+  the FP corpus holds no `_assertOnly*` /
+  `onlyOtherBridge` case, so the narrowings move no
+  corpus finding); the round-177 sweep drops 10 → 7
+  findings on the same 117 invocations, closing exactly
+  the 3 targeted ids and nothing else.
+
+Deliberately NOT narrowed (round 177): the
+`tx.origin == Constants.ESTIMATION_ADDRESS` finding
+(`OptimismPortal2.finalizeWithdrawalTransactionExternalProof`,
+`:635`) stays. The comparison sits in a revert-only
+branch — `if (!success && tx.origin ==
+Constants.ESTIMATION_ADDRESS) revert
+OptimismPortal_GasEstimation();` — a gas-estimation
+signal that grants no privilege. Exempting it needs
+branch-effect analysis (the comparison must be proven
+to gate only a revert, never an authorization), which
+the tx.origin detector does not do; see
+`docs/detection-solidity-tx-origin-v1.md`. The other 6
+remaining round-177 findings are permissionless-by-design
+entries (`proveWithdrawalTransaction`,
+`finalizeWithdrawalTransaction`,
+`finalizeWithdrawalTransactionExternalProof`,
+`deleteProvenWithdrawal`, `initiateWithdrawal`) and one
+precision-loss invariant check
+(`_setResourceConfig`, where the division-before-multiplication
+sits inside a `require(... == maxResourceLimit)`), all
+dismissed by manual review with file:line pins in the
+round-177 audit doc — none of them is a detector miss
+of a guard, so no rule was built for them.
+
 ## Examples
 
 Flagged (unprotected ownership write):

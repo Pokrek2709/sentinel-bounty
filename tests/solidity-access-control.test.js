@@ -159,6 +159,23 @@ test('access-control: onlyOwner is not flagged (round 109)', () => {
   assert.equal(result.findings.length, 0);
 });
 
+test('access-control: onlyOtherBridge is not flagged (round 177)', () => {
+  const result = run(contract(`
+  function finalizeBridge(address to, uint256 amount) external onlyOtherBridge {
+    balances[to] += amount;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a bare _assertOnlyProxyAdminOrProxyAdminOwner() call is not flagged (round 177)', () => {
+  const result = run(contract(`
+  function migrate() external {
+    _assertOnlyProxyAdminOrProxyAdminOwner();
+    owner = msg.sender;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
 test('access-control: require(msg.sender == owner) is not flagged (round 109)', () => {
   const result = run(contract(`
   function setOwner(address next) external {

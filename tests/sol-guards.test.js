@@ -515,3 +515,92 @@ test('sol-guards: a require equating an ecrecover-recovered address guards; a ba
     { guarded: false, via: null },
   );
 });
+
+// --- round 177: onlyOtherBridge modifier, _assertOnly* ProxyAdmin asserts ---
+
+test('sol-guards: onlyOtherBridge is an access-control modifier (round 177)', () => {
+  const guarded = fn(`
+  function f() external onlyOtherBridge {
+    owner = msg.sender;
+  }`);
+  assert.deepEqual(hasAccessControl(guarded), { guarded: true, via: 'modifier:onlyOtherBridge' });
+
+  // The allow-list stays explicit: a time-lock-shaped
+  // only* modifier is still not a guard.
+  const timed = fn(`
+  function f() external onlyAfter {
+    owner = msg.sender;
+  }`);
+  assert.deepEqual(hasAccessControl(timed), { guarded: false, via: null });
+});
+
+test('sol-guards: a bare _assertOnly* call guards only when no same-file definition exists (round 177)', () => {
+  // No definition in this file: the name-based rule
+  // applies (the real definitions live in
+  // ProxyAdminOwnedBase in another file).
+  for (const helper of ['_assertOnlyProxyAdminOwner', '_assertOnlyProxyAdmin', '_assertOnlyProxyAdminOrProxyAdminOwner']) {
+    const bare = fnIn(`contract C {
+  address public owner;
+  function migrate() external {
+    ${helper}();
+    owner = msg.sender;
+  }
+}`, 'migrate');
+    assert.deepEqual(
+      hasAccessControl(bare.fn, { contract: bare.contract, byName: bare.byName }),
+      { guarded: true, via: `auth-call:${helper}` },
+      helper,
+    );
+  }
+
+  // A visible same-file definition with a body that
+  // does NOT check msg.sender wins over the name — the
+  // call guards nothing.
+  const defined = fnIn(`contract C {
+  address public owner;
+  function _assertOnlyProxyAdminOwner() internal {
+  }
+  function migrate() external {
+    _assertOnlyProxyAdminOwner();
+    owner = msg.sender;
+  }
+}`, 'migrate');
+  assert.deepEqual(
+    hasAccessControl(defined.fn, { contract: defined.contract, byName: defined.byName }),
+    { guarded: false, via: null },
+  );
+
+  // A visible same-file definition whose body DOES check
+  // msg.sender guards through its own body, not the name.
+  const definedGuarded = fnIn(`contract C {
+  address public owner;
+  function _assertOnlyProxyAdminOwner() internal view {
+    if (msg.sender != owner) revert NotOwner();
+  }
+  function migrate() external {
+    _assertOnlyProxyAdminOwner();
+    owner = msg.sender;
+  }
+}`, 'migrate');
+  assert.deepEqual(
+    hasAccessControl(definedGuarded.fn, { contract: definedGuarded.contract, byName: definedGuarded.byName }),
+    { guarded: true, via: 'auth-call:_assertOnlyProxyAdminOwner' },
+  );
+
+  // The call must guard every path: inside an if with no
+  // else, the else path skips it, so it guards nothing.
+  const conditional = fnIn(`contract C {
+  address public owner;
+  bool public flag;
+  function migrate() external {
+    if (flag) {
+      _assertOnlyProxyAdminOwner();
+    }
+    owner = msg.sender;
+  }
+}`, 'migrate');
+  assert.deepEqual(
+    hasAccessControl(conditional.fn, { contract: conditional.contract, byName: conditional.byName }),
+    { guarded: false, via: null },
+  );
+});

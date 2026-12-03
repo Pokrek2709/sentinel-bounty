@@ -111,6 +111,18 @@ inner comparison stays silent.
   — would also exempt `require(tx.origin != attacker)`,
   which IS an authorization check, so the detector flags
   both and lets the human judge.
+- **A tx.origin comparison that only gates a revert is
+  still flagged (round 177, not narrowed).**
+  `OptimismPortal2.finalizeWithdrawalTransactionExternalProof`
+  (`OptimismPortal2.sol:635`) compares
+  `tx.origin == Constants.ESTIMATION_ADDRESS` inside
+  `if (!success && tx.origin == ...) revert
+  OptimismPortal_GasEstimation();` — a gas-estimation
+  signal that grants no privilege. Exempting it needs
+  branch-effect analysis (proving the comparison gates
+  only a revert, never an authorization), which this
+  detector does not do. The reviewer dismisses the
+  revert-only shape with the file:line pin.
 - **A function guarded ONLY by tx.origin is flagged twice,
   on purpose**: once by `solidity-access-control` (round
   109 does not count tx.origin as a guard, so the function
