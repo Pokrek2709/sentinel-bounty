@@ -126,6 +126,7 @@ const solidityUncheckedCallDetector = require('./solidity-unchecked-call');
 const solidityCrossFunctionReentrancyDetector = require('./solidity-cross-function-reentrancy');
 const solidityUncheckedErc20TransferDetector = require('./solidity-unchecked-erc20-transfer');
 const solidityDigestScopeDetector = require('./solidity-digest-scope');
+const solidityFeeCapDetector = require('./solidity-fee-cap');
 
 // The skill root: src/detection/detector.js sits two levels below it.
 const DEFAULT_SKILL_ROOT = path.resolve(__dirname, '..', '..');
@@ -542,6 +543,14 @@ function runDetector(detector, input, defaults) {
 //     parameter that moves value but is not bound by
 //     the signature digest that authorizes the entry
 //     (CWE-347), source 'solidity-digest-scope'.
+//   - 'solidity-fee-cap' -> the forty-ninth real
+//     detector (round 172), the THIRTEENTH SOLIDITY
+//     detector — it runs a separate analysis over the
+//     Solidity subset AST (sol-parser.js), NOT the
+//     JavaScript taint engine, flagging a fee field
+//     copied without an upper bound into a payload
+//     that a signed entry returns for signing
+//     (CWE-770), source 'solidity-fee-cap'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -597,6 +606,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'solidity-cross-function-reentrancy') return { detector: solidityCrossFunctionReentrancyDetector, source: 'solidity-cross-function-reentrancy' };
   if (spec === 'solidity-unchecked-erc20-transfer') return { detector: solidityUncheckedErc20TransferDetector, source: 'solidity-unchecked-erc20-transfer' };
   if (spec === 'solidity-digest-scope') return { detector: solidityDigestScopeDetector, source: 'solidity-digest-scope' };
+  if (spec === 'solidity-fee-cap') return { detector: solidityFeeCapDetector, source: 'solidity-fee-cap' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');

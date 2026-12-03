@@ -128,7 +128,7 @@ function usage() {
     '  sentinel report stats <report.json> [--json]',
     '  sentinel report render <report.json> --format markdown|json|html|csv|summary|jsonl [--out <file>]',
     '  sentinel report-diff <old-report.json> <new-report.json> [--format markdown|json] [--out <diff.md>]',
-    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|all-js|tainted-pickle|tainted-include|tainted-unserialize|tainted-py-command-execution|tainted-py-eval-exec|tainted-php-command-execution|tainted-php-file-upload|tainted-php-sql-injection|tainted-py-ssrf|tainted-php-path-traversal|solidity-unchecked-erc20-transfer|tainted-py-xpath|rust-unwrap-expect|rust-unsafe-block|rust-transmute|rust-static-mut|rust-unchecked-arithmetic|tainted-py-ldap|ts-attestor-balance-delta|solidity-digest-scope|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
+    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|all-js|tainted-pickle|tainted-include|tainted-unserialize|tainted-py-command-execution|tainted-py-eval-exec|tainted-php-command-execution|tainted-php-file-upload|tainted-php-sql-injection|tainted-py-ssrf|tainted-php-path-traversal|solidity-unchecked-erc20-transfer|tainted-py-xpath|rust-unwrap-expect|rust-unsafe-block|rust-transmute|rust-static-mut|rust-unchecked-arithmetic|tainted-py-ldap|ts-attestor-balance-delta|solidity-digest-scope|solidity-fee-cap|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
     '  sentinel verify-install [--state-dir <path>] [--skill-dir <path>] [--fix]',
     '',
     'The checker performs no network requests and does not invoke security tools.',
@@ -1853,8 +1853,15 @@ async function runDetect(args) {
   // that moves value but is not bound by the signature
   // digest that authorizes the entry (CWE-347), one
   // finding per (digest helper, unbound parameter), at
-  // the digest helper's definition line; a path loads
-  // a custom detector module
+  // the digest helper's definition line;
+  // `solidity-fee-cap` (round 172) is the forty-ninth
+  // real detector and the THIRTEENTH SOLIDITY detector
+  // — it runs a separate analysis over the same subset
+  // AST, flagging a fee field copied without an upper
+  // bound into a payload that a signed entry returns
+  // for signing (CWE-770), one finding per (entry,
+  // builder, fee field), at the struct literal's line;
+  // a path loads a custom detector module
   // from inside the skill directory (refused with a named
   // DETECTOR_* error when it is missing, malformed, a
   // symlink, or outside the skill root).

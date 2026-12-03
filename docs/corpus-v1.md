@@ -28,7 +28,13 @@ vulnerable crate code), taking the corpus to 39 labels over 39 files,
 192,769 bytes — see "Rust labels (round 170, G-19)". Round 171 (G-20)
 added 1 label on an existing file (no new file), taking the corpus to
 40 labels over 39 files, 196,318 bytes — see "Digest-scope label
-(round 171, G-20)".
+(round 171, G-20)". Round 172 (G-21) changed the
+`detector-expected` of the `relay-b-01` label from null to
+`solidity-fee-cap` (no new file, no new label), taking the corpus
+to 40 labels over 39 files, 198,868 bytes — see "Fee-cap label
+(round 172, G-21)". (Correction: the round-171 total stated above
+as 196,318 bytes was overstated by 82; the true total at HEAD
+386300a is 196,236 — see `corpus/SOURCES.md` §4d.)
 
 ## Directory layout
 
@@ -65,12 +71,12 @@ Counts checked by the coordinator against `corpus/labels.json`
 | damn-vulnerable-defi | 8 | 8 | 0 | 8 |
 | ethernaut | 8 | 8 | 4 | 4 |
 | uniswap-c1 | 1 | 1 | 1 | 0 |
-| relay | 5 | 4 | 4 | 1 |
+| relay | 5 | 4 | 5 | 0 |
 | rustsec | 6 | 6 | 6 | 0 |
 | cve-python | 2 | 2 | 2 | 0 |
 | dvwa | 2 | 2 | 2 | 0 |
 | synthetic | 8 | 8 | 8 | 0 |
-| **Total** | **40** | **39** | **27** | **13** |
+| **Total** | **40** | **39** | **28** | **12** |
 
 Honesty notes (from the labels themselves): 16 labels carry
 `function: null` (all DVD + Ethernaut — the challenge prompt
@@ -548,6 +554,64 @@ pre-existing uniswap-c1 (`no-finding`); no verdict on the 39
 pre-existing labels changed. Unknown findings: 0. Warnings: 0.
 (The coordinator re-runs this after integration; the numbers above
 are the Builder B measurement on the pre-integration tree.)
+
+## Fee-cap label (round 172, G-21)
+
+G-21 closes the "no detector measures unbounded-fee / missing
+fee-cap checks" gap from `docs/detection-gap-plan-v1.md`: 1 label
+change on an existing file — no new corpus file was copied and no
+label was added. The `relay-b-01` label changes
+`detector-expected` from null to `solidity-fee-cap`; `function`
+stays `buildPayload`, CWE stays CWE-770, flaw text unchanged.
+
+| Label | File | Detector | Function | CWE |
+| --- | --- | --- | --- | --- |
+| relay-b-01 | relay/b-01/LighterVmPayloadBuilder.sol | solidity-fee-cap | buildPayload | CWE-770 |
+
+`buildPayload` (:95) passes `input.usdcFee` through
+`_buildTransferPayload` (:270) into the signed
+`LighterTransferRequest` with no upper-bound check — the fee lands
+verbatim at :292 (`usdcFee: input.usdcFee`) and is paid from the
+shared Lighter depository balance, while only `params.amount` is
+burned from the spender's own Hub balance. `amount` passes through
+`_toUint64` (:329, width check), so it is not part of this finding.
+The flaw is confirmed by Foundry PoC 3/3 tests. The file parses
+clean under `src/detection/sol-parser.js`, checked this round
+before labeling. The label source is unchanged
+(`SUBMISSION-B-01.txt`, relay-settlement @ b2f3e0e5); the report
+itself flags the backend-validation open question, and the label
+covers the builder-level gap only.
+
+Harness run (Builder B, 2026-12-03, pre-change baseline):
+`node scripts/measure-recall.cjs --out /tmp/r172-recall-pre.json`
+— 40 labels, 27 measured, 13 no-detector, 26 caught, 1 missed,
+recall 96.3% (26/27). Per family: solidity 15/16 (93.8%), js 1/1,
+rust 6/6, py 2/2, php 2/2. The single miss is the pre-existing
+uniswap-c1 (`no-finding`); `relay-b-01` stands as no-detector.
+Unknown findings: 0. Warnings: 0.
+
+Post-change run: `node scripts/measure-recall.cjs --out
+/tmp/r172-recall-post.json` exits 1 with
+`MEASURE_RECALL_UNKNOWN_DETECTOR: detector "solidity-fee-cap" is
+not known` — Builder A's detector file was not yet in the tree
+when the label was written, so the harness refuses the label
+before scoring anything. No post-change recall number exists yet
+from this round. The coordinator re-runs the harness after
+Builder A's detector lands and is registered; if the detector
+catches this label, the expected numbers are 28 measured, 27
+caught, 1 missed (uniswap-c1), recall 96.4% (27/28), with
+`solidity-fee-cap` at 1/1 and solidity at 16/17 (94.1%). The
+FP sweep for the new detector is likewise pending — it runs
+after the detector lands (`node scripts/measure-fp.cjs --out
+<file>`, target FP ≤2, baseline r171: 118 files, 5,782
+invocations, 30 findings, rate 0.52/100 inv).
+
+Name caveat: `solidity-fee-cap` comes from the round brief and
+is NOT yet checked against the detector registry — the
+"Detector-name verification" check in `corpus/SOURCES.md`
+records it as pending. If Builder A registers the detector
+under a different name, the label needs a rename to that name
+before the numbers above can be measured.
 
 ## Unknown is not a false positive
 

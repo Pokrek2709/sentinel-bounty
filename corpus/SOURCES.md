@@ -1,11 +1,11 @@
-# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169; digest-scope label added round 171)
+# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169; digest-scope label added round 171); fee-cap label changed round 172
 
 Ground-truth labelled corpus for Sentinel detectors. All fetches done
 2026-12-02 via proxy `http://hatch-egress-proxy:3128` unless noted.
 Only vulnerable files were copied into `corpus/` — no `.git`, no
-`node_modules`, no test/lib trees. Total corpus size 196,318 bytes
-(192,769 at HEAD before round 171 + 1,983 bytes labels.json growth +
-1,566 bytes SOURCES.md growth, round 171.)
+`node_modules`, no test/lib trees. Total corpus size 198,868 bytes
+(196,236 at HEAD before round 172 + 74 bytes labels.json growth +
+2,558 bytes SOURCES.md growth, round 172.)
 
 ## 1. Damn Vulnerable DeFi — 8 labels, 8 files
 
@@ -109,6 +109,46 @@ Label sources (read first):
   data in the EIP-712 digest); the detector doc (Builder A) did not
   exist yet when the label was written, so the coordinator is to align
   the CWE if Builder A chose a different one.
+
+### 4d. Relay settlement, fee-cap label change on b-01 (round 172, G-21)
+
+- No new file was copied and no label was added: the `relay-b-01`
+  label changes `detector-expected` from null to
+  `solidity-fee-cap`, the new detector from Builder A this round.
+- Label source: same as before — `SUBMISSION-B-01.txt`
+  (relay-settlement, main @ `b2f3e0e5fba9381293f030ef340ffb4872687fcf`,
+  2026-09-11; file `contracts/payload-builders/LighterVmPayloadBuilder.sol`).
+- Flaw (unchanged): `buildPayload` (:95) passes `input.usdcFee`
+  through `_buildTransferPayload` (:270) into the signed
+  `LighterTransferRequest` with no upper-bound check — the fee
+  lands verbatim at :292 (`usdcFee: input.usdcFee`) and is paid
+  from the shared Lighter depository balance, while only
+  `params.amount` is burned from the spender's own Hub balance.
+  `amount` passes through `_toUint64` (:329, width check), so it
+  is not part of this finding. Confirmed by Foundry PoC 3/3
+  tests (see `relay-b-01`).
+- Only `detector-expected` and `note` changed in the label:
+  `function` stays `buildPayload`, CWE stays CWE-770, flaw text
+  unchanged.
+- Correction (round 172): the round-171 header stated a corpus
+  total of 196,318 bytes, but the true total at HEAD 386300a is
+  196,236 bytes — the round-171 `labels.json` growth was 1,901
+  bytes, not 1,983 (82 bytes overstated). Verified from git
+  objects: `git ls-tree -r -l HEAD -- corpus` sums to 196,236,
+  and `git show HEAD~1:corpus/labels.json | wc -c` gives 31,594
+  against 33,495 at HEAD. The `SOURCES.md` growth of 1,566
+  bytes stated for round 171 checks out exactly. The round-172
+  total in the header is built on the corrected 196,236 base.
+- Verification pending: when this label was written the
+  `solidity-fee-cap` detector file was not yet in the tree, so
+  the name comes from the round brief and is NOT yet checked
+  against the detector registry (see "Detector-name
+  verification" below). The recall harness refuses a label
+  whose expected detector is unregistered
+  (`MEASURE_RECALL_UNKNOWN_DETECTOR`), so the post-change
+  recall run must be re-done by the coordinator after Builder
+  A's detector lands and is registered. The FP sweep for the
+  new detector is likewise pending.
 
 ### 4b. Relay oracle N1 — public repo UNREACHABLE (see Not checked)
 
@@ -361,6 +401,12 @@ the registry in `src/detection/detector.js` (`spec === '<name>'`):
 `solidity-unchecked-erc20-transfer`.
 Labels whose flaw has no matching detector use `detector-expected: null`
 with the reason in `note`.
+
+Not yet verified (round 172, G-21): `solidity-fee-cap` — named
+as `detector-expected` in the `relay-b-01` label, but the
+detector file was not in the tree when the label was written,
+so the name comes from the round brief and still needs a
+registry check once Builder A's detector lands.
 
 ## Not checked
 
