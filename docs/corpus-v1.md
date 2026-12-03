@@ -10,14 +10,17 @@ in-process over the labeled file and reports caught vs missed
 per detector and per family. This doc is the index for the corpus
 and the reading guide for the harness output.
 
-Status (2026-12-02, round 149): the corpus landed in this
+Status (2026-12-03, round 168): the corpus landed in this
 round — 24 labels over 24 code files plus `labels.json` and
 `SOURCES.md`, 142,431 bytes. Counts, per-entry sources, and the
 "Not checked" section below are filled from Builder A's
 collection report, checked by the coordinator against
 `corpus/labels.json` and the source repos. The first full
 harness run over the corpus is recorded in "First harness run
-(r149 verification)".
+(r149 verification)". Round 168 (G-17) added 4 labeled
+`.py` / `.php` files (2 Python, 2 PHP), taking the corpus to
+28 labels over 28 files, 153,806 bytes — see "Python / PHP
+labels (round 168, G-17)".
 
 ## Directory layout
 
@@ -30,6 +33,8 @@ corpus/
   uniswap-c1/            # 1 file: PositionManager.sol
   relay/                 # 4 files: n1 (.ts), r-e1, d-01, b-01 (.sol)
   rust/                  # 3 synthetic Rust files (.rs, labeled as such)
+  python/                # 2 synthetic Python files (.py, labeled as such; round 168)
+  php/                   # 2 synthetic PHP files (.php, labeled as such; round 168)
 ```
 
 Each label's `file` is a path relative to `corpus/`, for
@@ -43,7 +48,7 @@ mini `labels.json`, used by `tests/measure-recall.test.js`).
 ## Label counts
 
 Counts checked by the coordinator against `corpus/labels.json`
-(24 labels, every `file` present, every non-null
+(28 labels, every `file` present, every non-null
 `detector-expected` in the detector registry).
 
 | Source | Labels | Files | Measured (detector-expected set) | No-detector |
@@ -51,9 +56,11 @@ Counts checked by the coordinator against `corpus/labels.json`
 | damn-vulnerable-defi | 8 | 8 | 0 | 8 |
 | ethernaut | 8 | 8 | 4 | 4 |
 | uniswap-c1 | 1 | 1 | 1 | 0 |
-| relay | 4 | 4 | 2 | 2 |
+| relay | 4 | 4 | 3 | 1 |
 | rustsec | 3 | 3 | 3 | 0 |
-| **Total** | **24** | **24** | **10** | **14** |
+| cve-python | 2 | 2 | 2 | 0 |
+| dvwa | 2 | 2 | 2 | 0 |
+| **Total** | **28** | **28** | **15** | **13** |
 
 Honesty notes (from the labels themselves): 16 labels carry
 `function: null` (all DVD + Ethernaut — the challenge prompt
@@ -61,7 +68,13 @@ or level description names no exact function, so none was
 guessed); 1 label carries `cwe: null` (`ethernaut-force` — no
 precise CWE for a forced balance); the 3 Rust files are
 synthetic minimal reproductions of advisory-described patterns
-(each file header and label says so).
+(each file header and label says so), and the 4 Python/PHP
+files added in round 168 are likewise synthetic minimal
+reproductions of CVE/DVWA-described patterns (each file header
+and label says so; the DVWA files are top-level code with no
+function to pin, so the reproductions wrap the pattern in a
+named function). All 4 new labels carry a function pin, unlike
+the 16 null-function labels above.
 
 ## Source of each entry
 
@@ -79,6 +92,8 @@ provenance per source is in `corpus/SOURCES.md`.
 | uniswap-c1 | submit text `~/workspace/bugbounty-defi/uniswap/SUBMISSION-C-1.txt` | Uniswap/v4-periphery @ c6e4754d (local copy verified byte-identical) |
 | relay | submit texts `~/workspace/bugbounty-defi/relay/SUBMISSION-{N1,R-E1,D-01,B-01}.txt` | relayprotocol/relay-settlement @ b2f3e0e5 (R-E1, D-01, B-01; local copies verified byte-identical); N1 file from a local copy, commit unverifiable — see "Not checked" |
 | rustsec | advisories `crates/<crate>/RUSTSEC-*.md` | RustSec/advisory-db @ 9f3c50ad |
+| cve-python | CVE records CVE-2024-50050 (pickle) and CVE-2023-24816 (os.system) | NVD records; synthetic reproductions, not project source — see `corpus/SOURCES.md` §6 |
+| dvwa | DVWA low.php patterns `vulnerabilities/sqli/source/low.php`, `vulnerabilities/exec/source/low.php` | digininja/DVWA @ 502ac150 (main HEAD 2026-11-17, via GitHub API); synthetic reproductions, not DVWA source — see `corpus/SOURCES.md` §7 |
 
 CWE values are best-match judgements from the label source
 (the README or advisory text), not from reading the contract
@@ -322,6 +337,46 @@ corrections were applied to the test mirror
 `tests/fixtures/measure-recall-rust/labels.json` (no `note`
 field there).
 
+## Python / PHP labels (round 168, G-17)
+
+G-17 closes the "no `.py`, no `.php` in the corpus" gap from
+`docs/detection-gap-plan-v1.md`: 4 labeled files, each with
+`detector-expected` set and a function pin, following the Rust
+synthetic-file rule (header and label say synthetic). All 4 are
+synthetic minimal reproductions — no real vulnerable file could
+be copied in (see `corpus/SOURCES.md`, "Not checked": the DVWA
+clone was blocked by an execution-risk check, and the DVWA
+low.php files are top-level code with no function to pin
+anyway, so the reproductions wrap the pattern in a named
+function).
+
+| Label | File | Detector | Function | CWE |
+| --- | --- | --- | --- | --- |
+| py-CVE-2024-50050 | python/CVE-2024-50050/pickle-loads.py | tainted-pickle | load_session | CWE-502 |
+| py-CVE-2023-24816 | python/CVE-2023-24816/ipython-set-term-title.py | tainted-py-command-execution | set_term_title | CWE-78 |
+| php-DVWA-sqli | php/DVWA-sqli/search-users.php | tainted-php-sql-injection | search_users | CWE-89 |
+| php-DVWA-exec | php/DVWA-exec/ping-host.php | tainted-php-command-execution | ping_host | CWE-78 |
+
+Harness run (Builder A, 2026-12-03):
+`node scripts/measure-recall.cjs --out /tmp/r168-recall-builder.json`
+— 28 labels, 15 measured, 13 no-detector, 14 caught, 1 missed,
+recall 93.3%. Python recall 2/2 (100%), PHP recall 2/2 (100%),
+both now measured numbers instead of "not measured". All four
+catches are via `name-text` (the detectors emit the enclosing
+function name in evidence, per the coordinator's probe), with
+one finding each on the sink line. The single miss is the
+pre-existing uniswap-c1 (`no-finding`); no new miss was
+introduced. Unknown findings: 0.
+
+Coordinator verification (2026-12-03): re-ran the harness
+independently (`/tmp/r168-recall-coord.json`) — numbers identical
+(28/15/13/14/1, recall 93.3%; py 2/2, php 2/2, all four via
+`name-text`, one finding each on the sink line). Two second-pass
+corrections: IPython fix version 8.1.0 → 8.10.0 (see the
+py-CVE-2023-24816 label note) and total corpus size 149,256 →
+153,806 bytes (the builder's arithmetic missed SOURCES.md growth
+and used the stale r149 base).
+
 ## Unknown is not a false positive
 
 A finding on a corpus file that matches no label on that file
@@ -373,6 +428,16 @@ before the harness was written — `solidity-reentrancy`,
 
 ## Not checked
 
+- **DVWA real-file fetch blocked by execution-risk check**
+  (2026-12-03, round 168): the shallow clone of digininja/DVWA
+  succeeded, but the clone result failed an execution-risk check,
+  so no DVWA file was copied into `corpus/` and no further git
+  command was run inside the clone. The two PHP files are
+  SYNTHETIC reproductions of the low.php patterns (read as plain
+  text), with the DVWA commit pinned via the GitHub API. A Python
+  real-file fetch was not attempted after that block; the two
+  Python files are likewise SYNTHETIC reproductions of their
+  CVE-described patterns.
 - **Relay oracle public repo** (`https://github.com/relayprotocol/relay-protocol-oracle`): not fetchable on 2026-12-02 — curl HEAD 404, git clone refused, codeload tarball 404. The repo is private or deleted. The N1 corpus file comes from the local audit-workspace copy with an unverifiable commit; the label records this warning. Do not treat the local copy as the public-repo source.
 - **Old DVD URL** (`https://github.com/tinchoabbate/damn-vulnerable-defi`): 301 to `https://github.com/theredguild/damn-vulnerable-defi`. Followed, not a failure.
 - **Old Relay settlement guess** (`https://github.com/relayprotocol/relay-protocol`): 404. The correct repo is `relayprotocol/relay-settlement`.
@@ -409,7 +474,7 @@ measurement only.
 npx node --test tests/measure-recall.test.js
 ```
 
-Twelve tests against the fixture mini-corpus in
+Fourteen tests against the fixture mini-corpus in
 `tests/fixtures/measure-recall/`: one caught, one missed
 (`no-finding`), one missed (`wrong-function`) with its
 finding counted as unknown, the no-detector case, the

@@ -1,9 +1,12 @@
-# Corpus sources (round 149)
+# Corpus sources (round 149; Python/PHP added round 168)
 
 Ground-truth labelled corpus for Sentinel detectors. All fetches done
 2026-12-02 via proxy `http://hatch-egress-proxy:3128` unless noted.
 Only vulnerable files were copied into `corpus/` — no `.git`, no
-`node_modules`, no test/lib trees. Total corpus size 142,431 bytes.
+`node_modules`, no test/lib trees. Total corpus size 153,806 bytes
+(142,977 at HEAD before round 168 + 3,294 bytes of new `.py`/`.php` files +
+3,269 bytes labels.json growth + 4,266 bytes SOURCES.md growth, round 168;
+growth figures include corrections.)
 
 ## 1. Damn Vulnerable DeFi — 8 labels, 8 files
 
@@ -116,17 +119,86 @@ Label sources (read first):
 - Detectors expected (verified to exist in `src/detection/detector.js`):
   `rust-unchecked-arithmetic` (x2), `rust-transmute` (x1).
 
+## 6. Python / CVE — 2 labels, 2 SYNTHETIC files (round 168, G-17)
+
+- Pattern sources (read in full via web search, 2026-12-03):
+  CVE-2024-50050 — Llama Stack deserialized data received over a
+  network socket with pickle; a crafted pickle payload executes
+  arbitrary code during unpickling. Fixed at revision
+  `7a8aa775e5a267cf8660d83140011a0b7f91e005` by switching to JSON.
+  NVD record: https://nvd.nist.gov/vuln/detail/CVE-2024-50050
+  CVE-2023-24816 — `IPython/utils/terminal.py` fell back to
+  `os.system("title " + title)` when ctypes was unavailable, so
+  shell metacharacters in the title execute arbitrary commands.
+  Fixed in IPython 8.10.0. NVD record:
+  https://nvd.nist.gov/vuln/detail/CVE-2023-24816
+- The two `.py` files are SYNTHETIC minimal reproductions of the
+  pattern each CVE describes, not the projects' actual source:
+  `python/CVE-2024-50050/pickle-loads.py` (`load_session` calls
+  `pickle.loads(data)` on a tainted parameter) and
+  `python/CVE-2023-24816/ipython-set-term-title.py`
+  (`set_term_title` calls `os.system("title " + title)`). Each file
+  header and its label say so (`note: SYNTHETIC ...`). Function
+  names are the reproduction's own (`load_session`,
+  `set_term_title`); the IPython one mirrors the CVE's function
+  name, the Llama Stack one is a minimal stand-in for the socket
+  handler. CWEs: CWE-502, CWE-78.
+- Detectors expected (verified to exist in `src/detection/detector.js`):
+  `tainted-pickle` (x1), `tainted-py-command-execution` (x1).
+
+## 7. PHP / DVWA — 2 labels, 2 SYNTHETIC files (round 168, G-17)
+
+- Repo: https://github.com/digininja/DVWA
+- Commit (main HEAD at fetch time, verified via GitHub API
+  `GET /repos/digininja/DVWA/commits?per_page=1`, 2026-12-03):
+  `502ac150ce37c20ca6e04cab7c5ca959f315f2d0` (2026-11-17, merge PR
+  #782). A shallow `git clone --depth 1` of the repo also succeeded
+  the same day, but the execution-risk check on the clone result
+  blocked copying any of its files into the repo, so NO DVWA file
+  was copied verbatim (see "Not checked").
+- Pattern sources (read in full from the clone, plain text view):
+  `vulnerabilities/sqli/source/low.php` — `$id = $_REQUEST['id']`,
+  then `$query = "SELECT ... WHERE user_id = '$id';"` passed to
+  `mysqli_query` with no escaping; `vulnerabilities/exec/source/low.php`
+  — `$target = $_REQUEST['ip']`, then
+  `shell_exec('ping  -c 4 ' . $target)` with no escaping.
+- The two `.php` files are SYNTHETIC minimal reproductions of the
+  DVWA low.php patterns, not DVWA's actual source files:
+  `php/DVWA-sqli/search-users.php` (`search_users` interpolates
+  `$_REQUEST['id']` into a query and calls `$db->query($query)`)
+  and `php/DVWA-exec/ping-host.php` (`ping_host` concatenates
+  `$_REQUEST['ip']` into `shell_exec('ping -c 4 ' . $target)`).
+  Each file header and its label say so. The wrapping in a named
+  function is deliberate: both DVWA files are top-level code with
+  no function to pin, and every G-17 label must carry a function
+  pin. CWEs: CWE-89, CWE-78.
+- Detectors expected (verified to exist in `src/detection/detector.js`):
+  `tainted-php-sql-injection` (x1), `tainted-php-command-execution` (x1).
+
 ## Detector-name verification
 
 Every non-null `detector-expected` in `labels.json` was checked against
 the registry in `src/detection/detector.js` (`spec === '<name>'`):
 `solidity-access-control`, `solidity-weak-randomness`,
-`solidity-reentrancy`, `rust-unchecked-arithmetic`, `rust-transmute`.
+`solidity-reentrancy`, `rust-unchecked-arithmetic`, `rust-transmute`,
+`tainted-pickle`, `tainted-py-command-execution`,
+`tainted-php-sql-injection`, `tainted-php-command-execution`,
+`ts-attestor-balance-delta`.
 Labels whose flaw has no matching detector use `detector-expected: null`
 with the reason in `note`.
 
 ## Not checked
 
+- **DVWA real-file fetch blocked by execution-risk check**
+  (2026-12-03, round 168): the shallow clone of digininja/DVWA
+  succeeded, but the clone result failed an execution-risk check,
+  so no DVWA file was copied into `corpus/` and no further git
+  command was run inside the clone. The two PHP files are therefore
+  SYNTHETIC reproductions of the low.php patterns (read as plain
+  text), with the DVWA commit pinned via the GitHub API instead of
+  a local clone. A Python real-file fetch (e.g. PyGoat) was not
+  attempted after that block; the two Python files are likewise
+  SYNTHETIC reproductions of their CVE-described patterns.
 - **Relay oracle public repo** (`https://github.com/relayprotocol/relay-protocol-oracle`):
   NOT FETCHABLE on 2026-12-02 — `curl -I` → 404; `git clone` → prompts
   for credentials / auth failure; codeload tarball → 404. The repo is
@@ -140,3 +212,5 @@ with the reason in `note`.
   404. The correct repo is `relayprotocol/relay-settlement` (200).
 - Nothing else failed: DVD, Ethernaut, v4-periphery, relay-settlement,
   and RustSec advisory-db all fetched successfully via the proxy.
+  DVWA's HEAD commit was verified via the GitHub API; the two CVE
+  records were read via web search (NVD).
