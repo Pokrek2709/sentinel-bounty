@@ -174,7 +174,7 @@ attempted (same reasoning as round 178 gap 4). Finding #12
 stays by design: the `!=` shape is deliberately still flagged
 (round-178 doc) because falling through requires `tx.origin ==
 proposer` — exactly the allow-list / phishing shape — and here
-the check is additionally spec-mandated.
+the check is spec-mandated as well.
 
 ## Manual review — all 5 files read in full (2,233 lines)
 
