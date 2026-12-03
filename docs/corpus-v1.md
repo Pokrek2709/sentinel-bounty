@@ -34,7 +34,10 @@ added 1 label on an existing file (no new file), taking the corpus to
 to 40 labels over 39 files, 198,868 bytes — see "Fee-cap label
 (round 172, G-21)". (Correction: the round-171 total stated above
 as 196,318 bytes was overstated by 82; the true total at HEAD
-386300a is 196,236 — see `corpus/SOURCES.md` §4d.)
+386300a is 196,236 — see `corpus/SOURCES.md` §4d.) Round 173 (G-22)
+added flaw-shape notes for the 8 DVD labels (no new file, no new
+label), taking the corpus to 40 labels over 39 files, 201,483 bytes —
+see "DVD flaw-shape notes (round 173, G-22)".
 
 ## Directory layout
 
@@ -612,6 +615,114 @@ is NOT yet checked against the detector registry — the
 records it as pending. If Builder A registers the detector
 under a different name, the label needs a rename to that name
 before the numbers above can be measured.
+
+## DVD flaw-shape notes (round 173, G-22)
+
+G-22 closes the "8 DVD labels carry no detector" gap from
+`docs/detection-gap-plan-v1.md` with notes only: no detector was
+built, no `detector-expected` changed, no corpus file was added or
+changed, and only the `note` text of the 8 DVD labels changed. Each
+entry below states the flaw shape, the file:line pins (read from
+the contract files this round), why no detector covers it, and the
+rule class that would be needed. Every rule class named here does
+NOT exist yet — the names are placeholders for a future design
+round, not detectors. This section is the home of the notes: each
+label's `note` in `corpus/labels.json` carries the same shape in
+one sentence with a pointer back here, and `corpus/SOURCES.md` §1
+points here. DVD recall stays "not measured": the 8 labels are
+no-detector, a no-detector label is never a miss, and no 0% figure
+is written for DVD here or anywhere else.
+
+- **dvd-unstoppable** (`damn-vulnerable-defi/unstoppable/UnstoppableVault.sol`,
+  `flashLoan` :78, `totalAssets` :71): shape — flash-loan liveness
+  halted by donation. `totalAssets` returns the vault token balance,
+  and `flashLoan` reverts unless `convertToShares(totalSupply)` equals
+  that balance, so a direct token donation pulls the two apart and
+  the vault stops offering flash loans. No detector covers it: the
+  flaw needs balance-vs-share accounting across a donation and a
+  later loan call, which is cross-transaction reasoning outside the
+  local static scope. A `flash-loan-accounting` rule class could see
+  it (vault balance vs `totalAssets` divergence at the loan entry).
+  That class does not exist.
+- **dvd-naive-receiver** (`damn-vulnerable-defi/naive-receiver/NaiveReceiverPool.sol`,
+  `flashLoan` :43): shape — forwarder-driven flash-loan abuse. The
+  pool inherits Multicall, so any caller can trigger a flash loan
+  naming a victim receiver, and the fixed 1 WETH fee is pulled from
+  the receiver on every call, draining it. No detector covers it:
+  the flaw needs caller/receiver identity plus fee flow across the
+  forwarder call, which is cross-call intent reasoning outside the
+  local static scope. A `flash-loan-forwarder` rule class could see
+  it (a loan triggered for a receiver other than the caller, with
+  the fee charged to that receiver). That class does not exist.
+- **dvd-truster** (`damn-vulnerable-defi/truster/TrusterLenderPool.sol`,
+  `flashLoan` :20): shape — arbitrary-call-via-flash-loan. The free
+  1M DVT loan takes `target` and `data` from the borrower and runs
+  `target.functionCall(data)` before the repayment check, so the loan
+  itself carries any call the borrower wants, with pool funds behind
+  it. No detector covers it: the flaw needs borrower-supplied call
+  data tracked to an arbitrary target, which is cross-call data-flow
+  plus intent reasoning outside the local static scope. A
+  `flash-loan-arbitrary-call` rule class could see it
+  (borrower-controlled target and data executed inside the loan).
+  That class does not exist.
+- **dvd-side-entrance** (`damn-vulnerable-defi/side-entrance/SideEntranceLenderPool.sol`,
+  `flashLoan` :35, `deposit` :19, `withdraw` :26): shape —
+  deposit-counts-as-repayment accounting. `flashLoan` only checks
+  the pool ETH balance is restored, and `deposit` credits
+  `balances[msg.sender]` for ETH sent in, so a deposit of the
+  borrowed ETH inside the callback satisfies the check; `withdraw`
+  then pays that credit out. No detector covers it: the flaw needs
+  accounting across callback, deposit, and withdraw, which is
+  cross-transaction state reasoning outside the local static scope.
+  A `flash-loan-deposit-accounting` rule class could see it (a
+  deposit inside the loan callback counted toward repayment). That
+  class does not exist.
+- **dvd-selfie-pool** (`damn-vulnerable-defi/selfie/SelfiePool.sol`,
+  `flashLoan` :50): shape — flash-loan governance takeover. The loan
+  hands out DVT at zero fee, and the borrowed tokens can queue a
+  governance action that drains the pool, then return the loan
+  inside the same transaction. No detector covers it: the flaw needs
+  token balance over time plus governance effect across loan, vote,
+  and execution, which is cross-transaction governance reasoning
+  outside the local static scope. A `flash-loan-governance` rule
+  class could see it (borrowed tokens used to queue an action
+  against the lending pool). That class does not exist.
+- **dvd-selfie-governance** (`damn-vulnerable-defi/selfie/SimpleGovernance.sol`,
+  `queueAction` :23, `_hasEnoughVotes` :100): shape —
+  vote-from-current-balance. `queueAction` gates on
+  `_hasEnoughVotes`, which counts votes from the caller's current
+  token balance against half the total supply, so flash-loaned
+  holdings pass the check. No detector covers it: the flaw needs to
+  know the balance is transient — borrowed inside the same
+  transaction — which is cross-transaction balance provenance outside
+  the local static scope. A `governance-vote-source` rule class could
+  see it (a vote check fed by a balance that can be borrowed). That
+  class does not exist.
+- **dvd-climber-vault** (`damn-vulnerable-defi/climber/ClimberVault.sol`,
+  `_authorizeUpgrade` :83, `sweepFunds` :62, `withdraw` :47): shape —
+  UUPS upgrade abuse via timelock. Upgrade authorization rests with
+  the owner, and the owner is the timelock, so a scheduled upgrade
+  can point the vault at an implementation that empties it
+  (`sweepFunds` pays the full balance to the sweeper; `withdraw` is
+  capped and time-gated, the upgrade path is not). No detector covers
+  it: the flaw needs upgrade-path plus ownership reasoning across the
+  timelock and the vault, which is cross-contract governance and
+  upgrade reasoning outside the local static scope. An
+  `upgrade-authorization` rule class could see it (an upgrade
+  authorized by an owner that a scheduled operation controls). That
+  class does not exist.
+- **dvd-climber-timelock** (`damn-vulnerable-defi/climber/ClimberTimelock.sol`,
+  `execute` :72, `schedule` :41, `updateDelay` :101): shape —
+  timelock schedule/execute abuse. `schedule` queues an operation,
+  and `execute` runs each scheduled call before checking the
+  operation is ReadyForExecution, so the timelock that owns the vault
+  can run the upgrade that empties it. No detector covers it: the
+  flaw needs a scheduled operation followed from `schedule` through
+  `execute` to its effect on the owned vault, which is cross-contract,
+  cross-transaction reasoning outside the local static scope. A
+  `timelock-schedule-execute` rule class could see it (a scheduled
+  operation executed against a contract the timelock owns). That class
+  does not exist.
 
 ## Unknown is not a false positive
 

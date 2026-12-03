@@ -1,11 +1,12 @@
-# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169; digest-scope label added round 171); fee-cap label changed round 172
+# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169; digest-scope label added round 171); fee-cap label changed round 172; DVD flaw-shape notes added round 173
 
 Ground-truth labelled corpus for Sentinel detectors. All fetches done
 2026-12-02 via proxy `http://hatch-egress-proxy:3128` unless noted.
 Only vulnerable files were copied into `corpus/` — no `.git`, no
-`node_modules`, no test/lib trees. Total corpus size 198,868 bytes
+`node_modules`, no test/lib trees. Total corpus size 201,483 bytes
 (196,236 at HEAD before round 172 + 74 bytes labels.json growth +
-2,558 bytes SOURCES.md growth, round 172.)
+2,558 bytes SOURCES.md growth, round 172; + 2,194 bytes labels.json growth +
+421 bytes SOURCES.md growth, round 173.)
 
 ## 1. Damn Vulnerable DeFi — 8 labels, 8 files
 
@@ -26,6 +27,11 @@ Only vulnerable files were copied into `corpus/` — no `.git`, no
   DVD labels carry `function: null` + note, per the labelling rules.
 - CWE assignments are best-match judgements from the README-described
   flaw (not from reading the contract code).
+- Flaw-shape notes for all 8 labels (round 173, G-22): see
+  `docs/corpus-v1.md`, "DVD flaw-shape notes (round 173, G-22)" — each
+  note names the flaw shape, the file:line pins, why no detector
+  covers it, and the rule class that would be needed. DVD recall stays
+  "not measured", never restated as 0%.
 
 ## 2. OpenZeppelin Ethernaut — 8 labels, 8 files
 
