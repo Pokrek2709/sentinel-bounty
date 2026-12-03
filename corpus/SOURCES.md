@@ -1,11 +1,11 @@
-# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169)
+# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169; digest-scope label added round 171)
 
 Ground-truth labelled corpus for Sentinel detectors. All fetches done
 2026-12-02 via proxy `http://hatch-egress-proxy:3128` unless noted.
 Only vulnerable files were copied into `corpus/` — no `.git`, no
-`node_modules`, no test/lib trees. Total corpus size 192,769 bytes
-(171,743 at HEAD before round 170 + 10,846 bytes of new `.rs` files +
-4,126 bytes labels.json growth + 6,054 bytes SOURCES.md growth, round 170.)
+`node_modules`, no test/lib trees. Total corpus size 196,318 bytes
+(192,769 at HEAD before round 171 + 1,983 bytes labels.json growth +
+1,566 bytes SOURCES.md growth, round 171.)
 
 ## 1. Damn Vulnerable DeFi — 8 labels, 8 files
 
@@ -60,7 +60,7 @@ Only vulnerable files were copied into `corpus/` — no `.git`, no
 - `detector-expected: solidity-access-control` (missing authentication
   on the sweep entry point).
 
-## 4. Relay — 4 labels, 4 files
+## 4. Relay — 5 labels, 4 files
 
 Label sources (read first):
 `~/workspace/bugbounty-defi/relay/SUBMISSION-N1.txt`,
@@ -83,6 +83,32 @@ Label sources (read first):
   was verified byte-identical (`diff`) to the file at commit `b2f3e0e`.
 - Functions are named in the submit texts (`execute`, `execute`,
   `buildPayload`) and are used as `function` in the labels.
+
+### 4c. Relay settlement, second label on RelayExecutor.sol (round 171, G-20)
+
+- No new file was copied: the digest-scope label `relay-r-e1-digest`
+  reuses the existing corpus file `relay/r-e1/RelayExecutor.sol`.
+- Label source: same as `relay-r-e1` — `SUBMISSION-R-E1.txt`
+  (relay-settlement, main @ `b2f3e0e5fba9381293f030ef340ffb4872687fcf`,
+  2026-09-11; file `contracts/RelayExecutor.sol`).
+- Flaw: the EIP-712 digest `_executeAndWithdrawRequestDigest` (:364)
+  binds 12 request fields (inChainId, inCurrency, outChainId,
+  outCurrency, outAmountMinimum, depository, orderAddress, receiver,
+  data, fees, nonce, deadline) but does NOT bind the resolver address
+  (`callResolver`) or its payload (`callResolverData`), which are
+  solver-supplied `execute` parameters (:146-147), not fields of the
+  `ExecuteAndWithdrawRequest` struct. A mempool front-runner can call
+  `execute` first with its own resolver using the same signed request
+  and capture the solver spread. Confirmed by Foundry PoC 2/2 tests
+  (see `relay-r-e1`).
+- This is a SECOND finding on relay-r-e1 under a different rule for a
+  different flaw: the `relay-r-e1` label (solidity-access-control,
+  G-07) is UNCHANGED and still measures cross-function tracking; the
+  new label measures digest-scope (`solidity-digest-scope`, G-20).
+  CWE-347 was chosen for the label (incomplete coverage of the signed
+  data in the EIP-712 digest); the detector doc (Builder A) did not
+  exist yet when the label was written, so the coordinator is to align
+  the CWE if Builder A chose a different one.
 
 ### 4b. Relay oracle N1 — public repo UNREACHABLE (see Not checked)
 

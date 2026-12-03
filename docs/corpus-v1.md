@@ -25,7 +25,10 @@ synthetic `.sol` files, taking the corpus to 36 labels over 36
 files, 171,743 bytes — see "Solidity labels (round 169, G-18)". Round
 170 (G-19) added 3 labeled Rust files (verbatim excerpts of real
 vulnerable crate code), taking the corpus to 39 labels over 39 files,
-192,769 bytes — see "Rust labels (round 170, G-19)".
+192,769 bytes — see "Rust labels (round 170, G-19)". Round 171 (G-20)
+added 1 label on an existing file (no new file), taking the corpus to
+40 labels over 39 files, 196,318 bytes — see "Digest-scope label
+(round 171, G-20)".
 
 ## Directory layout
 
@@ -36,7 +39,7 @@ corpus/
   damn-vulnerable-defi/  # 8 Solidity challenges (.sol)
   ethernaut/             # 8 Ethernaut levels (.sol)
   uniswap-c1/            # 1 file: PositionManager.sol
-  relay/                 # 4 files: n1 (.ts), r-e1, d-01, b-01 (.sol)
+  relay/                 # 4 files: n1 (.ts), r-e1, d-01, b-01 (.sol); 5 labels — r-e1 carries two
   rust/                  # 6 Rust files (.rs): 3 synthetic (round 149) + 3 real-crate excerpts (round 170)
   python/                # 2 synthetic Python files (.py, labeled as such; round 168)
   php/                   # 2 synthetic PHP files (.php, labeled as such; round 168)
@@ -54,7 +57,7 @@ mini `labels.json`, used by `tests/measure-recall.test.js`).
 ## Label counts
 
 Counts checked by the coordinator against `corpus/labels.json`
-(36 labels, every `file` present, every non-null
+(40 labels, every `file` present, every non-null
 `detector-expected` in the detector registry).
 
 | Source | Labels | Files | Measured (detector-expected set) | No-detector |
@@ -62,12 +65,12 @@ Counts checked by the coordinator against `corpus/labels.json`
 | damn-vulnerable-defi | 8 | 8 | 0 | 8 |
 | ethernaut | 8 | 8 | 4 | 4 |
 | uniswap-c1 | 1 | 1 | 1 | 0 |
-| relay | 4 | 4 | 3 | 1 |
+| relay | 5 | 4 | 4 | 1 |
 | rustsec | 6 | 6 | 6 | 0 |
 | cve-python | 2 | 2 | 2 | 0 |
 | dvwa | 2 | 2 | 2 | 0 |
 | synthetic | 8 | 8 | 8 | 0 |
-| **Total** | **39** | **39** | **26** | **13** |
+| **Total** | **40** | **39** | **27** | **13** |
 
 Honesty notes (from the labels themselves): 16 labels carry
 `function: null` (all DVD + Ethernaut — the challenge prompt
@@ -108,7 +111,7 @@ provenance per source is in `corpus/SOURCES.md`.
 | damn-vulnerable-defi | each challenge prompt `src/<challenge>/README.md` | theredguild/damn-vulnerable-defi @ 64fddf9f |
 | ethernaut | level descriptions `client/src/gamedata/en/descriptions/levels/*.md` | OpenZeppelin/ethernaut @ d05643a4 |
 | uniswap-c1 | submit text `~/workspace/bugbounty-defi/uniswap/SUBMISSION-C-1.txt` | Uniswap/v4-periphery @ c6e4754d (local copy verified byte-identical) |
-| relay | submit texts `~/workspace/bugbounty-defi/relay/SUBMISSION-{N1,R-E1,D-01,B-01}.txt` | relayprotocol/relay-settlement @ b2f3e0e5 (R-E1, D-01, B-01; local copies verified byte-identical); N1 file from a local copy, commit unverifiable — see "Not checked" |
+| relay | submit texts `~/workspace/bugbounty-defi/relay/SUBMISSION-{N1,R-E1,D-01,B-01}.txt` | relayprotocol/relay-settlement @ b2f3e0e5 (R-E1, D-01, B-01; local copies verified byte-identical); N1 file from a local copy, commit unverifiable — see "Not checked"; R-E1 carries two labels since round 171 |
 | rustsec | advisories `crates/<crate>/RUSTSEC-*.md` | RustSec/advisory-db @ 9f3c50ad (round 149) and @ 95ffa3a6 (round 170) |
 | cve-python | CVE records CVE-2024-50050 (pickle) and CVE-2023-24816 (os.system) | NVD records; synthetic reproductions, not project source — see `corpus/SOURCES.md` §6 |
 | dvwa | DVWA low.php patterns `vulnerabilities/sqli/source/low.php`, `vulnerabilities/exec/source/low.php` | digininja/DVWA @ 502ac150 (main HEAD 2026-11-17, via GitHub API); synthetic reproductions, not DVWA source — see `corpus/SOURCES.md` §7 |
@@ -494,6 +497,57 @@ inside that function. Measurement finding recorded here and in
 module-level (non-function) flaw site. The null-function catch
 (any finding from `rust-static-mut` counts) is attributable
 because the file holds exactly one `static mut` declaration.
+
+## Digest-scope label (round 171, G-20)
+
+G-20 closes the "no detector measures EIP-712 digest coverage"
+gap from `docs/detection-gap-plan-v1.md`: 1 label on an existing
+file — no new corpus file was copied. It is the SECOND label on
+`relay/r-e1/RelayExecutor.sol`, under a different rule for a
+different flaw: the `relay-r-e1` label (solidity-access-control,
+G-07) is UNCHANGED and still measures cross-function tracking,
+while this label measures digest-scope.
+
+| Label | File | Detector | Function | CWE |
+| --- | --- | --- | --- | --- |
+| relay-r-e1-digest | relay/r-e1/RelayExecutor.sol | solidity-digest-scope | _executeAndWithdrawRequestDigest | CWE-347 |
+
+The digest helper `_executeAndWithdrawRequestDigest` (:364) binds
+12 request fields (inChainId, inCurrency, outChainId, outCurrency,
+outAmountMinimum, depository, orderAddress, receiver, data, fees,
+nonce, deadline) but not the resolver address (`callResolver`) or
+its payload (`callResolverData`), which are solver-supplied
+`execute` parameters, not fields of the `ExecuteAndWithdrawRequest`
+struct. The label source is the same as `relay-r-e1`
+(`SUBMISSION-R-E1.txt`, relay-settlement @ b2f3e0e5); the flaw is
+confirmed by Foundry PoC 2/2 tests. CWE-347 (Improper Verification
+of Cryptographic Signature) was chosen for the label because the
+flaw is incomplete coverage of the signed data in the EIP-712
+digest; the detector doc (Builder A,
+`docs/detection-solidity-digest-scope-v1.md`) chose the same
+CWE-347 — alignment confirmed by the coordinator, so the two
+do not silently differ.
+
+Harness note: the harness matches Solidity labels via name-text
+only — its location paths scan for Rust function spans, so they
+cannot pin a Solidity site. The label therefore pins the digest
+helper name `_executeAndWithdrawRequestDigest` (defined at :364,
+called at :178 and :201), not `execute`, so a finding that names
+the helper matches.
+
+Harness run (Builder B, 2026-12-03, after Builder A's detector
+landed and was registered):
+`node scripts/measure-recall.cjs --out /tmp/r171-recall.json`
+— 40 labels, 27 measured, 13 no-detector, 26 caught, 1 missed,
+recall 96.3% (26/27), up from 96.2% (25/26) at the round-170
+baseline. `solidity-digest-scope` 1/1 via `name-text`: 2 findings,
+both on line 364 — one per unbound parameter (`callResolver`,
+`callResolverData`). The `relay-r-e1` label (solidity-access-control,
+G-07) is unchanged and still caught; the single miss is the
+pre-existing uniswap-c1 (`no-finding`); no verdict on the 39
+pre-existing labels changed. Unknown findings: 0. Warnings: 0.
+(The coordinator re-runs this after integration; the numbers above
+are the Builder B measurement on the pre-integration tree.)
 
 ## Unknown is not a false positive
 
