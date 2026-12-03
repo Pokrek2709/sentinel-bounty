@@ -8,7 +8,7 @@ a future detector change that re-flags a suppressed pattern — or
 silently stops flagging a known-limitation pattern — fails loudly in
 `tests/fp-regression.test.js` instead of drifting.
 
-Fixtures live in `tests/fixtures/fp-corpus/` (24 files; patterns 14
+Fixtures live in `tests/fixtures/fp-corpus/` (26 files; patterns 14
 and 15 share one fixture — the same function flagged by two
 detectors — and pattern 24 covers two tx.origin sites in one
 fixture). Each fixture is a minimal reproduction of the flagged
@@ -26,7 +26,8 @@ says so.
 | Ethena (r138) | `docs/ethena-usde-audit-r138.md` | access-control 4 | 4 |
 | Symbiotic (r134) | `docs/symbiotic-core-v2-audit-r134.md` | access-control 9 + unchecked-call 1 | 10 |
 | Coinbase (r178) | `docs/coinbase-base-bridge-audit-r178.md` | access-control 4 + reentrancy 1 + tx-origin 2 | 4 (patterns 23, 24 ×2 sites, 25) |
-| **Total** | | | **26** |
+| Coinbase (r179) | `docs/coinbase-base-bridge-dispute-game-audit-r179.md` | access-control 11 + unprotected-initializer 2 + tx-origin 1 + unchecked-erc20-transfer 1 | 2 (patterns 26, 27) |
+| **Total** | | | **28** |
 
 The counts match the task's 8/4/10 exactly — verified by re-reading
 each doc's detector-results table and each finding's section, and by
@@ -41,23 +42,32 @@ other 3 (`bridgeERC20To`, `sendMessage`, `relayMessage`
 access-control) are permissionless-by-design entries with no
 detector change, so they have no fixture — the same treatment as
 the round-177 closed findings, which are covered by detector unit
-tests, not by this corpus.
+tests, not by this corpus. The round-179 row was added in round
+179: the audit dismissed 15 findings, of which 2 carry fixtures
+(pattern 26 unprotected-initializer ×1, pattern 27 tx-origin ×1);
+the other 13 (11 access-control permissionless-by-design /
+proof-gated entries, 1 unprotected-initializer cross-function
+delegation, 1 unchecked-erc20-transfer self-call) are
+false positives with no detector change, so they have no fixture
+— the same treatment.
 
 ## Verdicts
 
-- **suppressed** — a round-144, round-163, round-175, or round-178 narrowing in the detector suppresses
-  the pattern, and the corpus test asserts 0 findings. 18 patterns
+- **suppressed** — a round-144, round-163, round-175, round-178, or
+  round-179 narrowing in the detector suppresses
+  the pattern, and the corpus test asserts 0 findings. 19 patterns
   (3 from round 144, 11 from round 163, 2 from round 175, 2 from
-  round 178 — patterns 24 and 25).
+  round 178 — patterns 24 and 25 — and 1 from round 179 —
+  pattern 26).
 - **known limitation** — the pattern still flags. The narrowing that
   would suppress it would also suppress true positives (the pattern
   is structurally indistinguishable from a real finding), or it would
   need analysis the detector does not do. The corpus test asserts the
   finding STILL EXISTS (exactly one finding, expected detector,
   expected function) so a future change fails loudly. The coordinator
-  decides how these are asserted long-term. 7 patterns.
+  decides how these are asserted long-term. 8 patterns.
 
-## The 25 patterns
+## The 27 patterns
 
 | # | Source audit | Detector | Pattern (function) | FP reason (per the source doc) | Fixture | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -86,6 +96,8 @@ tests, not by this corpus.
 | 23 | Coinbase r178 §detector sweep | solidity-reentrancy | `CrossDomainMessenger.relayMessage` (L209) | Guard-set-before-call: `xDomainMsgSender` is written before the external call (:284), checked before it (:263-266), and reset after (:286); a nested relay hits the `!= DEFAULT_L2_SENDER` branch and is marked failed, never executed | `23-reentrancy-relay-message.sol` | **known limitation** (round 178: no safe narrowing — see `docs/detection-solidity-reentrancy-v1.md`, "Not modeled (round 178)") |
 | 24 | Coinbase r178 §detector sweep | solidity-tx-origin | `CrossDomainMessenger.relayMessage` (L277, L303) | Revert-only gas-estimation branches (`if (tx.origin == ESTIMATION_ADDRESS) revert(...)` on the gas-check path and on the failure path); grants no privilege | `24-tx-origin-relay-gas-estimation.sol` | **suppressed** (r178 revert-only deny-list narrowing; pre-fix the fixture yielded 2 findings) |
 | 25 | Coinbase r178 §detector sweep | solidity-access-control | `StandardBridge.bridgeERC20` (L194) | `onlyEOA`-guarded caller-funded deposit: tokens are pulled from `msg.sender`, so no other party's funds move | `25-access-control-bridge-erc20-only-eoa.sol` | **suppressed** (r178 onlyEOA guard) |
+| 26 | Coinbase r179 §detector sweep | solidity-unprotected-initializer | `FaultDisputeGame.initialize` (L242) | One-shot bool flag: `if (initialized) revert AlreadyInitialized();` at :255 and `initialized = true;` at :307 — the second call reverts exactly as the `initializer` modifier would make it | `26-unprotected-initializer-one-shot-flag.sol` | **suppressed** (r179 one-shot-flag narrowing) |
+| 27 | Coinbase r179 §detector sweep | solidity-tx-origin | `PermissionedDisputeGame.initialize` (L75) | `if (tx.origin != proposer()) revert BadAuth();` — falling through requires `tx.origin == proposer`, an allow-list; the OP Stack specification MANDATES exactly this check in permissioned variants, so the shape is known, specified design | `27-tx-origin-permissioned-initialize.sol` | **known limitation** (round 179: the `!=` shape is deliberately still flagged — it is exactly the phishing shape — and the detector cannot know the spec mandates it here) |
 
 ## Narrowings implemented in round 144
 
@@ -396,14 +408,41 @@ three permissionless-by-design access-control findings stay);
 the round-177 sweep drops 7 → 6 (the `OptimismPortal2.sol:635`
 revert-only finding closes under the tx.origin rule).
 
-## Why the other 8 patterns were NOT narrowed
+## Narrowings implemented in round 179
+
+### One-shot boolean flag in the unprotected-initializer detector
+
+`hasOneShotFlagGuard` in
+`src/detection/solidity-unprotected-initializer.js`: an
+`initialize()` carrying a top-level `if (<bool state flag>)
+revert ...;` before a top-level `<flag> = true;` in the same
+body is excused — the second call reverts exactly as the
+`initializer` modifier would make it. Safety argument: all
+four conditions (bool state variable in this contract, bare
+flag identifier in positive position, revert-only consequent
+with no else, same identifier, check before set) must hold,
+so a broken guard (check without set, set without check, set
+before check, nested check or set) stays flagged; the
+`require(!<flag>)` idiom and cross-function delegation
+(`super.initialize()` holding the flag) are deliberately not
+excused. This suppresses pattern 26. The sibling PDG finding
+stays flagged (no pattern carries it — no detector change
+covers it).
+
+Measured effect: recall unchanged at 29/29; FP unchanged at
+26; the round-179 sweep drops 15 → 14 (pattern 26 closes;
+pattern 27 and the 13 permissionless-by-design / proof-gated /
+self-call findings stay).
+
+## Why the other 9 patterns were NOT narrowed
 
 Each was examined for a minimal narrowing; each fails the test "the
 narrowing would also suppress a true positive" or "the narrowing needs
 analysis this detector does not do". The groups (updated in round
 175 — patterns 11 and 12 left this section when R9a landed; the
 initializer, self-scoped-write, and two caller-funded groups left
-in round 163; pattern 23 joined in round 178):
+in round 163; pattern 23 joined in round 178; pattern 27 joined
+in round 179):
 
 - **tx.origin OR-allowlists (03, 04, 08).** The flagged shape — a
   `tx.origin` comparison alongside a `msg.sender` one — is
@@ -444,6 +483,16 @@ in round 163; pattern 23 joined in round 178):
   DEFAULT_L2_SENDER`) the detector cannot do syntactically. See
   `docs/detection-solidity-reentrancy-v1.md`, "Not modeled (round
   178)". Not narrowed.
+- **Spec-mandated `tx.origin !=` allow-list (27).** The flagged
+  shape — `if (tx.origin != proposer()) revert ...` in a
+  permissioned `initialize` — is exactly the phishing shape the
+  detector is built to flag (falling through requires `tx.origin
+  == proposer`), and suppressing `!=` generally would hide real
+  findings. The only thing distinguishing this instance is
+  out-of-band knowledge: the OP Stack specification mandates
+  this exact check. A narrowing would need a spec-allow-list
+  (contract name + function + spec citation), which is a
+  per-program exception list, not a detector rule. Not narrowed.
 
 ## Proposed narrowings — coordinator decisions
 
@@ -477,7 +526,7 @@ in round 163; pattern 23 joined in round 178):
 ## Real-finding check — none
 
 No pattern turned out to be a missed real finding. Every one of the
-22 matches its audit doc's FP verdict with the doc's own stated
+27 matches its audit doc's FP verdict with the doc's own stated
 reason, and the reproductions confirm the detectors flag exactly the
 documented sites. Two residual notes from the source docs are recorded
 here because they sit next to corpus patterns, but neither is a
@@ -502,5 +551,5 @@ this corpus.
 
 ## Running the corpus
 
-`npx node --test tests/fp-regression.test.js` — 23 tests (1 fixture
-inventory check + 22 pattern cases). The full suite is `npm test`.
+`npx node --test tests/fp-regression.test.js` — 28 tests (1 fixture
+inventory check + 27 pattern cases). The full suite is `npm test`.

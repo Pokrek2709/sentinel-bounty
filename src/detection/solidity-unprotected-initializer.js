@@ -49,6 +49,15 @@
 //     treating it as a guard here would hide a
 //     genuinely unprotected entry point behind an
 //     unusual pattern).
+//   - the one-shot boolean-flag narrowing (round 179):
+//     `if (<bool state flag>) revert ...;` + `<flag> =
+//     true;` in the same body, check before set, IS
+//     counted as protection (hasOneShotFlagGuard) —
+//     the second call reverts exactly as the
+//     `initializer` modifier would make it. A
+//     `require(!<flag>)` guard, a nested check or set,
+//     a check without the set, or a set before the
+//     check are NOT excused.
 //   - constructors on upgradeable contracts (a
 //     constructor that sets state in an upgradeable
 //     contract is a different class — the constructor
@@ -115,6 +124,94 @@ function makeFinding({ functionName, contractName, line, column, modifiers }) {
 
 // --- analysis ------------------------------------------------------------
 
+// --- one-shot boolean-flag narrowing (round 179) ------------------------------
+
+// Is this statement (or block) revert-only: a single
+// `revert ...;` and nothing else? Same shape as the
+// round-178 tx-origin narrowing (see
+// solidity-tx-origin.js isRevertOnly): a RevertStatement
+// directly (`if (c) revert(...);`), or a block holding
+// exactly one RevertStatement (`if (c) { revert(...); }`).
+function isRevertOnly(node) {
+  if (!node || typeof node !== 'object') return false;
+  if (node.type === 'RevertStatement') return true;
+  if (node.type === 'BlockStatement') {
+    const body = node.body || [];
+    return body.length === 1 && body[0].type === 'RevertStatement';
+  }
+  return false;
+}
+
+// Does this initialize() carry a manual one-shot guard: a
+// `bool` state variable (e.g. `bool internal initialized;`)
+// that the body checks with a top-level `if (<flag>) revert
+// ...;` BEFORE a top-level assignment `<flag> = true;`?
+// The second call then reverts exactly as the `initializer`
+// modifier would make it — the FaultDisputeGame shape
+// (op-contracts anchor e50f6546, round 179), where
+// initialize() has no `initializer` modifier and no access
+// control, yet re-initialization is impossible.
+//
+// Excused only when ALL of these hold:
+//   - the flag is a `bool` state variable declared in THIS
+//     contract (stateVars, typeText `bool`);
+//   - a top-level IfStatement in the body tests the BARE
+//     flag identifier in positive position (no negation,
+//     no `== true` wrapper) with a revert-only consequent
+//     and NO else branch;
+//   - a top-level assignment `<flag> = true;` exists in
+//     the body, AFTER the check (a set before the check
+//     would revert the first call too);
+//   - check and set name the SAME identifier.
+//
+// Deliberately NOT excused: a flag check without the set
+// (broken guard — the flag never flips); a set without
+// the check (no protection at all); a check or set nested
+// inside a branch or loop (it may not run); a
+// `require(!<flag>)` guard (same idiom, left for a later
+// round — pinned as still flagged); a check on a flag
+// that is not a bool state variable of this contract
+// (a parameter or a shadowed local is not the guard).
+function hasOneShotFlagGuard(fn, contract) {
+  if (!fn.body || fn.body.type !== 'BlockStatement') return false;
+  const boolFlags = new Set();
+  for (const sv of contract.stateVars || []) {
+    if (sv && sv.typeText === 'bool' && typeof sv.name === 'string' && sv.name !== '') {
+      boolFlags.add(sv.name);
+    }
+  }
+  if (boolFlags.size === 0) return false;
+  const statements = fn.body.body || [];
+  let checkIndex = -1;
+  let checkFlag = null;
+  let setIndex = -1;
+  let setFlag = null;
+  for (let i = 0; i < statements.length; i += 1) {
+    const stmt = statements[i];
+    if (stmt.type === 'IfStatement' && !stmt.alternate && isRevertOnly(stmt.consequent)
+      && stmt.test && stmt.test.type === 'Identifier' && boolFlags.has(stmt.test.name)
+      && checkIndex === -1) {
+      checkIndex = i;
+      checkFlag = stmt.test.name;
+    }
+    if (stmt.type === 'ExpressionStatement' && stmt.expression
+      && stmt.expression.type === 'AssignmentExpression'
+      && stmt.expression.operator === '='
+      && stmt.expression.left && stmt.expression.left.type === 'Identifier'
+      && boolFlags.has(stmt.expression.left.name)
+      && stmt.expression.right && stmt.expression.right.type === 'Literal'
+      // sol-parser represents a boolean literal as the
+      // STRING 'true', not boolean true — accept both
+      // spellings so the set is not silently missed.
+      && (stmt.expression.right.value === true || stmt.expression.right.value === 'true')
+      && setIndex === -1) {
+      setIndex = i;
+      setFlag = stmt.expression.left.name;
+    }
+  }
+  return checkIndex !== -1 && setIndex !== -1 && checkIndex < setIndex && checkFlag === setFlag;
+}
+
 function analyzeSolidity(source) {
   const program = parseSolidity(source);
   const contracts = program.body.filter((node) => node.type === 'ContractDefinition');
@@ -133,6 +230,12 @@ function analyzeSolidity(source) {
       // counts as a guard.
       const guard = hasAccessControl(fn, { contract, byName });
       if (guard.guarded) continue;
+      // Round 179: a manual one-shot boolean flag
+      // (`if (initialized) revert ...;` + `initialized =
+      // true;` in the same body, check before set) is the
+      // same one-shot protection as the `initializer`
+      // modifier — see hasOneShotFlagGuard.
+      if (hasOneShotFlagGuard(fn, contract)) continue;
       findings.push(makeFinding({
         functionName: fn.name,
         contractName: contract.name,

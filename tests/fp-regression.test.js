@@ -2,9 +2,11 @@
 //
 // Minimal reproductions of the detector findings dismissed as false
 // positives in the Track C audits (Merkl r129: 8, Ethena r138: 4,
-// Symbiotic r134: 10, Coinbase r178: 4 of 7 — patterns 23, 24, 25;
-// the other 3 r178 findings are permissionless-by-design entries with
-// no detector change, so they have no fixture). One fixture per pattern
+// Symbiotic r134: 10, Coinbase r178: 4 of 7 — patterns 23, 24, 25,
+// Coinbase r179: 2 of 15 — patterns 26, 27;
+// the other r178 findings and the other 13 r179 findings are
+// permissionless-by-design entries with no detector change, so they
+// have no fixture). One fixture per pattern
 // in tests/fixtures/fp-corpus/ (patterns 14 and 15 share one fixture —
 // the same function flagged by two detectors; pattern 24 covers two
 // tx.origin sites in one fixture). The full table, with the FP reason
@@ -19,7 +21,8 @@
 //     and 22, plus the round-163 access-control narrowing, patterns
 //     01, 02, 05, 06, 09, 10, 16, 17, 18, and 20, plus the round-175
 //     access-control narrowing, patterns 11 and 12, plus the round-178
-//     narrowings, patterns 24 and 25. Pattern 19 went back
+//     narrowings, patterns 24 and 25, plus the round-179
+//     unprotected-initializer narrowing, pattern 26. Pattern 19 went back
 //     to known limitation in the round-163 second pass: a bare `-=`
 //     on the caller's own slot also forgives the caller's own debt,
 //     and the withdrawal shape needs a payout-aware rule.)
@@ -88,9 +91,12 @@ const CASES = [
   ['23', '23-reentrancy-relay-message.sol', 'solidity-reentrancy', 'relayMessage', 'known limitation'],
   ['24', '24-tx-origin-relay-gas-estimation.sol', 'solidity-tx-origin', 'relayMessage', 'suppressed'],
   ['25', '25-access-control-bridge-erc20-only-eoa.sol', 'solidity-access-control', 'bridgeERC20', 'suppressed'],
+  // Coinbase (r179) — 2 patterns covering 2 findings
+  ['26', '26-unprotected-initializer-one-shot-flag.sol', 'solidity-unprotected-initializer', 'initialize', 'suppressed'],
+  ['27', '27-tx-origin-permissioned-initialize.sol', 'solidity-tx-origin', 'initialize', 'known limitation'],
 ];
 
-test('fp-corpus: the fixture directory holds exactly the 21 expected files', () => {
+test('fp-corpus: the fixture directory holds exactly the 26 expected files', () => {
   const expected = [...new Set(CASES.map((c) => c[1]))].sort();
   const actual = fs.readdirSync(FIXTURE_DIR).filter((f) => f.endsWith('.sol')).sort();
   assert.deepEqual(actual, expected);

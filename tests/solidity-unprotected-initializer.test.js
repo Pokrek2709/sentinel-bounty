@@ -120,6 +120,154 @@ test('unprotected-initializer: initialize() with initializer modifier AND onlyOw
   assert.equal(result.findings.length, 0);
 });
 
+// --- negatives: one-shot boolean-flag guard (round 179) -------------------
+
+function flagContract(body) {
+  return `contract C {
+  bool internal initialized;
+  address public owner;
+  uint256 public count;
+
+${body}
+}`;
+}
+
+test('unprotected-initializer: initialize() with a one-shot bool flag (check then set) is not flagged (round 179)', () => {
+  // The FaultDisputeGame shape (op-contracts anchor
+  // e50f6546): no `initializer` modifier, no access
+  // control — yet the second call reverts on
+  // `if (initialized) revert AlreadyInitialized();`
+  // because the body sets `initialized = true;`.
+  const result = run(flagContract(`
+  function initialize(address next) public payable {
+    if (initialized) revert AlreadyInitialized();
+    owner = next;
+    initialized = true;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('unprotected-initializer: one-shot bool flag with a block-form revert is not flagged (round 179)', () => {
+  const result = run(flagContract(`
+  function initialize(address next) external {
+    if (initialized) { revert AlreadyInitialized(); }
+    owner = next;
+    initialized = true;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('unprotected-initializer: one-shot bool flag with other statements between check and set is not flagged (round 179)', () => {
+  const result = run(flagContract(`
+  function initialize(address next) external {
+    if (initialized) revert AlreadyInitialized();
+    owner = next;
+    count = 1;
+    initialized = true;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+// --- pins: incomplete or mis-ordered flag guards stay flagged -------------
+
+test('unprotected-initializer: flag check WITHOUT the set is still flagged (round 179)', () => {
+  // A broken guard: the flag never flips, so the check
+  // reverts every call — or the flag is set elsewhere
+  // and this function does not prove one-shot-ness.
+  const f = finding(flagContract(`
+  function initialize(address next) external {
+    if (initialized) revert AlreadyInitialized();
+    owner = next;
+  }`));
+  assert.equal(f.evidence[0].function, 'initialize');
+});
+
+test('unprotected-initializer: flag set WITHOUT the check is still flagged (round 179)', () => {
+  const f = finding(flagContract(`
+  function initialize(address next) external {
+    owner = next;
+    initialized = true;
+  }`));
+  assert.equal(f.evidence[0].function, 'initialize');
+});
+
+test('unprotected-initializer: flag set BEFORE the check is still flagged (round 179)', () => {
+  // The set runs first, so the check would revert the
+  // very first call — the order proves nothing.
+  const f = finding(flagContract(`
+  function initialize(address next) external {
+    initialized = true;
+    if (initialized) revert AlreadyInitialized();
+    owner = next;
+  }`));
+  assert.equal(f.evidence[0].function, 'initialize');
+});
+
+test('unprotected-initializer: flag set nested in a branch is still flagged (round 179)', () => {
+  // The set may not run, so re-initialization stays
+  // possible on the path that skips it.
+  const f = finding(flagContract(`
+  function initialize(address next, bool flag) external {
+    if (initialized) revert AlreadyInitialized();
+    owner = next;
+    if (flag) {
+      initialized = true;
+    }
+  }`));
+  assert.equal(f.evidence[0].function, 'initialize');
+});
+
+test('unprotected-initializer: check and set on DIFFERENT flags are still flagged (round 179)', () => {
+  const f = finding(`contract C {
+  bool internal initialized;
+  bool internal done;
+  address public owner;
+
+  function initialize(address next) external {
+    if (initialized) revert AlreadyInitialized();
+    owner = next;
+    done = true;
+  }
+}`);
+  assert.equal(f.evidence[0].function, 'initialize');
+});
+
+test('unprotected-initializer: require(!flag) guard is NOT excused (round 179)', () => {
+  // Same idiom as the if-revert shape, deliberately left
+  // for a later round — pinned as still flagged.
+  const f = finding(flagContract(`
+  function initialize(address next) external {
+    require(!initialized, "already initialized");
+    owner = next;
+    initialized = true;
+  }`));
+  assert.equal(f.evidence[0].function, 'initialize');
+});
+
+test('unprotected-initializer: flag check on a non-bool state variable is still flagged (round 179)', () => {
+  const f = finding(`contract C {
+  uint256 internal initialized;
+  address public owner;
+
+  function initialize(address next) external {
+    if (initialized) revert AlreadyInitialized();
+    owner = next;
+    initialized = true;
+  }
+}`);
+  assert.equal(f.evidence[0].function, 'initialize');
+});
+
+test('unprotected-initializer: flag check on a parameter (not a state variable) is still flagged (round 179)', () => {
+  const f = finding(flagContract(`
+  function initialize(address next, bool flag) external {
+    if (flag) revert AlreadyInitialized();
+    owner = next;
+    flag = true;
+  }`));
+  assert.equal(f.evidence[0].function, 'initialize');
+});
+
 // --- negatives: not externally callable / not initialize -----------------
 
 test('unprotected-initializer: internal initialize() is not flagged (round 109)', () => {

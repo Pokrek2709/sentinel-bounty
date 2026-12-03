@@ -108,6 +108,63 @@ function initialize(address next) external onlyOwner {
 }
 ```
 
+## Narrowing (round 179, one-shot boolean flag)
+
+A manual one-shot guard — a `bool` state variable checked with
+a top-level `if (<flag>) revert ...;` before a top-level
+assignment `<flag> = true;` in the same `initialize()` body —
+is the same one-shot protection as the `initializer` modifier:
+the second call reverts. The detector excuses it
+(`hasOneShotFlagGuard` in
+`src/detection/solidity-unprotected-initializer.js`), closing
+exactly the FaultDisputeGame finding from the round-179 audit
+(`solidity-unprotected-initializer-c1efd5b93d0221bf`,
+`FaultDisputeGame.initialize`, anchor commit `e50f6546`:
+`bool internal initialized;` at :165, `if (initialized) revert
+AlreadyInitialized();` at :255, `initialized = true;` at :307).
+
+The rule is strict — all four conditions must hold:
+
+- the flag is a `bool` state variable declared in THIS contract
+  (`stateVars`, `typeText` `bool`);
+- a top-level `IfStatement` in the body tests the BARE flag
+  identifier in positive position (no negation, no `== true`
+  wrapper) with a revert-only consequent and NO else branch;
+- a top-level assignment `<flag> = true;` exists in the body,
+  AFTER the check (a set before the check would revert the
+  first call too);
+- check and set name the SAME identifier.
+
+Deliberately NOT excused (pinned by tests): a flag check
+without the set (broken guard); a set without the check (no
+protection); a check or set nested inside a branch or loop (it
+may not run); a `require(!<flag>)` guard (same idiom, left for
+a later round); a check on a flag that is not a `bool` state
+variable of this contract (a parameter, a shadowed local, or a
+non-bool variable is not the guard). A cross-function
+delegation — `initialize()` calling `super.initialize()`,
+which holds the flag, as in PermissionedDisputeGame (:71-72,
+round 179) — is NOT excused either: the narrowing covers a
+flag set in the same function body only, so the PDG finding
+(`solidity-unprotected-initializer-9e2846083de0539b`) stays
+flagged. It has no FP-corpus fixture: no detector change
+covers it, the same treatment as the round-178
+`bridgeERC20To` finding.
+
+Implementation note: `sol-parser.js` represents a boolean
+literal as the STRING `'true'` (Literal value `'true'`, not
+boolean `true`) — the set check accepts both spellings so the
+narrowing does not silently miss the set. This was caught by
+the first test run (3 of the 11 new tests failed on the
+boolean comparison) and is pinned by the tests.
+
+11 new tests (`tests/solidity-unprotected-initializer.test.js`,
+round 179): 3 excused shapes (bare if-revert, block-form
+revert, other statements between check and set) and 8
+still-flagged pins (check without set, set without check, set
+before check, nested set, different flags for check and set,
+`require(!flag)`, non-bool flag, parameter flag).
+
 ## Not modeled (pinned by tests)
 
 - Whether the contract is actually upgradeable — the detector does
