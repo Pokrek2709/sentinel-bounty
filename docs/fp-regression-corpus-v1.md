@@ -35,16 +35,16 @@ to be an FP, and no additional FP was found in the three docs.
 
 ## Verdicts
 
-- **suppressed** — a round-144 or round-163 narrowing in the detector suppresses
-  the pattern, and the corpus test asserts 0 findings. 14 patterns
-  (3 from round 144, 11 from round 163).
+- **suppressed** — a round-144, round-163, or round-175 narrowing in the detector suppresses
+  the pattern, and the corpus test asserts 0 findings. 16 patterns
+  (3 from round 144, 11 from round 163, 2 from round 175).
 - **known limitation** — the pattern still flags. The narrowing that
   would suppress it would also suppress true positives (the pattern
   is structurally indistinguishable from a real finding), or it would
   need analysis the detector does not do. The corpus test asserts the
   finding STILL EXISTS (exactly one finding, expected detector,
   expected function) so a future change fails loudly. The coordinator
-  decides how these are asserted long-term. 8 patterns.
+  decides how these are asserted long-term. 6 patterns.
 
 ## The 22 patterns
 
@@ -60,8 +60,8 @@ to be an FP, and no additional FP was found in the three docs.
 | 08 | Merkl r129 §5 | solidity-tx-origin | `Distributor._claim` (L448) | OR-allowlist lets a contract called by the user claim for the user, but the payout cannot be redirected: a non-user caller forces the recipient to the user's own set recipient (falling back to the user); `claimed` is updated before the transfer and the recipient's `onClaim` callback, so a re-entrant callback sees the claim already recorded | `08-tx-origin-distributor-claim.sol` | known limitation |
 | 09 | Ethena r138 §1 | solidity-access-control | `EthenaMinting.setDelegatedSigner` (L235) | Self-scoped write: the second mapping key is always `msg.sender`, so a caller can only grant delegation where they themselves are the benefactor; granting a signer is giving away one's own signing authority (documented design), revocable at any time; no caller can delegate for anyone else | `09-access-control-set-delegated-signer.sol` | **suppressed** (r163 self-keyed-write narrowing) |
 | 10 | Ethena r138 §2 | solidity-access-control | `EthenaMinting.removeDelegatedSigner` (L241) | Same shape as 09: `delegatedSigner[_removedSigner][msg.sender] = false`; a caller can only clear their own row | `10-access-control-remove-delegated-signer.sol` | **suppressed** (r163 self-keyed-write narrowing) |
-| 11 | Ethena r138 §3 | solidity-access-control | `StakedUSDeV2.cooldownAssets` (L95) | The authorization is the ERC20 allowance, which the detector does not model: OpenZeppelin ERC4626 `_withdraw` spends the owner's allowance when caller != owner, and the NatSpec states it ("owner must allowed caller to perform this action"); a caller without an allowance reverts in `_withdraw` | `11-access-control-cooldown-assets.sol` | known limitation |
-| 12 | Ethena r138 §4 | solidity-access-control | `StakedUSDeV2.cooldownShares` (L111) | Same shape as 11, with the `maxRedeem(owner)` bound check; allowance-gated, same reason | `12-access-control-cooldown-shares.sol` | known limitation |
+| 11 | Ethena r138 §3 | solidity-access-control | `StakedUSDeV2.cooldownAssets` (L95) | The authorization is the ERC20 allowance, which the detector does not model: OpenZeppelin ERC4626 `_withdraw` spends the owner's allowance when caller != owner, and the NatSpec states it ("owner must allowed caller to perform this action"); a caller without an allowance reverts in `_withdraw` | `11-access-control-cooldown-assets.sol` | **suppressed** (r175 allowance-gated narrowing) |
+| 12 | Ethena r138 §4 | solidity-access-control | `StakedUSDeV2.cooldownShares` (L111) | Same shape as 11, with the `maxRedeem(owner)` bound check; allowance-gated, same reason | `12-access-control-cooldown-shares.sol` | **suppressed** (r175 allowance-gated narrowing) |
 | 13 | Symbiotic r134 §1 | solidity-access-control | `VaultV2.accrueInterest` (L244) | Mints fee shares to FIXED receivers (`managementFeeReceiver`, `performanceFeeReceiver`, `lastProtocolFeeReceiver`), updates `lastUpdate`; a caller cannot direct any mint to themselves; triggering it early only accrues fees owed anyway — permissionless accounting by design | `13-access-control-accrue-interest.sol` | known limitation |
 | 14 | Symbiotic r134 §2 | solidity-access-control | `UniversalDelegator.deallocatable` (L100) | Computes a number via a self `staticDelegateCall` and returns it; moves no funds and mutates no state (the call is static) — a read-only accounting helper, permissionless by design | `14-access-control-deallocatable.sol` | **suppressed** (r144 self-call narrowing) |
 | 15 | Symbiotic r134 §4 | solidity-unchecked-call | `UniversalDelegator.deallocatable` (L100) | The low-level `address(this).call(...)` return bool is discarded (first tuple element elided), but the failure path is handled downstream: `returnDataInternal` is decoded as `(bool, bytes)` and the inner `success` is checked — on `!success` the function reverts; a failed outer call yields empty or revert-shaped return data, which either fails the decode (revert) or decodes to `success == false` (explicit revert); no silent-continuation path | `14-access-control-deallocatable.sol` (shared with 14) | known limitation |
@@ -212,8 +212,11 @@ the caller paid for the effect. This suppresses patterns 06
 write) and 17 (`requestRedeem` pulls the caller's shares in
 before minting the withdrawal NFT). Limits, pinned by tests:
 the payment must be top-level (a payment inside an `if` does
-not count — pattern 06's sibling `increaseTokenBalance` stays
-flagged); fund calls are never filtered (a payout to
+not count for R7 — pattern 06's sibling
+`increaseTokenBalance` stayed flagged under R7; round 175's
+R7b now suppresses it on a different, narrower ground — the
+payment branch is role-exempt, see "Narrowings implemented
+in round 175" below); fund calls are never filtered (a payout to
 `msg.sender` in the same body stays flagged); and the amount
 correspondence is NOT verified — a function pulling a nominal
 payment while crediting an unrelated party at a favorable rate
@@ -256,14 +259,97 @@ was missed by 4 — the residual is the `_accrueInterest` write
 re-pinning four entries plus the groups in
 `docs/detection-solidity-access-control-v1.md`.
 
-## Why the other 9 patterns were NOT narrowed
+## Narrowings implemented in round 175 (G-12)
+
+Two more patterns suppressed (11, 12). Four op rules in
+`src/detection/solidity-access-control.js` — full statement in
+`docs/detection-solidity-access-control-v1.md`, "Narrowing
+(round 175, G-12)".
+
+### R9a. Allowance-gated keyed write (ERC4626 exit)
+
+A direct state write keyed by a parameter P is filtered when
+the entry calls OpenZeppelin ERC4626 `_withdraw` /
+`_spendAllowance` naming P (the caller argument must denote
+the caller), reverts unless a gate quantity stays within
+`balanceOf` / `maxWithdraw` / `maxRedeem` of P, and the written
+value is exactly a gate quantity or derives only from time and
+protocol state. Safety argument: the allowance call reverts
+unless the caller is P or approved by P (revert atomicity
+covers writes placed before the call), and the bound ties the
+credited quantity to what P can actually withdraw. The gate is
+name-based (the OZ function lives in another file); a bare
+`_withdraw` call to a function DEFINED in this contract never
+counts as a gate — the fixtures for patterns 11/12 used to
+stub `_withdraw` as an empty in-file function, which
+misrepresented the real code (an empty stub enforces nothing),
+so the stubs were removed in round 175 and the fixtures now
+call the unseen inherited function, exactly like the real
+`StakedUSDeV2.sol`. This suppresses patterns 11, 12.
+
+### R9b. Gated aggregate decrement
+
+A `-=` decrement whose subtrahend is a local assigned exactly
+once from an external call on a STORED contract is filtered
+when the function holding the write is gated on a parameter
+carrying an entry parameter (the gate is a `_spendAllowance`
+call, or a `super._withdraw` call in a `_withdraw` override).
+Safety argument: the amount is whatever the stored protocol
+contract reports it did — protocol-determined, not
+caller-chosen — and the gate ties the action to the owner's
+authorized exit. The stored-target restriction is load
+bearing: a call on a caller-chosen target (the
+`_accrueInterest` borrow-rate call on `marketParams.irm`)
+does NOT count. No FP-corpus pattern carries this shape; it
+suppresses the liquid leg of `LidoLendERC4626.fallbackExit`
+(the finding re-pins on the settle leg, so the 118-file count
+does not drop on this rule alone).
+
+### R7b. Role-exempt conditional self-payment
+
+A write accumulating exactly the quantity Q of a conditional
+payment is filtered when the entry body has a top-level `if
+(!<role-call>(msg.sender)) <payment>` — or the mirrored
+`if (<role-call>(msg.sender)) ... else <payment>` — where the
+payment is `transferFrom` / `safeTransferFrom(msg.sender,
+address(this), Q)`, and the write (`+= Q`, `= <slot> + Q`,
+directly or through a one-hop setter) sits after the `if`.
+Safety argument: every path to the write either paid Q or
+holds the role; paying Q to credit someone with Q is a gift at
+the caller's own expense, and the role branch is trusted the
+same way the guard rule trusts the role call. A credit of any
+other quantity, a payment in the wrong branch, or a write
+before the `if` stays flagged. This suppresses Merkl
+`increaseTokenBalance` (no FP-corpus pattern carries it — the
+corpus has no Merkl `increaseTokenBalance` fixture).
+
+### R10. Transient restrictive lock
+
+A write to a bool state variable is filtered when the flag is
+written exactly twice in the file — plain `= true` then
+`= false`, same function and block, only expression statements
+between them — and every read of the flag in the file is at
+negative polarity (under `!`, or compared equal to `false` /
+not-equal to `true`), and no assembly sits in a non-view /
+non-pure function or modifier anywhere in the file. Safety
+argument: setting such a flag can only ever make a guarded
+action revert or skip; it can never enable an action or a
+grant. This suppresses Lido `supplyCollateral` (the
+`_hookInProgress` flag; no FP-corpus pattern carries it).
+
+Measured effect (118-file set): access-control 16 → 12, total
+findings 30 → 26, findings per 100 invocations 0.51 → 0.44;
+every other detector unchanged; recall unchanged at 28/28.
+The round-154 gap target (access-control ≤12) is met.
+
+## Why the other 7 patterns were NOT narrowed
 
 Each was examined for a minimal narrowing; each fails the test "the
 narrowing would also suppress a true positive" or "the narrowing needs
 analysis this detector does not do". The groups (updated in round
-163 — the initializer, self-scoped-write, and two caller-funded
-groups left this section when R1 / R2 / R7 landed; pattern 19
-joined it in the coordinator second pass):
+175 — patterns 11 and 12 left this section when R9a landed; the
+initializer, self-scoped-write, and two caller-funded groups left
+in round 163):
 
 - **tx.origin OR-allowlists (03, 04, 08).** The flagged shape — a
   `tx.origin` comparison alongside a `msg.sender` one — is
@@ -271,11 +357,6 @@ joined it in the coordinator second pass):
   a victim passes via `tx.origin`). The FP reason is impact-scoped
   (attribution only; payout cannot be redirected), which needs
   fund-flow reasoning the detector does not do. Not narrowed.
-- **Allowance-gated inherited logic (11, 12).** The authorization
-  lives in OpenZeppelin ERC4626 `_withdraw`, inherited from another
-  file; the detector resolves same-file bases only. Modeling
-  cross-file inherited allowance checks is not a minimal narrowing.
-  Not narrowed.
 - **Caller-funded / fixed-receiver operations (13, 21).**
   `accrueInterest` (13) mints fee shares to fixed receivers on a
   deterministic time-based schedule — suppressing it needs

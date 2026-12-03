@@ -105,9 +105,18 @@ test('merkl-r127: DistributionCreator findings match the round-127 manual review
   // suppression: the campaign create is gated only by a
   // tx.origin whitelist, and increaseTokenBalance pays
   // only on the non-governor branch).
+  // Round 175 (G-12): R7b suppresses
+  // `increaseTokenBalance` — every path to the
+  // `_updateBalance` write either pays exactly the
+  // credited amount (`safeTransferFrom(msg.sender,
+  // address(this), amount)` on the non-governor
+  // branch) or holds the governor role (the
+  // `!isGovernor(msg.sender)` exemption). The three
+  // campaign creates stay flagged (tx.origin
+  // whitelist only).
   assert.deepEqual(
     functionsOf(results['solidity-access-control']),
-    ['createCampaign', 'createCampaigns', 'increaseTokenBalance', 'signAndCreateCampaign'],
+    ['createCampaign', 'createCampaigns', 'signAndCreateCampaign'],
   );
   assert.equal(results['solidity-tx-origin'].findings.length, 2);
   assert.deepEqual(

@@ -113,6 +113,75 @@
 // (`cooldowns[owner]`); a payment hidden inside an `if`
 // (the non-paying branch is unverified); a fund call to
 // `msg.sender` (paying in does not bound the payout).
+//
+// NARROWING (round 175, G-12): four more code facts
+// suppress an operation, all pinned by tests and by the
+// 118-file re-run (access-control 16 → 12, the round-154
+// gap target met; recall unchanged at 28/28) —
+//   (e) R9a, an allowance-gated keyed write: a direct
+//     write keyed by a parameter P is suppressed when
+//     the entry calls OpenZeppelin ERC4626 `_withdraw` /
+//     `_spendAllowance` naming P (caller argument must
+//     denote the caller), reverts unless a gate quantity
+//     stays within `balanceOf` / `maxWithdraw` /
+//     `maxRedeem` of P, and the written value is exactly
+//     a gate quantity or derives only from time and
+//     protocol state. The gate is name-based (the OZ
+//     function lives in another file); a `_withdraw` /
+//     `_spendAllowance` call to a function DEFINED in
+//     this contract never counts as a gate — a visible
+//     body is judged by what it does. A write crediting
+//     any other quantity (`+= amount`) stays flagged.
+//   (f) R9b, a gated aggregate decrement: a `-=` decrement
+//     whose subtrahend is a local assigned exactly once
+//     from an external call on a STORED contract is
+//     suppressed when the holding function is gated on a
+//     parameter carrying an entry parameter (a
+//     `_spendAllowance` call, or a `super._withdraw` call
+//     in a `_withdraw` override). A call on a
+//     caller-chosen target does NOT count — that
+//     restriction is what keeps the `_accrueInterest`
+//     borrow-rate call out.
+//   (g) R7b, a role-exempt conditional self-payment: a
+//     write accumulating exactly the quantity Q of a
+//     conditional payment is suppressed when the entry
+//     body has a top-level `if (!<role-call>(msg.sender))
+//     <payment>` (or the mirrored else form), the payment
+//     is `transferFrom` / `safeTransferFrom(msg.sender,
+//     address(this), Q)`, and the write sits after the
+//     `if`. Every path to the write either paid Q or
+//     holds the role; a credit of any other quantity, a
+//     payment in the wrong branch, or a write before the
+//     `if` stays flagged.
+//   (h) R10, a transient restrictive lock: a write to a
+//     bool state variable is suppressed when the flag is
+//     written exactly twice in the file — plain `= true`
+//     then `= false`, same function and block, only
+//     expression statements between them — and every
+//     read of the flag in the file is at negative
+//     polarity (under `!`, or compared equal to `false`
+//     / not-equal to `true`), and no assembly sits in a
+//     non-view / non-pure function or modifier anywhere
+//     in the file. Setting such a flag can only ever make
+//     a guarded action revert or skip; it can never
+//     enable an action or a grant.
+// What round 175 deliberately did NOT narrow: the
+// `_accrueInterest` write (a caller-chosen parameter,
+// `marketParams`, reaches the write value — the id-hash
+// counter-argument needs facts unverifiable in-record),
+// `createCampaign` x3 (the `hasSigned` modifier also
+// admits `tx.origin`), `syncQuorumFrontier` (monotonic
+// ratchet — needs semantic reasoning about the sort +
+// quorum), the `settle` / `fallbackExit` settle legs
+// (the decrement amount is a difference of
+// protocol-computed locals — needs inter-procedural
+// value-flow plus a loop invariant), `placeExitRequest`
+// (freshness of the request id lives in another file),
+// `withdrawUnlocked` (payout equals a same-contract
+// callee's computation — needs inter-procedural
+// value-flow). Full statements in
+// docs/detection-solidity-access-control-v1.md,
+// "Narrowing (round 175, G-12)".
 // The guard side lives in sol-guards.js: sender-check
 // helpers (`require(_isSenderAuthorized(...))`,
 // `if (!_isSenderAuthorized(...)) revert`), the
@@ -152,10 +221,15 @@ const {
 const { normalizeRawFinding } = require('./normalized-record.js');
 const {
   walkExpression,
+  walkStatements,
   hasAccessControl,
   effectiveStateVars,
   isMsgSender,
   renderExpression,
+  ROLE_CALLS,
+  callName,
+  mentionsSender,
+  containsRevertCall,
 } = require('./sol-guards.js');
 
 const DETECTOR_NAME = 'solidity-access-control';
@@ -312,6 +386,129 @@ function isPaidOnlyValue(node, scopes, slotVar) {
   }
 }
 
+// Does this value expression derive only from time,
+// protocol state, and literals — never from a
+// caller-chosen input? (Round 175, R9a.) Like
+// isPaidOnlyValue above, plus `block.*` (the chain
+// clock — `block.timestamp` is not caller-chosen)
+// and elementary type conversions (`uint104(x)` is
+// just a re-typing of an already allowed value).
+// A call to anything else fails the check, as does
+// any parameter or local identifier: `uint104(block
+// .timestamp) + cooldownDuration` passes,
+// `balances[owner] + amount` fails on `amount`.
+// Deliberately separate from isPaidOnlyValue: R2's
+// paid-only rule must not change because R9a needs
+// the clock.
+function isTimeOrStateValue(node, scopes, slotVar) {
+  if (!node || typeof node !== 'object') return false;
+  switch (node.type) {
+    case 'Literal':
+      return true;
+    case 'Identifier':
+      return node.name === slotVar || scopes.isStateVar(node.name);
+    case 'MemberExpression': {
+      if (rootIdentifier(node) === 'msg') return true;
+      if (rootIdentifier(node) === 'block') return true;
+      if (!isTimeOrStateValue(node.object, scopes, slotVar)) return false;
+      if (node.computed) return isTimeOrStateValue(node.property, scopes, slotVar);
+      return true;
+    }
+    case 'BinaryExpression':
+      return isTimeOrStateValue(node.left, scopes, slotVar)
+        && isTimeOrStateValue(node.right, scopes, slotVar);
+    case 'UnaryExpression':
+      return isTimeOrStateValue(node.argument, scopes, slotVar);
+    case 'ConditionalExpression':
+      return isTimeOrStateValue(node.test, scopes, slotVar)
+        && isTimeOrStateValue(node.consequent, scopes, slotVar)
+        && isTimeOrStateValue(node.alternate, scopes, slotVar);
+    case 'CallExpression': {
+      // An elementary type conversion re-types an
+      // already allowed value (`uint104(block
+      // .timestamp)`); any other call fails.
+      if (!node.callee || node.callee.type !== 'Identifier') return false;
+      if (!/^(u?int\d*|bytes\d*|address|bool|string|bytes)$/.test(node.callee.name)) return false;
+      if (!Array.isArray(node.arguments) || node.arguments.length !== 1) return false;
+      return isTimeOrStateValue(node.arguments[0], scopes, slotVar);
+    }
+    default:
+      return false;
+  }
+}
+
+// The parameter names keying this lvalue: every
+// computed index that is a bare identifier denoting
+// a parameter of the function being scanned (not
+// shadowed by an inner scope). `cooldowns[owner]
+// .underlyingAmount` keys on `owner`;
+// `cooldowns[msg.sender]` keys on nothing (the
+// caller is not a parameter). Used by R9a (round
+// 175): the write must be keyed by the very
+// parameter the allowance gate names.
+function lvalueKeyParams(node, scopes) {
+  const params = [];
+  walkExpression(node, (current) => {
+    if (current.type !== 'MemberExpression' || !current.computed) return;
+    const key = current.property;
+    if (key && key.type === 'Identifier' && scopes.isParam(key.name) && !params.includes(key.name)) {
+      params.push(key.name);
+    }
+  });
+  return params;
+}
+
+// Summarize the VALUE side of a state write for the
+// round-175 narrowing rules. Returns
+// { assignOp, rhsIdent, rhsSlotPlus, rhsIsTimeState,
+//   lvalueRender, keyParams } — all plain JSON, safe
+// to carry on the operation record into evidence.
+// `rhsIdent` is the right-hand side when it is a
+// bare identifier (`+= assets`); `rhsSlotPlus` is
+// the added identifier when the right-hand side is
+// `<slot> + <ident>` (or `<ident> + <slot>`) with
+// the slot side rendering exactly as the lvalue
+// (`= slot + amount`); `rhsIsTimeState` is the
+// isTimeOrStateValue verdict on the right-hand side.
+// Update (`++` / `--`) and `delete` writes carry
+// no right-hand side: rhsIdent / rhsSlotPlus are
+// null and rhsIsTimeState is false.
+function summarizeWriteValue(node, scopes, slotVar) {
+  const base = {
+    assignOp: null, rhsIdent: null, rhsSlotPlus: null,
+    rhsIsTimeState: false, lvalueRender: null, keyParams: [],
+  };
+  if (!node || typeof node !== 'object') return base;
+  if (node.type === 'UnaryExpression' && node.operator === 'delete') {
+    base.assignOp = 'delete';
+    base.lvalueRender = renderExpression(node.argument);
+    base.keyParams = lvalueKeyParams(node.argument, scopes);
+    return base;
+  }
+  if (node.type === 'UpdateExpression') {
+    base.assignOp = node.operator;
+    base.lvalueRender = renderExpression(node.argument);
+    base.keyParams = lvalueKeyParams(node.argument, scopes);
+    return base;
+  }
+  if (node.type !== 'AssignmentExpression') return base;
+  base.assignOp = node.operator;
+  base.lvalueRender = renderExpression(node.left);
+  base.keyParams = lvalueKeyParams(node.left, scopes);
+  const rhs = node.right;
+  if (!rhs) return base;
+  if (rhs.type === 'Identifier') base.rhsIdent = rhs.name;
+  if (rhs.type === 'BinaryExpression' && rhs.operator === '+') {
+    if (renderExpression(rhs.left) === base.lvalueRender && rhs.right && rhs.right.type === 'Identifier') {
+      base.rhsSlotPlus = rhs.right.name;
+    } else if (renderExpression(rhs.right) === base.lvalueRender && rhs.left && rhs.left.type === 'Identifier') {
+      base.rhsSlotPlus = rhs.left.name;
+    }
+  }
+  base.rhsIsTimeState = isTimeOrStateValue(rhs, scopes, slotVar);
+  return base;
+}
+
 // Is this self-keyed write suppressible under R2?
 // (Round 163, coordinator second pass.) A `delete` of
 // the caller's own slot is self-harm only. A plain `=`
@@ -397,6 +594,7 @@ function collectStateWrites(fn, stateVars, senderBound) {
             variable: root, line: current.left.line, column: current.left.column,
             selfKeyed: lvalueSelfKeyed(current.left, bound, scopes),
             selfKeyedPlain: selfKeyedSuppressible(current, scopes, root),
+            ...summarizeWriteValue(current, scopes, root),
           });
         }
         return;
@@ -408,6 +606,7 @@ function collectStateWrites(fn, stateVars, senderBound) {
             variable: root, line: current.argument.line, column: current.argument.column,
             selfKeyed: lvalueSelfKeyed(current.argument, bound, scopes),
             selfKeyedPlain: selfKeyedSuppressible(current, scopes, root),
+            ...summarizeWriteValue(current, scopes, root),
           });
         }
         return;
@@ -419,6 +618,7 @@ function collectStateWrites(fn, stateVars, senderBound) {
             variable: root, line: current.argument.line, column: current.argument.column,
             selfKeyed: lvalueSelfKeyed(current.argument, bound, scopes),
             selfKeyedPlain: selfKeyedSuppressible(current, scopes, root),
+            ...summarizeWriteValue(current, scopes, root),
           });
         }
       }
@@ -667,6 +867,8 @@ function collectReachableOps(entryFn, functionsByName, stateVars) {
     collectStateWrites(entryFn, stateVars).map((w) => ({
       type: 'state-write', variable: w.variable, line: w.line, column: w.column,
       selfKeyed: w.selfKeyed, selfKeyedPlain: w.selfKeyedPlain,
+      assignOp: w.assignOp, rhsIdent: w.rhsIdent, rhsSlotPlus: w.rhsSlotPlus,
+      rhsIsTimeState: w.rhsIsTimeState, lvalueRender: w.lvalueRender, keyParams: w.keyParams,
     })),
     [],
     entryFn.name,
@@ -713,6 +915,8 @@ function collectReachableOps(entryFn, functionsByName, stateVars) {
         collectStateWrites(callee, stateVars, senderBound).map((w) => ({
           type: 'state-write', variable: w.variable, line: w.line, column: w.column,
           selfKeyed: w.selfKeyed, selfKeyedPlain: w.selfKeyedPlain,
+          assignOp: w.assignOp, rhsIdent: w.rhsIdent, rhsSlotPlus: w.rhsSlotPlus,
+          rhsIsTimeState: w.rhsIsTimeState, lvalueRender: w.lvalueRender, keyParams: w.keyParams,
         })),
         via,
         call.name,
@@ -827,6 +1031,8 @@ function collectBridgedOps(entryFn, functionsByName, stateVars, freeFunctionName
       collectStateWrites(fn, stateVars, senderBound).map((w) => ({
         type: 'state-write', variable: w.variable, line: w.line, column: w.column,
         selfKeyed: w.selfKeyed, selfKeyedPlain: w.selfKeyedPlain,
+        assignOp: w.assignOp, rhsIdent: w.rhsIdent, rhsSlotPlus: w.rhsSlotPlus,
+        rhsIsTimeState: w.rhsIsTimeState, lvalueRender: w.lvalueRender, keyParams: w.keyParams,
       })),
       via,
       fn.name,
@@ -1181,6 +1387,619 @@ function emptySlotDeploymentFills(fn) {
   return fills;
 }
 
+// --- round-175 (G-12) narrowing: R9 + R7b ---------------------------------
+//
+// R9 — allowance-gated write (the ERC4626 exit shape).
+// An entry that can only act on an owner's position
+// because the owner approved it — enforced by an
+// OpenZeppelin ERC4626 `_withdraw` / `_spendAllowance`
+// call naming that owner — is not an access-control
+// hole for writes about that owner's position. The
+// gate is name-based (the same trade-off the guard
+// lists already accept for `_checkAuthorized` and
+// `saturatingSub`): the callee is an inherited OZ
+// function whose body is not in this file, so the
+// name plus the argument shape is the evidence. A
+// bare `_withdraw` / `_spendAllowance` call to a
+// function DEFINED in this contract never counts as
+// a gate — a visible body is judged by what it does,
+// and for the in-contract `_withdraw` override the
+// gate is the `super._withdraw` call inside it.
+// The caller argument must denote the caller:
+// `msg.sender`, a `_msgSender()` call, or a local
+// assigned once from one of those in the same body
+// (an entry parameter never denotes the caller —
+// it is caller-chosen). Revert atomicity is what
+// makes the gate sound for writes that precede the
+// call in source order: if the allowance call
+// reverts, the whole transaction reverts, so the
+// write only persists when the caller was the owner
+// or approved by the owner.
+//
+// R9a — a DIRECT state write keyed by the gated
+// parameter P, in an entry that also reverts unless
+// a gate quantity stays within the owner's balance
+// (`balanceOf` / `maxWithdraw` / `maxRedeem`), and
+// whose value is exactly a gate quantity (`+=
+// assets`) or derives only from time and protocol
+// state (`cooldownEnd = block.timestamp +
+// cooldownDuration`). The bound ties the credited
+// quantity to what the owner can actually withdraw;
+// the value check ties the credited value to that
+// bounded quantity (or to the clock). A write
+// crediting any other quantity (`+= amount` where
+// `amount` is not a gate quantity) stays flagged —
+// that is the mint shape, and the gate does not
+// authorize it. One looseness, documented: the
+// bound must cover at least one gate quantity, not
+// necessarily the credited one — the `_withdraw`
+// assets/shares pair moves together (assets is the
+// preview of shares), so a bound on either bounds
+// the pair through the OZ conversion.
+//
+// R9b — a `-=` decrement whose subtrahend is a
+// local assigned exactly once from an external call
+// on a STORED contract (`LIDO_LEND.withdraw(...)`).
+// The amount is whatever the stored protocol
+// contract reports it did — protocol-determined,
+// not caller-chosen — so decrementing the vault's
+// accounting by it is faithful bookkeeping, and the
+// gate ties the action to the owner's authorized
+// exit. The stored-target restriction is load
+// bearing: an external call on a CALLER-CHOSEN
+// target (`IIrm(marketParams.irm).borrowRate(...)`)
+// does NOT count — that is exactly why the
+// `_accrueInterest` value-flow rule was rejected
+// (see "Deliberately NOT narrowed").
+// The gate for a callee op is read in the op's own
+// function (the `super._withdraw` in the
+// `_withdraw` override); the hop into that function
+// must pass the entry's gated parameter as the
+// argument for the gate's parameter, checked
+// literally at the immediate call site (a deeper
+// rename breaks the link and the rule simply does
+// not fire).
+//
+// R7b — role-exempt conditional self-payment (the
+// Merkl `increaseTokenBalance` shape). A top-level
+// `if (!<role-call>(msg.sender)) <payment>` — or
+// `if (<role-call>(msg.sender)) ... else <payment>`
+// — where the payment is `transferFrom` /
+// `safeTransferFrom(msg.sender, address(this), Q)`:
+// every path to the write that follows either paid
+// Q or holds the role. The write must accumulate
+// exactly Q (`+= Q`, or `= <slot> + Q`, directly
+// or through a one-hop setter whose call-site
+// argument is `<slot> + Q`). Paying Q to credit
+// someone with Q is a gift at the caller's own
+// expense; the role branch is trusted the same way
+// the guard rule trusts the role call. A credit of
+// any other quantity, a payment of a different
+// quantity, a payment in the wrong branch, or a
+// write placed before the `if` all stay flagged.
+
+const ALLOWANCE_GATE_CALLS = new Set(['_withdraw', '_spendAllowance']);
+const PAYMENT_MEMBERS = new Set(['transferFrom', 'safeTransferFrom']);
+const BALANCE_BOUND_CALLS = new Set(['balanceOf', 'maxWithdraw', 'maxRedeem']);
+
+// Locals of this function body that denote the
+// caller: assigned exactly once, from a
+// `_msgSender()` call or from `msg.sender`.
+// A name assigned anywhere else (another
+// declaration, an assignment, a tuple slot) is not
+// caller-denoting — the value could be anything.
+function callerLocals(fn) {
+  if (!fn.body) return new Set();
+  const assigned = new Map();
+  const candidates = new Set();
+  walkExpression(fn.body, (node) => {
+    if (node.type === 'VariableDeclarationStatement') {
+      for (const d of node.declarations || []) {
+        if (!d || !d.name) continue;
+        const value = d.initialValue !== null && d.initialValue !== undefined
+          ? d.initialValue : node.initialValue;
+        assigned.set(d.name, (assigned.get(d.name) || 0) + 1);
+        if (value && ((value.type === 'CallExpression' && value.callee
+          && value.callee.type === 'Identifier' && value.callee.name === '_msgSender')
+          || isMsgSender(value))) {
+          candidates.add(d.name);
+        }
+      }
+      return;
+    }
+    if (node.type === 'AssignmentExpression' && node.left && node.left.type === 'Identifier') {
+      assigned.set(node.left.name, (assigned.get(node.left.name) || 0) + 1);
+    }
+  });
+  for (const name of [...candidates]) {
+    if ((assigned.get(name) || 0) !== 1) candidates.delete(name);
+  }
+  return candidates;
+}
+
+// Does this argument node denote the caller in a
+// scope whose caller-denoting locals are `locals`?
+function isCallerArg(node, locals) {
+  if (!node) return false;
+  if (isMsgSender(node)) return true;
+  if (node.type === 'CallExpression' && node.callee
+    && node.callee.type === 'Identifier' && node.callee.name === '_msgSender') return true;
+  return node.type === 'Identifier' && locals.has(node.name);
+}
+
+// The allowance gates in one function body, given
+// the caller-denoting locals of that body.
+// Returns [{ param, quantities: Set<string> }] —
+// one entry per gated parameter of this function.
+// `param` must be a parameter of `fn`; the
+// quantities are the gate call's quantity arguments
+// that are bare identifiers. A bare `_withdraw` /
+// `_spendAllowance` call counts only when the
+// callee is NOT defined in this contract (an
+// inherited OZ function); a `super._withdraw`
+// call always counts (it IS the OZ enforcement).
+function allowanceGates(fn, functionsByName, locals) {
+  const gates = new Map();
+  if (!fn.body) return [];
+  const params = new Set((fn.params || []).map((p) => p.name).filter(Boolean));
+  const add = (param, quantities) => {
+    if (!param || !params.has(param)) return;
+    if (!gates.has(param)) gates.set(param, new Set());
+    for (const q of quantities || []) gates.get(param).add(q);
+  };
+  const qtyId = (node) => (node && node.type === 'Identifier' ? node.name : null);
+  walkExpression(fn.body, (node) => {
+    if (node.type !== 'CallExpression') return;
+    const callee = node.callee;
+    if (!callee) return;
+    const args = node.arguments || [];
+    // super._withdraw(caller, receiver, owner, assets, shares)
+    if (callee.type === 'MemberExpression' && !callee.computed
+      && callee.object && callee.object.type === 'Identifier' && callee.object.name === 'super'
+      && callee.property && callee.property.type === 'Identifier'
+      && callee.property.name === '_withdraw' && args.length >= 5
+      && isCallerArg(args[0], locals)) {
+      const param = args[2] && args[2].type === 'Identifier' ? args[2].name : null;
+      add(param, [qtyId(args[3]), qtyId(args[4])].filter(Boolean));
+      return;
+    }
+    if (callee.type !== 'Identifier' || !ALLOWANCE_GATE_CALLS.has(callee.name)) return;
+    // _spendAllowance(owner, caller, amount)
+    if (callee.name === '_spendAllowance' && args.length >= 3
+      && isCallerArg(args[1], locals)) {
+      const param = args[0] && args[0].type === 'Identifier' ? args[0].name : null;
+      add(param, [qtyId(args[2])].filter(Boolean));
+      return;
+    }
+    // _withdraw(caller, receiver, owner, assets, shares)
+    // — only when the callee is NOT defined in this
+    // contract (an inherited OZ function). A visible
+    // definition is judged by its own body (its
+    // super._withdraw), never by the name.
+    if (callee.name === '_withdraw' && args.length >= 5
+      && !functionsByName.has(callee.name) && isCallerArg(args[0], locals)) {
+      const param = args[2] && args[2].type === 'Identifier' ? args[2].name : null;
+      add(param, [qtyId(args[3]), qtyId(args[4])].filter(Boolean));
+    }
+  });
+  return [...gates.entries()].map(([param, quantities]) => ({ param, quantities }));
+}
+
+// The balance bounds in one function body: "qty:param"
+// keys for reverting checks that a quantity stays
+// within the owner's balance — `require(qty <=
+// balanceOf(owner))`, `if (qty > maxWithdraw(owner))
+// revert ...`, and the mirrored / alternate-revert
+// forms. `qty` and `param` must be bare identifiers.
+function balanceBounds(fn) {
+  const bounds = new Set();
+  if (!fn.body) return bounds;
+  const extract = (node) => {
+    if (!node || node.type !== 'BinaryExpression') return null;
+    const sides = [node.left, node.right];
+    for (let i = 0; i < 2; i += 1) {
+      const qty = sides[i];
+      const bound = sides[1 - i];
+      if (!qty || qty.type !== 'Identifier') continue;
+      if (!bound || bound.type !== 'CallExpression') continue;
+      if (callName(bound) === null || !BALANCE_BOUND_CALLS.has(callName(bound))) continue;
+      const boundArgs = bound.arguments || [];
+      if (boundArgs.length < 1 || !boundArgs[0] || boundArgs[0].type !== 'Identifier') continue;
+      // The comparison direction, normalized to
+      // "qty exceeds bound": `qty > bound` /
+      // `qty >= bound` as written, `bound < qty` /
+      // `bound <= qty` mirrored.
+      const exceeds = (node.operator === '>' && i === 0)
+        || (node.operator === '>=' && i === 0)
+        || (node.operator === '<' && i === 1)
+        || (node.operator === '<=' && i === 1);
+      if (!exceeds) return null;
+      return `${qty.name}:${boundArgs[0].name}`;
+    }
+    return null;
+  };
+  const checkGood = (node) => {
+    // A `require(good)` / alternate-revert test states
+    // the GOOD condition; flip it: good `qty <= bound`
+    // / `qty < bound` means bad `qty > bound` /
+    // `qty >= bound`. Reuse extract by swapping the
+    // operator.
+    if (!node || node.type !== 'BinaryExpression') return;
+    const flipped = { ...node, operator: node.operator === '<=' ? '>' : node.operator === '<' ? '>=' : node.operator === '>' ? '<=' : node.operator === '>=' ? '<' : node.operator };
+    const key = extract(flipped);
+    if (key) bounds.add(key);
+  };
+  walkExpression(fn.body, (node) => {
+    if (node.type === 'CallExpression' && node.callee
+      && node.callee.type === 'Identifier' && node.callee.name === 'require') {
+      checkGood((node.arguments || [])[0]);
+      return;
+    }
+    if (node.type !== 'IfStatement') return;
+    const key = extract(node.test);
+    if (key && containsRevertCall(node.consequent)) bounds.add(key);
+    if (node.alternate && containsRevertCall(node.alternate)) checkGood(node.test);
+  });
+  return bounds;
+}
+
+// The role-exempt conditional payment (R7b) in one
+// entry body: a top-level `if (!<role-call>
+// (msg.sender)) <payment>` (payment in the
+// consequent) or `if (<role-call>(msg.sender))
+// ... else <payment>` (payment in the alternate),
+// where the payment is `transferFrom` /
+// `safeTransferFrom(msg.sender, address(this), Q)`.
+// Returns { qty, line } or null. The role call must
+// be one of the guard list's role calls and must
+// mention msg.sender — the same membership-gate
+// shape the guard rule trusts.
+function roleExemptPayment(fn) {
+  if (!fn.body) return null;
+  const paymentQty = (branch) => {
+    const statements = !branch ? []
+      : branch.type === 'BlockStatement' ? (branch.body || []) : [branch];
+    for (const statement of statements) {
+      if (!statement || statement.type !== 'ExpressionStatement') continue;
+      const expr = statement.expression;
+      if (!expr || expr.type !== 'CallExpression') continue;
+      const callee = expr.callee;
+      if (!callee || callee.type !== 'MemberExpression' || callee.computed) continue;
+      if (!PAYMENT_MEMBERS.has(callName(expr))) continue;
+      const args = expr.arguments || [];
+      if (args.length < 3) continue;
+      if (!isMsgSender(args[0]) || !isAddressThis(args[1])) continue;
+      if (!args[2] || args[2].type !== 'Identifier') continue;
+      return args[2].name;
+    }
+    return null;
+  };
+  const isRoleCall = (node) => node && node.type === 'CallExpression'
+    && callName(node) !== null && ROLE_CALLS.has(callName(node)) && mentionsSender(node);
+  for (const statement of fn.body.body || []) {
+    if (!statement || statement.type !== 'IfStatement') continue;
+    const test = statement.test;
+    if (!test) continue;
+    if (test.type === 'UnaryExpression' && test.operator === '!' && isRoleCall(test.argument)) {
+      const qty = paymentQty(statement.consequent);
+      if (qty) return { qty, line: statement.line };
+    } else if (isRoleCall(test)) {
+      const qty = paymentQty(statement.alternate);
+      if (qty) return { qty, line: statement.line };
+    }
+  }
+  return null;
+}
+
+// Is this local assigned exactly once in this
+// function body, from an external call on a stored
+// state variable (`LIDO_LEND.withdraw(...)`)?
+// The call's object root must be a state variable
+// of the contract (not a parameter, not a local) —
+// a call on a caller-chosen target does NOT count.
+// A parameter, a multiply-assigned local, or a
+// value from any other shape returns false.
+function storedCallResultLocal(fn, stateVars, name) {
+  if (!fn.body || !name) return false;
+  const params = new Set((fn.params || []).map((p) => p.name).filter(Boolean));
+  const localNames = new Set();
+  let assignments = 0;
+  let storedCall = false;
+  let callRoot = null;
+  walkExpression(fn.body, (node) => {
+    if (node.type === 'VariableDeclarationStatement') {
+      for (const d of node.declarations || []) {
+        if (!d || !d.name) continue;
+        localNames.add(d.name);
+        if (d.name !== name) continue;
+        assignments += 1;
+        const value = d.initialValue !== null && d.initialValue !== undefined
+          ? d.initialValue : node.initialValue;
+        if (value && value.type === 'CallExpression' && value.callee
+          && value.callee.type === 'MemberExpression' && !value.callee.computed
+          && rootIdentifier(value.callee.object) !== null
+          && stateVars.has(rootIdentifier(value.callee.object))) {
+          storedCall = true;
+          callRoot = rootIdentifier(value.callee.object);
+        }
+      }
+      return;
+    }
+    if (node.type === 'AssignmentExpression' && node.left && node.left.type === 'Identifier'
+      && node.left.name === name) {
+      assignments += 1;
+    }
+  });
+  if (assignments !== 1 || !storedCall) return false;
+  // The stored root must not be shadowed by a
+  // parameter or a local of this function.
+  if (!callRoot || params.has(callRoot) || localNames.has(callRoot)) return false;
+  return stateVars.has(callRoot);
+}
+
+// The parameters of `calleeFn` that are bound to
+// caller-denoting values at the call site recorded
+// in `call` (the collectInternalCalls entry for
+// that call), given the caller-denoting identifiers
+// of the caller's scope (`callerLocals`).
+function boundCallerParams(call, calleeFn, callerLocalsSet) {
+  const bound = new Set();
+  if (!call || !calleeFn) return bound;
+  (calleeFn.params || []).forEach((param, index) => {
+    if (!param.name) return;
+    const arg = (call.args || [])[index];
+    if (isCallerArg(arg, callerLocalsSet)) bound.add(param.name);
+  });
+  return bound;
+}
+
+// The entry parameters carried into `calleeFn` at
+// the call site recorded in `call`, given the
+// caller's carry map (callee-param -> entry-param
+// for the caller, identity for the entry itself).
+// Returns a Map from callee parameter name to the
+// entry parameter it carries.
+function carriedParams(call, calleeFn, callerCarried) {
+  const carried = new Map();
+  if (!call || !calleeFn) return carried;
+  (calleeFn.params || []).forEach((param, index) => {
+    if (!param.name) return;
+    const arg = (call.args || [])[index];
+    if (arg && arg.type === 'Identifier' && callerCarried.has(arg.name)) {
+      carried.set(param.name, callerCarried.get(arg.name));
+    }
+  });
+  return carried;
+}
+
+// --- round-175 (G-12) narrowing: R10 transient restrictive lock ---------
+//
+// R10 — a write to a bool state variable that is a
+// transient restrictive lock (the Lido `_hook`
+// reentrancy flag): the flag is set `true`, an
+// external call happens, and the flag is cleared to
+// `false` in the same block, and the flag is never
+// read except negated. Setting such a flag can only
+// ever make a guarded action revert or skip — it can
+// never enable an action or a grant — so an
+// unprotected write to it is not an access-control
+// hole. The three conjuncts:
+//   (a) the flag is written exactly twice in the
+//       whole file, both plain `= <boolean literal>`,
+//       in the same function and the same block,
+//       `true` before `false`, with only expression
+//       statements between them (a `return` or a
+//       branch between them could leave the flag set,
+//       so any other statement kind between them
+//       disqualifies);
+//   (b) every READ of the flag in the whole file is
+//       at negative polarity (under `!`, or compared
+//       equal to `false` / not-equal to `true`): the
+//       flag's value only ever flows into a condition
+//       that is false when the flag is set. A read at
+//       positive polarity (`if (flag) grant`,
+//       `require(flag)`, `x = flag`) disqualifies —
+//       the check is a sufficient condition for
+//       "setting the flag cannot enable anything",
+//       not a necessary one, so exotic-but-safe
+//       shapes are conservatively rejected;
+//   (c) no assembly in a non-view / non-pure function
+//       or modifier anywhere in the file: assembly is
+//       invisible to (a) and (b) and could hide a
+//       write or a positive read. Assembly in a view
+//       / pure function cannot write state — the
+//       compiler enforces view / pure including in
+//       assembly — and can only disclose the flag, so
+//       it does not disqualify.
+// Residual, documented: a read or write of an
+// `internal` flag from a derived contract in ANOTHER
+// file is invisible (the same file-boundary
+// limitation as the rest of this detector).
+
+// The boolean value of a literal node, or null when
+// the node is not a boolean literal. (Same check as
+// isOneShotInit's flag test.)
+function boolLiteralValue(node) {
+  if (!node || node.type !== 'Literal' || node.kind !== 'boolean') return null;
+  if (node.value === true || node.value === 'true') return true;
+  if (node.value === false || node.value === 'false') return false;
+  return null;
+}
+
+// Walk `node` for READS of identifier `name`,
+// calling `onRead(negated)` for each. `negated`
+// tracks whether the value is observed negated:
+// `!x` flips it; `x == false` / `x != true` flip
+// it; `x == true` / `x != false` leave it; every
+// other context leaves it. Assignment left sides
+// are walked in write mode (see walkWriteTarget):
+// the write target itself is not a read, but
+// computed index expressions inside it are reads
+// (`m[name] = x` reads `name` as an index).
+function walkPolarityReads(node, name, negated, onRead) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const item of node) walkPolarityReads(item, name, negated, onRead);
+    return;
+  }
+  if (node.type === 'Identifier') {
+    if (node.name === name) onRead(negated);
+    return;
+  }
+  if (node.type === 'AssignmentExpression') {
+    walkPolarityReads(node.right, name, negated, onRead);
+    walkWriteTarget(node.left, name, negated, onRead);
+    return;
+  }
+  if (node.type === 'UpdateExpression') {
+    walkWriteTarget(node.argument, name, negated, onRead);
+    return;
+  }
+  if (node.type === 'UnaryExpression' && node.operator === 'delete') {
+    walkWriteTarget(node.argument, name, negated, onRead);
+    return;
+  }
+  if (node.type === 'UnaryExpression' && node.operator === '!') {
+    walkPolarityReads(node.argument, name, !negated, onRead);
+    return;
+  }
+  if (node.type === 'BinaryExpression' && (node.operator === '==' || node.operator === '!=')) {
+    const litOf = (side) => (side && side.type === 'Literal' && side.kind === 'boolean'
+      ? boolLiteralValue(side) : null);
+    const leftLit = litOf(node.left);
+    const rightLit = litOf(node.right);
+    if (leftLit !== null && rightLit === null) {
+      const flip = (node.operator === '==' && leftLit === false)
+        || (node.operator === '!=' && leftLit === true);
+      walkPolarityReads(node.right, name, flip ? !negated : negated, onRead);
+      return;
+    }
+    if (rightLit !== null && leftLit === null) {
+      const flip = (node.operator === '==' && rightLit === false)
+        || (node.operator === '!=' && rightLit === true);
+      walkPolarityReads(node.left, name, flip ? !negated : negated, onRead);
+      return;
+    }
+    walkPolarityReads(node.left, name, negated, onRead);
+    walkPolarityReads(node.right, name, negated, onRead);
+    return;
+  }
+  for (const value of Object.values(node)) {
+    if (Array.isArray(value)) {
+      for (const item of value) walkPolarityReads(item, name, negated, onRead);
+    } else if (value && typeof value === 'object' && value.type) {
+      walkPolarityReads(value, name, negated, onRead);
+    }
+  }
+}
+
+// Walk an assignment / update / delete TARGET for
+// reads of `name`: the target itself is a write
+// (not a read), but computed index expressions
+// inside it are reads.
+function walkWriteTarget(node, name, negated, onRead) {
+  if (!node || typeof node !== 'object') return;
+  if (node.type === 'Identifier') return;
+  if (node.type === 'MemberExpression') {
+    walkWriteTarget(node.object, name, negated, onRead);
+    if (node.computed) walkPolarityReads(node.property, name, negated, onRead);
+    return;
+  }
+  if (node.type === 'TupleExpression') {
+    for (const el of node.elements || []) walkWriteTarget(el, name, negated, onRead);
+    return;
+  }
+  walkPolarityReads(node, name, negated, onRead);
+}
+
+// The lock-suppressed write keys for this file:
+// `variable:line:column` for the two writes of each
+// qualifying restrictive lock (R10). Computed once
+// per file (see the R10 note above for the three
+// conjuncts).
+function lockWriteKeys(program) {
+  const keys = new Set();
+  const allBodies = [];
+  const collectBodies = (functions, modifiers) => {
+    for (const fn of functions || []) if (fn.body) allBodies.push(fn);
+    for (const mod of modifiers || []) if (mod.body) allBodies.push(mod);
+  };
+  for (const c of program.body.filter((n) => n.type === 'ContractDefinition')) {
+    collectBodies(c.functions, c.modifiers);
+  }
+  for (const fn of program.body.filter((n) => n.type === 'FunctionDefinition')) {
+    if (fn.body) allBodies.push(fn);
+  }
+  // (c) assembly gate, file-wide.
+  for (const fn of allBodies) {
+    let hasAssembly = false;
+    walkExpression(fn.body, (node) => {
+      if (node.type === 'AssemblyStatement') hasAssembly = true;
+    });
+    if (hasAssembly && fn.mutability !== 'view' && fn.mutability !== 'pure') return keys;
+  }
+  const boolVars = new Set();
+  for (const c of program.body.filter((n) => n.type === 'ContractDefinition')) {
+    for (const v of c.stateVars || []) {
+      if (v.typeText === 'bool') boolVars.add(v.name);
+    }
+  }
+  if (boolVars.size === 0) return keys;
+  // (a) bool writes, file-wide by name: the pair must
+  // be exactly two, in the same function and block.
+  const writesByVar = new Map();
+  const scanBlock = (block, fnName) => {
+    if (!block || block.type !== 'BlockStatement') return;
+    const statements = block.body || [];
+    for (let i = 0; i < statements.length; i += 1) {
+      const st = statements[i];
+      if (!st || st.type !== 'ExpressionStatement' || !st.expression) continue;
+      const expr = st.expression;
+      if (expr.type !== 'AssignmentExpression' || expr.operator !== '=') continue;
+      if (!expr.left || expr.left.type !== 'Identifier' || !boolVars.has(expr.left.name)) continue;
+      const value = boolLiteralValue(expr.right);
+      if (value === null) continue;
+      if (!writesByVar.has(expr.left.name)) writesByVar.set(expr.left.name, []);
+      writesByVar.get(expr.left.name).push({
+        variable: expr.left.name, fnName, block, index: i,
+        line: expr.left.line, column: expr.left.column, value,
+      });
+    }
+  };
+  for (const fn of allBodies) {
+    walkStatements([fn.body], (statement) => {
+      if (statement && statement.type === 'BlockStatement') scanBlock(statement, fn.name);
+    });
+  }
+  for (const [variable, writes] of writesByVar) {
+    if (writes.length !== 2) continue;
+    const [first, second] = writes;
+    if (first.value !== true || second.value !== false) continue;
+    if (first.fnName !== second.fnName || first.block !== second.block) continue;
+    if (first.index >= second.index) continue;
+    // Only expression statements between the pair.
+    const statements = first.block.body || [];
+    let cleanGap = true;
+    for (let i = first.index + 1; i < second.index; i += 1) {
+      if (!statements[i] || statements[i].type !== 'ExpressionStatement') cleanGap = false;
+    }
+    if (!cleanGap) continue;
+    // (b) every read of the flag in the file is at
+    // negative polarity.
+    let positiveRead = false;
+    for (const fn of allBodies) {
+      walkPolarityReads(fn.body, variable, false, (negated) => {
+        if (!negated) positiveRead = true;
+      });
+      if (positiveRead) break;
+    }
+    if (positiveRead) continue;
+    keys.add(`${first.variable}:${first.line}:${first.column}`);
+    keys.add(`${second.variable}:${second.line}:${second.column}`);
+  }
+  return keys;
+}
+
 // --- analysis ------------------------------------------------------------
 
 function analyzeSolidity(source) {
@@ -1196,6 +2015,9 @@ function analyzeSolidity(source) {
       .map((node) => node.name),
   );
   const findings = [];
+  // Round 175 (G-12): R10 restrictive locks, computed
+  // once per file (see lockWriteKeys).
+  const lockKeys = lockWriteKeys(program);
   for (const contract of contracts) {
     const stateVars = effectiveStateVars(contract, byName);
     // Internal-call targets for this contract only:
@@ -1233,6 +2055,52 @@ function analyzeSolidity(source) {
       // earliest REMAINING operation, if any.
       const selfFunded = hasUnconditionalSelfPayment(fn);
       const slotFills = emptySlotDeploymentFills(fn);
+      // Round 175 (G-12) entry-level facts for R9a /
+      // R9b / R7b (see the round-175 section above).
+      const entryLocals = callerLocals(fn);
+      const entryGates = allowanceGates(fn, functionsByName, entryLocals);
+      const entryBounds = balanceBounds(fn);
+      const rolePay = roleExemptPayment(fn);
+      // Walk an op's hop chain from this entry,
+      // tracking which entry parameter each
+      // function's parameters carry, which parameters
+      // denote the caller, and the gates of the
+      // function holding the op. Returns null when
+      // the chain cannot be followed (an unknown
+      // function or a missing call site — the same
+      // first-call-site approximation the sender
+      // binding already uses). For a direct op the
+      // context is the entry itself (identity carry).
+      const hopContext = (op) => {
+        let currentFn = fn;
+        let currentCarried = new Map(
+          (fn.params || []).map((p) => [p.name, p.name]).filter(([name]) => name),
+        );
+        let currentCallerish = new Set(entryLocals);
+        let lastCall = null;
+        for (const hop of op.via || []) {
+          const calleeFn = functionsByName.get(hop.function);
+          if (!calleeFn) return null;
+          const call = collectInternalCalls(currentFn, functionsByName)
+            .find((c) => c.name === hop.function);
+          if (!call) return null;
+          const nextCarried = carriedParams(call, calleeFn, currentCarried);
+          const nextCallerish = new Set([
+            ...callerLocals(calleeFn),
+            ...boundCallerParams(call, calleeFn, currentCallerish),
+          ]);
+          lastCall = call;
+          currentFn = calleeFn;
+          currentCarried = nextCarried;
+          currentCallerish = nextCallerish;
+        }
+        return {
+          targetFn: currentFn,
+          targetGates: allowanceGates(currentFn, functionsByName, currentCallerish),
+          targetCarried: currentCarried,
+          lastCall,
+        };
+      };
       const keepOp = (op) => {
         if (op.type !== 'state-write') return true;
         // R2 suppresses a self-keyed write only in its
@@ -1244,6 +2112,70 @@ function analyzeSolidity(source) {
         if (op.selfKeyed && op.selfKeyedPlain) return false;
         if (op.via.length === 0 && selfFunded) return false;
         if (slotFills.has(`${op.variable}:${op.line}:${op.column}`)) return false;
+        // R10 (round 175): a write of a transient
+        // restrictive lock — the flag is set and
+        // cleared in one block and never read except
+        // negated, so setting it can only block.
+        if (lockKeys.has(`${op.variable}:${op.line}:${op.column}`)) return false;
+        // R9a (round 175): a direct write keyed by a
+        // gated parameter, in an entry that bounds a
+        // gate quantity by the owner's balance, whose
+        // value is exactly a gate quantity or derives
+        // only from time and protocol state.
+        if (op.via.length === 0) {
+          for (const gate of entryGates) {
+            if (!op.keyParams || !op.keyParams.includes(gate.param)) continue;
+            const bounded = [...gate.quantities]
+              .some((q) => entryBounds.has(`${q}:${gate.param}`));
+            if (!bounded) continue;
+            const valueIsQty = (op.assignOp === '+=' || op.assignOp === '=')
+              && ((op.rhsIdent && gate.quantities.has(op.rhsIdent))
+                || (op.rhsSlotPlus && gate.quantities.has(op.rhsSlotPlus)));
+            const valueIsTime = op.assignOp === '=' && op.rhsIsTimeState;
+            if (valueIsQty || valueIsTime) return false;
+          }
+        }
+        // R9b (round 175): a `-=` decrement whose
+        // subtrahend is a local assigned exactly once
+        // from an external call on a stored contract,
+        // in a function gated on a parameter carrying
+        // an entry parameter.
+        if (op.assignOp === '-=' && op.rhsIdent) {
+          const ctx = hopContext(op);
+          if (ctx) {
+            for (const gate of ctx.targetGates) {
+              if (!ctx.targetCarried.has(gate.param)) continue;
+              if (storedCallResultLocal(ctx.targetFn, stateVars, op.rhsIdent)) return false;
+            }
+          }
+        }
+        // R7b (round 175): a write accumulating
+        // exactly the quantity the role-exempt payment
+        // pulled, placed after the payment `if` —
+        // directly, or through a one-hop setter whose
+        // call-site argument is `<slot> + <qty>`.
+        if (rolePay && (op.assignOp === '+=' || op.assignOp === '=')) {
+          if (op.via.length === 0 && op.line > rolePay.line) {
+            if (op.assignOp === '+=' && op.rhsIdent === rolePay.qty) return false;
+            if (op.assignOp === '=' && op.rhsSlotPlus === rolePay.qty) return false;
+          } else if (op.via.length === 1 && op.assignOp === '=' && op.rhsIdent) {
+            const ctx = hopContext(op);
+            if (ctx && ctx.lastCall && ctx.lastCall.line > rolePay.line) {
+              const calleeFn = ctx.targetFn;
+              const paramIndex = (calleeFn.params || [])
+                .findIndex((p) => p.name === op.rhsIdent);
+              const arg = paramIndex >= 0 ? (ctx.lastCall.args || [])[paramIndex] : null;
+              if (arg && arg.type === 'BinaryExpression' && arg.operator === '+') {
+                const sideIsSlot = (side) => !!side
+                  && renderExpression(side) === op.lvalueRender;
+                const sideIsQty = (side) => !!side && side.type === 'Identifier'
+                  && side.name === rolePay.qty;
+                if ((sideIsSlot(arg.left) && sideIsQty(arg.right))
+                  || (sideIsSlot(arg.right) && sideIsQty(arg.left))) return false;
+              }
+            }
+          }
+        }
         return true;
       };
       let ops = collectReachableOps(fn, functionsByName, stateVars)

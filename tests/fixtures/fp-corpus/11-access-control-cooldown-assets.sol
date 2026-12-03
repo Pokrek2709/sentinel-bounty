@@ -14,6 +14,15 @@
 // ERC4626 `_withdraw` spends the owner's allowance when caller !=
 // owner, and the NatSpec states it ("owner must allowed caller to
 // perform this action"); a caller without an allowance reverts.
+// NOTE (round 175): `_withdraw` is deliberately NOT defined here.
+// In the real file it is inherited from OpenZeppelin ERC4626,
+// outside the file, and the R9a gate treats the unseen call as the
+// OZ allowance gate. An earlier version of this fixture stubbed
+// `_withdraw` as an empty in-file function, which misrepresented the
+// real code — an empty in-file `_withdraw` enforces nothing, and the
+// detector correctly refuses to treat a visible definition as a gate
+// (see the unit test "a _withdraw defined in-contract without a
+// super call is not a gate").
 contract StakedUSDeV2 {
     struct UserCooldown {
         uint104 cooldownEnd;
@@ -45,6 +54,4 @@ contract StakedUSDeV2 {
     function previewWithdraw(uint256 assets) internal view returns (uint256) {
         return assets;
     }
-
-    function _withdraw(address caller, address receiver, address owner, uint256 assets, uint256 shares) internal {}
 }

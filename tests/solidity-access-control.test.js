@@ -1309,3 +1309,452 @@ test('access-control: a call cycle reached through the bridge does not hang and 
   }`, '  address payable public recipient;'));
   assert.equal(result.findings.length, 0);
 });
+
+// --- round 175 (G-12): R9a allowance-gated keyed write ---------------------
+
+test('access-control: an ERC4626 cooldown write gated by _withdraw and a maxWithdraw bound is not flagged (round 175)', () => {
+  const result = run(contract(`
+  function cooldownAssets(uint256 assets, address owner) external returns (uint256) {
+    if (assets > maxWithdraw(owner)) revert();
+    uint256 shares = previewWithdraw(assets);
+    cooldowns[owner].cooldownEnd = uint104(block.timestamp) + cooldownDuration;
+    cooldowns[owner].underlyingAmount += assets;
+    _withdraw(_msgSender(), address(silo), owner, assets, shares);
+    return shares;
+  }`, '  mapping(address => uint256) public cooldowns;\n  uint256 public cooldownDuration;\n  address public silo;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: an ERC4626 cooldownShares write gated by _withdraw and a maxRedeem bound is not flagged (round 175)', () => {
+  const result = run(contract(`
+  function cooldownShares(uint256 shares, address owner) external returns (uint256) {
+    if (shares > maxRedeem(owner)) revert();
+    uint256 assets = previewRedeem(shares);
+    cooldowns[owner].cooldownEnd = uint104(block.timestamp) + cooldownDuration;
+    cooldowns[owner].underlyingAmount += assets;
+    _withdraw(_msgSender(), address(silo), owner, assets, shares);
+    return assets;
+  }`, '  mapping(address => uint256) public cooldowns;\n  uint256 public cooldownDuration;\n  address public silo;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a keyed write gated by _spendAllowance and a balanceOf bound is not flagged (round 175)', () => {
+  const result = run(contract(`
+  function credit(uint256 shares, address owner) external {
+    if (shares > balanceOf(owner)) revert();
+    _spendAllowance(owner, msg.sender, shares);
+    vault[owner] += shares;
+  }`, '  mapping(address => uint256) public vault;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: an allowance-gated keyed write without the balance bound stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function cooldownAssets(uint256 assets, address owner) external returns (uint256) {
+    uint256 shares = previewWithdraw(assets);
+    cooldowns[owner].cooldownEnd = uint104(block.timestamp) + cooldownDuration;
+    cooldowns[owner].underlyingAmount += assets;
+    _withdraw(_msgSender(), address(silo), owner, assets, shares);
+    return shares;
+  }`, '  mapping(address => uint256) public cooldowns;\n  uint256 public cooldownDuration;\n  address public silo;'));
+  assert.equal(f.evidence[0].operation.variable, 'cooldowns');
+});
+
+test('access-control: an allowance-gated keyed write without the gate call stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function cooldownAssets(uint256 assets, address owner) external returns (uint256) {
+    if (assets > maxWithdraw(owner)) revert();
+    cooldowns[owner].cooldownEnd = uint104(block.timestamp) + cooldownDuration;
+    cooldowns[owner].underlyingAmount += assets;
+  }`, '  mapping(address => uint256) public cooldowns;\n  uint256 public cooldownDuration;\n  address public silo;'));
+  assert.equal(f.evidence[0].operation.variable, 'cooldowns');
+});
+
+test('access-control: an allowance-gated keyed write crediting an unbound quantity stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function cooldownAssets(uint256 assets, uint256 amount, address owner) external returns (uint256) {
+    if (assets > maxWithdraw(owner)) revert();
+    uint256 shares = previewWithdraw(assets);
+    cooldowns[owner].underlyingAmount += amount;
+    _withdraw(_msgSender(), address(silo), owner, assets, shares);
+    return shares;
+  }`, '  mapping(address => uint256) public cooldowns;\n  uint256 public cooldownDuration;\n  address public silo;'));
+  assert.equal(f.evidence[0].operation.variable, 'cooldowns');
+});
+
+test('access-control: an allowance gate whose caller argument is not the caller stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function cooldownAssets(uint256 assets, address owner, address someone) external returns (uint256) {
+    if (assets > maxWithdraw(owner)) revert();
+    uint256 shares = previewWithdraw(assets);
+    cooldowns[owner].underlyingAmount += assets;
+    _withdraw(someone, address(silo), owner, assets, shares);
+    return shares;
+  }`, '  mapping(address => uint256) public cooldowns;\n  uint256 public cooldownDuration;\n  address public silo;'));
+  assert.equal(f.evidence[0].operation.variable, 'cooldowns');
+});
+
+test('access-control: a _withdraw defined in-contract without a super call is not a gate (round 175)', () => {
+  const f = finding(contract(`
+  function cooldownAssets(uint256 assets, address owner) external returns (uint256) {
+    if (assets > maxWithdraw(owner)) revert();
+    _withdraw(msg.sender, address(0), owner, assets, 0);
+    cooldowns[owner].underlyingAmount += assets;
+    return assets;
+  }
+  function _withdraw(address caller, address receiver, address owner, uint256 assets, uint256 shares) internal {
+  }`, '  mapping(address => uint256) public cooldowns;\n  uint256 public cooldownDuration;\n  address public silo;'));
+  assert.equal(f.evidence[0].operation.variable, 'cooldowns');
+});
+
+// --- round 175 (G-12): R9b gated aggregate decrement ----------------------
+
+test('access-control: a gated aggregate decrement in a _withdraw override is not flagged (round 175)', () => {
+  const result = run(contract(`
+  function fallbackExit(uint256 shares, address receiver, address owner) external {
+    _withdraw(_msgSender(), receiver, owner, 0, shares);
+  }
+  function _withdraw(address caller, address receiver, address owner, uint256 assets, uint256 shares) internal {
+    (, uint256 withdrawnShares) = LIDO.withdraw(_marketParams, assets, 0, address(this), address(this));
+    _managedSupplyShares -= withdrawnShares;
+    super._withdraw(caller, receiver, owner, assets, shares);
+  }`, '  address public LIDO;\n  uint256 public _managedSupplyShares;\n  uint256 public _marketParams;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a gated aggregate decrement in the entry itself is not flagged (round 175)', () => {
+  const result = run(contract(`
+  function exit(uint256 shares, address owner) external {
+    _spendAllowance(owner, msg.sender, shares);
+    (, uint256 got) = LIDO.withdraw(0, 0);
+    totalSupply -= got;
+  }`, '  address public LIDO;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a gated decrement of a caller-chosen amount stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function exit(uint256 amount, address owner) external {
+    _spendAllowance(owner, msg.sender, amount);
+    totalSupply -= amount;
+  }`));
+  assert.equal(f.evidence[0].operation.variable, 'totalSupply');
+});
+
+test('access-control: a gated decrement of an internal-call result stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function exit(uint256 shares, address owner) external {
+    _spendAllowance(owner, msg.sender, shares);
+    uint256 got = _helper();
+    totalSupply -= got;
+  }
+  function _helper() internal returns (uint256) {
+    return 1;
+  }`));
+  assert.equal(f.evidence[0].operation.variable, 'totalSupply');
+});
+
+test('access-control: a gated decrement of a call on a caller-chosen target stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function exit(uint256 shares, address owner, address token) external {
+    _spendAllowance(owner, msg.sender, shares);
+    (, uint256 got) = token.withdraw(0, 0);
+    totalSupply -= got;
+  }`));
+  assert.equal(f.evidence[0].operation.variable, 'totalSupply');
+});
+
+test('access-control: an aggregate decrement with no gate stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function exit(uint256 shares, address owner) external {
+    (, uint256 got) = LIDO.withdraw(0, 0);
+    totalSupply -= got;
+  }`, '  address public LIDO;'));
+  assert.equal(f.evidence[0].operation.variable, 'totalSupply');
+});
+
+test('access-control: a gated aggregate increment stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function enter(uint256 shares, address owner) external {
+    _spendAllowance(owner, msg.sender, shares);
+    (, uint256 got) = LIDO.withdraw(0, 0);
+    totalSupply += got;
+  }`, '  address public LIDO;'));
+  assert.equal(f.evidence[0].operation.variable, 'totalSupply');
+});
+
+test('access-control: a gated callee decrement that is not passed the entry owner stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function fallbackExit(uint256 shares, address receiver, address owner) external {
+    _withdraw(_msgSender(), receiver, vaultOwner, 0, shares);
+  }
+  function _withdraw(address caller, address receiver, address owner, uint256 assets, uint256 shares) internal {
+    (, uint256 withdrawnShares) = LIDO.withdraw(_marketParams, assets, 0, address(this), address(this));
+    _managedSupplyShares -= withdrawnShares;
+    super._withdraw(caller, receiver, owner, assets, shares);
+  }`, '  address public LIDO;\n  uint256 public _managedSupplyShares;\n  uint256 public _marketParams;\n  address public vaultOwner;'));
+  assert.equal(f.evidence[0].operation.variable, '_managedSupplyShares');
+});
+
+// --- round 175 (G-12): R7b role-exempt conditional self-payment -----------
+
+test('access-control: a role-exempt conditional payment crediting exactly the paid amount is not flagged (round 175)', () => {
+  const result = run(contract(`
+  function increaseTokenBalance(address user, address rewardToken, uint256 amount) external {
+    require(amount != 0);
+    if (!accessControlManager.isGovernor(msg.sender)) IERC20(rewardToken).safeTransferFrom(msg.sender, address(this), amount);
+    _updateBalance(user, rewardToken, creatorBalance[user][rewardToken] + amount);
+  }
+  function _updateBalance(address user, address rewardToken, uint256 newBalance) internal {
+    creatorBalance[user][rewardToken] = newBalance;
+  }`, '  address public accessControlManager;\n  mapping(address => mapping(address => uint256)) public creatorBalance;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a role-exempt conditional payment with a direct accumulation is not flagged (round 175)', () => {
+  const result = run(contract(`
+  function topUp(address user, uint256 amount) external {
+    if (!accessControlManager.isGovernor(msg.sender)) IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+    balances[user] += amount;
+  }`, '  address public accessControlManager;\n  address public token;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a role-exempt conditional payment with the payment in the else branch is not flagged (round 175)', () => {
+  const result = run(contract(`
+  function topUp(address user, uint256 amount) external {
+    if (accessControlManager.isGovernor(msg.sender)) {
+    } else {
+      IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+    }
+    balances[user] += amount;
+  }`, '  address public accessControlManager;\n  address public token;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a role-exempt payment crediting a different quantity stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function increaseTokenBalance(address user, address rewardToken, uint256 amount, uint256 other) external {
+    if (!accessControlManager.isGovernor(msg.sender)) IERC20(rewardToken).safeTransferFrom(msg.sender, address(this), amount);
+    _updateBalance(user, rewardToken, creatorBalance[user][rewardToken] + other);
+  }
+  function _updateBalance(address user, address rewardToken, uint256 newBalance) internal {
+    creatorBalance[user][rewardToken] = newBalance;
+  }`, '  address public accessControlManager;\n  mapping(address => mapping(address => uint256)) public creatorBalance;'));
+  assert.equal(f.evidence[0].operation.variable, 'creatorBalance');
+});
+
+test('access-control: a conditional payment without a role check stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function topUp(address user, uint256 amount) external {
+    if (amount > 0) IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+    balances[user] += amount;
+  }`, '  address public token;'));
+  assert.equal(f.evidence[0].operation.variable, 'balances');
+});
+
+test('access-control: a payment in the governor branch (non-governors pay nothing) stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function topUp(address user, uint256 amount) external {
+    if (accessControlManager.isGovernor(msg.sender)) IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+    balances[user] += amount;
+  }`, '  address public accessControlManager;\n  address public token;'));
+  assert.equal(f.evidence[0].operation.variable, 'balances');
+});
+
+test('access-control: a write placed before the role-exempt payment if stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function topUp(address user, uint256 amount) external {
+    balances[user] += amount;
+    if (!accessControlManager.isGovernor(msg.sender)) IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+  }`, '  address public accessControlManager;\n  address public token;'));
+  assert.equal(f.evidence[0].operation.variable, 'balances');
+});
+
+test('access-control: a role-exempt payment with a plain overwrite stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function topUp(address user, uint256 amount) external {
+    if (!accessControlManager.isGovernor(msg.sender)) IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+    balances[user] = amount;
+  }`, '  address public accessControlManager;\n  address public token;'));
+  assert.equal(f.evidence[0].operation.variable, 'balances');
+});
+
+test('access-control: an unconditional payment through a one-hop setter stays flagged (round 175)', () => {
+  const f = finding(contract(`
+  function topUp(address user, uint256 amount) external {
+    IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+    _setBalance(user, balances[user] + amount);
+  }
+  function _setBalance(address user, uint256 newBalance) internal {
+    balances[user] = newBalance;
+  }`, '  address public token;'));
+  assert.equal(f.evidence[0].operation.variable, 'balances');
+});
+
+// --- round 175 (G-12): R10 transient restrictive lock ---------------------
+
+test('access-control: a transient reentrancy flag set and cleared in one block is not flagged (round 175)', () => {
+  const result = run(contract(`
+  function enter() external {
+    _hook();
+  }
+  function _hook() internal {
+    require(!_hookInProgress);
+    if (controller != address(0)) {
+      _hookInProgress = true;
+      IController(controller).on();
+      _hookInProgress = false;
+    }
+  }`, '  bool internal transient _hookInProgress;\n  address public controller;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a lock flag read as == false is not flagged (round 175)', () => {
+  const result = run(contract(`
+  function enter() external {
+    _hook();
+  }
+  function _hook() internal {
+    require(_hookInProgress == false);
+    _hookInProgress = true;
+    IController(controller).on();
+    _hookInProgress = false;
+  }`, '  bool internal transient _hookInProgress;\n  address public controller;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a lock flag set and cleared at the top level of a function is not flagged (round 175)', () => {
+  const result = run(contract(`
+  function enter() external {
+    require(!_hookInProgress);
+    _hookInProgress = true;
+    IController(controller).on();
+    _hookInProgress = false;
+  }`, '  bool internal transient _hookInProgress;\n  address public controller;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a lock flag read at positive polarity stays flagged (round 175)', () => {
+  const result = run(contract(`
+  function enter() external {
+    _hook();
+  }
+  function _hook() internal {
+    require(!_hookInProgress);
+    if (controller != address(0)) {
+      _hookInProgress = true;
+      IController(controller).on();
+      _hookInProgress = false;
+    }
+  }
+  function peek() external {
+    if (_hookInProgress) {
+      totalSupply = 1;
+    }
+  }`, '  bool internal transient _hookInProgress;\n  address public controller;'));
+  assert.ok(result.findings.some((entry) => entry.evidence[0].function === 'enter'));
+});
+
+test('access-control: a lock flag written a third time stays flagged (round 175)', () => {
+  const result = run(contract(`
+  function enter() external {
+    _hook();
+  }
+  function _hook() internal {
+    require(!_hookInProgress);
+    if (controller != address(0)) {
+      _hookInProgress = true;
+      IController(controller).on();
+      _hookInProgress = false;
+    }
+  }
+  function reset() external {
+    _hookInProgress = false;
+  }`, '  bool internal transient _hookInProgress;\n  address public controller;'));
+  assert.ok(result.findings.some((entry) => entry.evidence[0].function === 'enter'));
+});
+
+test('access-control: a lock flag written a non-literal value stays flagged (round 175)', () => {
+  const result = run(contract(`
+  function enter(bool flag) external {
+    require(!_hookInProgress);
+    _hookInProgress = flag;
+    IController(controller).on();
+    _hookInProgress = false;
+  }`, '  bool internal transient _hookInProgress;\n  address public controller;'));
+  assert.ok(result.findings.some((entry) => entry.evidence[0].function === 'enter'));
+});
+
+test('access-control: a lock flag with a return between set and clear stays flagged (round 175)', () => {
+  const result = run(contract(`
+  function enter(uint256 x) external {
+    require(!_hookInProgress);
+    _hookInProgress = true;
+    if (x == 0) return;
+    _hookInProgress = false;
+  }`, '  bool internal transient _hookInProgress;\n  address public controller;'));
+  assert.ok(result.findings.some((entry) => entry.evidence[0].function === 'enter'));
+});
+
+test('access-control: a lock flag with assembly in a non-view function stays flagged (round 175)', () => {
+  const result = run(contract(`
+  function enter() external {
+    _hook();
+  }
+  function _hook() internal {
+    require(!_hookInProgress);
+    if (controller != address(0)) {
+      _hookInProgress = true;
+      IController(controller).on();
+      _hookInProgress = false;
+    }
+  }
+  function asmFn() external {
+    assembly {
+    }
+  }`, '  bool internal transient _hookInProgress;\n  address public controller;'));
+  assert.ok(result.findings.some((entry) => entry.evidence[0].function === 'enter'));
+});
+
+test('access-control: a lock flag with assembly only in a view function is not flagged (round 175)', () => {
+  const result = run(contract(`
+  function enter() external {
+    _hook();
+  }
+  function _hook() internal {
+    require(!_hookInProgress);
+    if (controller != address(0)) {
+      _hookInProgress = true;
+      IController(controller).on();
+      _hookInProgress = false;
+    }
+  }
+  function getSlot() external view returns (uint256 x) {
+    assembly {
+      x := 1
+    }
+  }`, '  bool internal transient _hookInProgress;\n  address public controller;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a lock flag read as == true stays flagged (round 175)', () => {
+  const result = run(contract(`
+  function enter() external {
+    _hook();
+  }
+  function _hook() internal {
+    require(!_hookInProgress);
+    if (controller != address(0)) {
+      _hookInProgress = true;
+      IController(controller).on();
+      _hookInProgress = false;
+    }
+  }
+  function peek() external {
+    if (_hookInProgress == true) {
+      totalSupply = 1;
+    }
+  }`, '  bool internal transient _hookInProgress;\n  address public controller;'));
+  assert.ok(result.findings.some((entry) => entry.evidence[0].function === 'enter'));
+});

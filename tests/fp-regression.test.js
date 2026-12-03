@@ -14,7 +14,8 @@
 //   - suppressed: the round-144 narrowing in the detector suppresses
 //     the pattern, and the test asserts 0 findings. (Patterns 07, 14,
 //     and 22, plus the round-163 access-control narrowing, patterns
-//     01, 02, 05, 06, 09, 10, 16, 17, 18, and 20. Pattern 19 went back
+//     01, 02, 05, 06, 09, 10, 16, 17, 18, and 20, plus the round-175
+//     access-control narrowing, patterns 11 and 12. Pattern 19 went back
 //     to known limitation in the round-163 second pass: a bare `-=`
 //     on the caller's own slot also forgives the caller's own debt,
 //     and the withdrawal shape needs a payout-aware rule.)
@@ -66,8 +67,8 @@ const CASES = [
   // Ethena (r138) — 4
   ['09', '09-access-control-set-delegated-signer.sol', 'solidity-access-control', 'setDelegatedSigner', 'suppressed'],
   ['10', '10-access-control-remove-delegated-signer.sol', 'solidity-access-control', 'removeDelegatedSigner', 'suppressed'],
-  ['11', '11-access-control-cooldown-assets.sol', 'solidity-access-control', 'cooldownAssets', 'known limitation'],
-  ['12', '12-access-control-cooldown-shares.sol', 'solidity-access-control', 'cooldownShares', 'known limitation'],
+  ['11', '11-access-control-cooldown-assets.sol', 'solidity-access-control', 'cooldownAssets', 'suppressed'],
+  ['12', '12-access-control-cooldown-shares.sol', 'solidity-access-control', 'cooldownShares', 'suppressed'],
   // Symbiotic (r134) — 10
   ['13', '13-access-control-accrue-interest.sol', 'solidity-access-control', 'accrueInterest', 'known limitation'],
   ['14', '14-access-control-deallocatable.sol', 'solidity-access-control', 'deallocatable', 'suppressed'],

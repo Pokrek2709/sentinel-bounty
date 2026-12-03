@@ -7,6 +7,10 @@
 // FP reason (doc §4): same as pattern 11 — allowance-gated via the
 // inherited ERC4626 `_withdraw`; the cooldown bookkeeping only follows
 // a withdrawal the caller is authorized for.
+// NOTE (round 175): `_withdraw` is deliberately NOT defined here,
+// for the same reason as pattern 11 — it is inherited from
+// OpenZeppelin ERC4626, outside the file, and the R9a gate treats
+// the unseen call as the OZ allowance gate.
 contract StakedUSDeV2 {
     struct UserCooldown {
         uint104 cooldownEnd;
@@ -38,6 +42,4 @@ contract StakedUSDeV2 {
     function previewRedeem(uint256 shares) internal view returns (uint256) {
         return shares;
     }
-
-    function _withdraw(address caller, address receiver, address owner, uint256 assets, uint256 shares) internal {}
 }

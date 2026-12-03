@@ -437,6 +437,185 @@ unchecked-erc20-transfer 5, rust-unchecked-arithmetic 23).
 Recall unchanged: 80.0% overall (8/10), Solidity 85.7%
 (6/7), Rust 66.7% (2/3), access-control 4/5.
 
+## Narrowing (round 175, G-12)
+
+Four code facts suppress an operation. All are op-level
+filters; a finding fires on the earliest REMAINING operation,
+if any — one finding per entry function still holds. The
+round-175 re-run: access-control 16 → 12 (the round-154 gap
+target is met), total findings 30 → 26, findings per 100
+invocations 0.51 → 0.44; every other detector unchanged;
+recall unchanged at 28/28.
+
+- **R9a — allowance-gated keyed write.** A DIRECT state write
+  keyed by a parameter P is suppressed when the entry (a)
+  calls OpenZeppelin ERC4626 `_withdraw` /
+  `_spendAllowance` naming P — the caller argument must
+  denote the caller (`msg.sender`, a `_msgSender()` call,
+  or a local assigned once from one of those; an entry
+  parameter never denotes the caller) — (b) reverts unless
+  a gate quantity stays within `balanceOf` / `maxWithdraw` /
+  `maxRedeem` of P, and (c) the written value is exactly a
+  gate quantity (`+= assets`) or derives only from time and
+  protocol state (`cooldownEnd = block.timestamp +
+  cooldownDuration`, where the clock and type conversions
+  are allowed alongside the paid-only value set). The gate
+  is name-based (the OZ function lives in another file —
+  the same trade-off the guard lists already accept for
+  `_checkAuthorized` and `saturatingSub`), and the balance
+  calls are name-based the same way. A bare `_withdraw` /
+  `_spendAllowance` call to a function DEFINED in this
+  contract never counts as a gate — a visible body is judged
+  by what it does (the FP-corpus fixtures for the two
+  cooldown patterns used to stub `_withdraw` as an empty
+  in-file function; the stubs were removed in round 175
+  because they misrepresented the real code). Revert
+  atomicity is what makes the gate sound for writes placed
+  before the call in source order. A write crediting any
+  other quantity (`+= amount` where `amount` is not a gate
+  quantity) stays flagged — that is the mint shape, and the
+  gate does not authorize it. One looseness, documented:
+  the bound must cover at least one gate quantity, not
+  necessarily the credited one — the `_withdraw`
+  assets/shares pair moves together through the OZ
+  conversion. Suppresses 2 of the 16 (Ethena
+  `cooldownAssets`, `cooldownShares`).
+- **R9b — gated aggregate decrement.** A `-=` decrement whose
+  subtrahend is a local assigned exactly once from an
+  external call on a STORED contract (`LIDO_LEND.withdraw
+  (...)`) is suppressed when the function holding the write
+  is gated on a parameter carrying an entry parameter (the
+  gate is a `_spendAllowance` call, or a `super._withdraw`
+  call in a `_withdraw` override; the hop into that function
+  must pass the entry's gated parameter as the argument for
+  the gate's parameter, checked literally at the immediate
+  call site). The amount is whatever the stored protocol
+  contract reports it did — protocol-determined, not
+  caller-chosen — and the gate ties the action to the owner's
+  authorized exit. The stored-target restriction is load
+  bearing: a call on a caller-chosen target does NOT count
+  (see the `_accrueInterest` rejection below). Suppresses
+  the liquid leg of `LidoLendERC4626.fallbackExit` (the
+  finding re-pins on the settle leg, so the 118-file count
+  does not drop on this rule alone — but the rule is what
+  lets the detector tell the two legs apart).
+- **R7b — role-exempt conditional self-payment.** A write
+  accumulating exactly the quantity Q of a conditional
+  payment is suppressed when the entry body has a top-level
+  `if (!<role-call>(msg.sender)) <payment>` — or the
+  mirrored `if (<role-call>(msg.sender)) ... else <payment>`
+  — where the payment is `transferFrom` /
+  `safeTransferFrom(msg.sender, address(this), Q)`, and the
+  write (`+= Q`, or `= <slot> + Q`, directly or through a
+  one-hop setter whose call-site argument is `<slot> + Q`)
+  sits after the `if`. Every path to the write either paid
+  Q or holds the role; paying Q to credit someone with Q is
+  a gift at the caller's own expense, and the role branch is
+  trusted the same way the guard rule trusts the role call.
+  A credit of any other quantity, a payment in the wrong
+  branch, or a write before the `if` stays flagged.
+  Suppresses 1 of the 16 (Merkl `increaseTokenBalance`).
+- **R10 — transient restrictive lock.** A write to a bool
+  state variable is suppressed when the flag is written
+  exactly twice in the file — plain `= true` then `= false`,
+  same function and block, only expression statements
+  between them — and every read of the flag in the file is
+  at negative polarity (under `!`, or compared equal to
+  `false` / not-equal to `true`), and no assembly sits in a
+  non-view / non-pure function or modifier anywhere in the
+  file. Setting such a flag can only ever make a guarded
+  action revert or skip; it can never enable an action or a
+  grant. Note the change of mind from round 163: the
+  round-163 note rejected a transient-lock rule as "1 finding,
+  no headline change" — with R9a + R7b landing, that 1 finding
+  is exactly the gap to the ≤12 target, and the polarity +
+  assembly conjuncts are what make the rule sound rather
+  than heuristic (a bare true/false pair without them would
+  also suppress a flag that gates a grant). Suppresses 1 of
+  the 16 (Lido `supplyCollateral`, the `_hookInProgress`
+  flag).
+
+Deliberately NOT narrowed (round 175 — additions to the
+round-163 list; the `_hook` transient-lock entry and the
+`settle` / `fallbackExit` allowance entries are revised,
+not repeated):
+
+- The `_accrueInterest` write, again — with the explicit
+  data-flow trace this round required before any value-flow
+  revival: `interest` is assigned from
+  `market[id].totalBorrowAssets.wMulDown(borrowRate
+  .wTaylorCompounded(elapsed))`, where `borrowRate` comes
+  from `IIrm(marketParams.irm).borrowRate(marketParams,
+  market[id])`. `marketParams` IS a caller-chosen parameter
+  of the callee, and it reaches the write value twice — as
+  the external-call TARGET (`marketParams.irm`) and as an
+  argument. The counter-argument (the market id is a hash of
+  the params, and every entry requires `market[id].lastUpdate
+  != 0`, so a caller cannot smuggle in a foreign IRM for an
+  existing market) needs two facts the detector cannot verify
+  in-record: that `marketParams.id()` hashes the params, and
+  that the existence require binds the params to the stored
+  market. The strict proof therefore FAILS — a caller-chosen
+  parameter does reach the value — so no accrual rule was
+  implemented. The 5 findings (supply, repay, liquidate,
+  accrueInterest, plus the `accrueInterest` entry itself)
+  stay. A future rule would need either id-hash reasoning or
+  a stored-target call classification applied to the IRM
+  address, neither of which the detector has.
+- `createCampaign` / `signAndCreateCampaign` /
+  `createCampaigns` (3 findings): the `hasSigned` modifier
+  reverts unless the caller is whitelisted or has signed —
+  but the condition is a disjunction that also admits
+  `tx.origin` (`userSignatureWhitelist[tx.origin]`,
+  `userSignatures[tx.origin]`), so a caller who neither
+  signed nor is whitelisted still passes when the tx
+  originator did. Treating the modifier as a guard would
+  bless tx.origin authorization. The token-pull checks in
+  `_pullTokens` bound the damage (a campaign can only spend
+  the creator's own or approved tokens), but they are
+  allowance logic in a second internal call, not an access
+  rule this detector can state. Stays.
+- `syncQuorumFrontier` (1 finding): the write raises a
+  stored frontier only to the quorum-th largest guardian
+  heartbeat — a monotonic ratchet. Proving that needs
+  semantic reasoning about the sort + quorum order statistic
+  (`Arrays.sort(timestamps)[n - quorum]`), not a syntactic
+  rule. Stays.
+- `settle` / `fallbackExit` settle leg (2 findings): the
+  decrement `_managedSupplyShares -= settledSupplyShares`
+  is bounded by the owner's shares (`shares >
+  balanceOf(owner)` reverts; `_spendAllowance` + `_burn`
+  enforce the allowance), but the decremented amount is a
+  difference of two protocol-computed locals
+  (`settlingSupplyShares - remainingSupplyShares`, via
+  `_settlementSupplyShares` / `_settleBorrower` /
+  `_settle` and a loop invariant `remaining <= settling`)
+  — proving the bound needs inter-procedural value-flow
+  through those callees plus the loop invariant, which the
+  detector does not do. The liquid leg of `fallbackExit` IS
+  suppressed (R9b: its subtrahend is a direct stored-call
+  result); the settle legs stay. Stays.
+- `Erc4626ExitBook.placeExitRequest` (1 finding): the write
+  `vaultOf[id] = vault` stores the vault for a FRESH request
+  id, and the caller must hold and have approved the backing
+  shares (`vault.allowance(msg.sender, address(this))` and
+  `vault.balanceOf(msg.sender)` checks). The freshness is the
+  whole ballgame, and it lives in `_createRequest` in
+  `ExitBookBase`, another file — the detector cannot prove
+  the returned id is fresh (a callee could echo an input),
+  and the "key assigned from a call return" shape is unsound
+  in general. Stays.
+- `SSVStaking.withdrawUnlocked` (1 finding): the payout
+  `token.transfer(msg.sender, amount)` pays the caller's own
+  unfrozen balance — `amount` is computed by
+  `calculateTotalUnfrozenBalance`, which sums only
+  `withdrawalRequests[msg.sender]` past their unlock time
+  and pops them. Proving that needs inter-procedural
+  value-flow into that callee (and its mutation of the
+  caller's own requests), which the detector does not do.
+  A fund call to `msg.sender` stays flagged by design.
+  Stays.
+
 ## Examples
 
 Flagged (unprotected ownership write):
