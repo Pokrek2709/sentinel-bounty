@@ -56,13 +56,13 @@
   },
   {
     "cwe": "CWE-284",
-    "detector-expected": null,
+    "detector-expected": "solidity-vote-gated-action",
     "file": "damn-vulnerable-defi/selfie/SimpleGovernance.sol",
     "flaw": "Supporting contract of the Selfie flaw: governance votes are counted from flash-loaned token balances, so temporary holdings control the pool (same challenge prompt as dvd-selfie-pool).",
     "function": null,
     "id": "dvd-selfie-governance",
     "label-source": "Challenge prompt src/selfie/README.md in https://github.com/theredguild/damn-vulnerable-defi @ 64fddf9f96de2782f8868898d68673acb295119c",
-    "note": "function not stated in label source (challenge README); supporting contract, same flaw as dvd-selfie-pool. Flaw shape (round 173, G-22): votes counted from current token balance, so flash-loaned holdings pass the vote check; a governance-vote-source rule class would be needed, and no such detector exists \u2014 see docs/corpus-v1.md, \"DVD flaw-shape notes (round 173, G-22)\".",
+    "note": "function not stated in label source (challenge README); supporting contract, same flaw as dvd-selfie-pool. Flaw shape (round 183, G-22): votes counted from current token balance, so flash-loaned holdings pass the vote check; caught by solidity-vote-gated-action (round 183) \u2014 queueAction is gated on getVotes via same-file helper _hasEnoughVotes and stores target+calldata into _actions, which executeAction later runs as an arbitrary call. See docs/detection-solidity-vote-gated-action-v1.md.",
     "source": "damn-vulnerable-defi"
   },
   {

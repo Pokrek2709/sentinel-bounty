@@ -131,6 +131,7 @@ const solidityArbitraryCallDetector = require('./solidity-arbitrary-call');
 const soliditySpotPriceDetector = require('./solidity-spot-price');
 const solidityStrictBalanceEqualityDetector = require('./solidity-strict-balance-equality');
 const solidityPushPaymentDosDetector = require('./solidity-push-payment-dos');
+const solidityVoteGatedActionDetector = require('./solidity-vote-gated-action');
 
 // The skill root: src/detection/detector.js sits two levels below it.
 const DEFAULT_SKILL_ROOT = path.resolve(__dirname, '..', '..');
@@ -589,6 +590,14 @@ function runDetector(detector, input, defaults) {
 //     payable function to a stored address any
 //     caller can become (CWE-400), source
 //     'solidity-push-payment-dos'.
+//   - 'solidity-vote-gated-action' -> the fifty-fourth
+//     real detector (round 183), the EIGHTEENTH
+//     SOLIDITY detector — it runs a separate analysis over the
+//     Solidity subset AST (sol-parser.js), NOT the
+//     JavaScript taint engine, flagging an entry function
+//     that schedules an arbitrary external call behind a
+//     governance-votes gate (CWE-284), source
+//     'solidity-vote-gated-action'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -649,6 +658,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'solidity-spot-price') return { detector: soliditySpotPriceDetector, source: 'solidity-spot-price' };
   if (spec === 'solidity-strict-balance-equality') return { detector: solidityStrictBalanceEqualityDetector, source: 'solidity-strict-balance-equality' };
   if (spec === 'solidity-push-payment-dos') return { detector: solidityPushPaymentDosDetector, source: 'solidity-push-payment-dos' };
+  if (spec === 'solidity-vote-gated-action') return { detector: solidityVoteGatedActionDetector, source: 'solidity-vote-gated-action' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');

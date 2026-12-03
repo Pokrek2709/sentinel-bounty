@@ -100,32 +100,67 @@ inner comparison stays silent.
 - **`msg.sender` comparisons**: the correct check, never
   flagged.
 
-## Narrowing (round 178, revert-only deny-list)
+## Branch-effect deny-list (rounds 178 + 183)
 
-A `tx.origin == <address>` comparison that only gates
-a revert is a deny-list, not an authorization, and is
-now excused — this closes the limitation the round-177
-note below recorded as un-narrowed. The rule
-(`collectRevertOnlyTxOriginSites` in
+A `tx.origin` comparison is excused only when branch
+analysis proves it can only EXCLUDE one principal —
+never require the caller to BE a specific principal.
+The proof is the same in every form: execution
+proceeds past the check only when `tx.origin != X`
+for a single address X, so a contract the originator
+was tricked into calling gains nothing. The rule
+(`collectExcusedTxOriginSites` in
 `src/detection/solidity-tx-origin.js`) excuses a
-comparison site only when ALL of these hold:
+comparison site in these forms:
 
-- the operator is `==` (never `!=`);
-- `tx.origin` is a DIRECT operand of the comparison
-  (the left or right subtree IS the `tx.origin` member
-  expression, not nested inside an index or a call);
-- it sits in positive position in the test of an
-  `if` (an even number of `!` above it);
-- the `if` has NO `else` branch, and its consequent is
-  revert-only (a single `revert ...;`, with or without
-  braces).
+- an `if` whose consequent is revert-only (with or
+  without an `else`): proceeding requires NOT the
+  test, so a `==` comparison in positive position is
+  a deny-list (round 178; round 183 lifts the
+  no-`else` restriction — `if (tx.origin == X)
+  revert; else { ... }` proceeds only when
+  `tx.origin != X`, so the `else` does not turn the
+  shape into an allow-list; the round-178 doc's "an
+  `else` branch means the comparison gates a
+  privileged branch too" was imprecise: the branch
+  it gates is open to every originator except X,
+  which is a missing-authorization shape for the
+  access-control detector, not a tx.origin one);
+- an `if` whose alternate is revert-only (and whose
+  consequent is not): proceeding requires the test,
+  so an EFFECTIVE `!=` comparison — `!=` in
+  positive position, or `==` under an odd number
+  of negations — is a deny-list (round 183);
+- a `require(...)` / `assert(...)` call: proceeding
+  requires the argument, so the same effective-`!=`
+  rule applies (round 183). This closes the
+  round-110 deliberate exclusion
+  `require(tx.origin != address(0))`: the old doc
+  said the detector "cannot tell a null-check from
+  an authorization check" — branch-effect analysis
+  can, because both are deny-lists: neither confers
+  privilege on any specific originator. (The old
+  doc's claim that `require(tx.origin != attacker)`
+  "IS an authorization check" is corrected here:
+  it is a blocklist of one address, not an
+  allow-list; a function guarded ONLY by it is
+  still flagged by solidity-access-control, which
+  does not count tx.origin as a guard.)
 
-The shape can only exclude ONE principal (the compared
-address): falling through requires `tx.origin` NOT to
-be that address, which confers no privilege on any
-specific originator, so a contract the originator was
-tricked into calling gains nothing. The two real shapes
-are the OP Stack gas-estimation branches —
+In every form `tx.origin` must be a DIRECT operand
+of the comparison (the left or right subtree IS the
+`tx.origin` member expression, not nested inside an
+index or a call). And a `!=` comparison in a
+revert-only `if` test NEVER excuses: proceeding
+requires NOT the test, so `if (tx.origin != X)
+revert(...)` proceeds only when `tx.origin == X` —
+exactly the phishing shape — and a conjunct
+`A && tx.origin != X` in the same test proceeds
+when `!A || tx.origin == X`, an OR-allowlist
+(FP-corpus pattern 08 pins this).
+
+The two real shapes behind the round-178 rule are
+the OP Stack gas-estimation branches —
 `if (tx.origin == Constants.ESTIMATION_ADDRESS) {
 revert(...); }` (`CrossDomainMessenger.sol:277`, `:303`,
 `op-contracts/v9.0.0`) and the conjunct form
@@ -145,10 +180,11 @@ Deliberately still flagged (pinned by tests):
   is a membership test on the originator (FP-corpus
   pattern 03, Merkl `hasSigned` whitelist half), an
   allow-list half, not a deny-list.
-- `if (tx.origin == owner) revert(...); else { ... }`
-  — an `else` branch means the comparison gates a
-  privileged branch too, so the rule stays out.
-- A consequent that does anything besides revert, a
+- `if (tx.origin == owner) { ... } else { revert(...); }`
+  — proceeding requires the test: `tx.origin == owner`,
+  an allow-list.
+- A consequent that does anything besides revert when
+  there is no revert-only alternate, a
   `require(tx.origin == ...)` (passing the require IS
   the authorization), and the nested
   `((tx.origin == owner) == true)` shape (the finder
@@ -156,27 +192,39 @@ Deliberately still flagged (pinned by tests):
   `tx.origin` operand — it stays flagged,
   conservatively).
 
-Measured effect: recall unchanged at 29/29 (100%) —
-the only tx.origin recall label is
-`require(tx.origin == owner)`, a require, so the
-if-only rule cannot touch it; FP-corpus patterns 03 /
-04 / 08 still flag (membership / `!=` shapes); the
-round-178 sweep closes both `relayMessage` tx.origin
-findings, and the round-177 sweep closes the
-`OptimismPortal2.sol:635` finding (7 → 6 on that
-sweep, with this reason — see the round-178 report).
+NOT built, documented here: early-return deny-lists
+(`if (tx.origin == X) return;`) and emit-then-revert
+consequents are sound deny-lists in principle, but no
+instance exists in any measured set (corpus, FP sweep,
+audit sweeps r177–r180), so no rule is built for them.
+
+Measured effect of the round-183 generalization:
+ZERO on every measured set — no require-form,
+else-form, or early-return deny-list shape exists in
+the corpus, the 118-file FP sweep, or the audit
+sweeps r177–r180. Recall stays 34/34 before the
+round-183 detector change (35/35 after); the FP
+sweep stays 24 findings; the audit sweeps keep their
+single tx.origin finding (pattern 27, the
+spec-mandated PermissionedDisputeGame allow-list).
+The remaining tx.origin FP floor is 3 in the FP
+sweep (patterns 03/04/08 — two OR-allowlist halves
+and one impact-scoped OR-allowlist) plus pattern 27
+in the audits — all four provably un-closable by
+branch analysis, because each one lets execution
+proceed when the originator IS a specific principal.
+The round-178 deny-list closed everything closable;
+round 183 proves the floor.
 
 ## Deliberate exclusions, pinned by tests
 
-- **`require(tx.origin != address(0))` IS flagged.**
-  It is a comparison using tx.origin, and the detector
-  cannot tell a null-check from an authorization check.
-  That is a false positive by design: the reviewer
-  dismisses it when the comparison guards nothing
-  sensitive. The alternative — exempting `!= address(0)`
-  — would also exempt `require(tx.origin != attacker)`,
-  which IS an authorization check, so the detector flags
-  both and lets the human judge.
+- **`require(tx.origin != address(0))` is NOT flagged
+  since round 183.** The round-110 deliberate exclusion
+  is corrected by the branch-effect deny-list: the
+  comparison can only exclude one principal, so it
+  confers no privilege. A function guarded ONLY by it
+  is still flagged by solidity-access-control (no valid
+  guard), which is the correct detector for that shape.
 - **A function guarded ONLY by tx.origin is flagged twice,
   on purpose**: once by `solidity-access-control` (round
   109 does not count tx.origin as a guard, so the function

@@ -147,7 +147,80 @@ function makeFinding({ comparison, ownerName, contractName }) {
 
 // --- analysis ------------------------------------------------------------
 
-// --- revert-only narrowing (round 178) ------------------------------
+// --- branch-effect deny-list (rounds 178 + 183) ---------------------
+//
+// A `tx.origin` comparison is excused only when the branch
+// analysis proves it can only EXCLUDE one principal —
+// never require the caller to BE a specific principal.
+// The proof is the same in every form: execution proceeds
+// past the check only when `tx.origin != X` for a single
+// address X, so a contract the originator was tricked
+// into calling gains nothing. The forms:
+//
+//   - an `if` whose consequent is revert-only (with or
+//     without an `else`): proceeding requires NOT the
+//     test, so a `==` comparison in positive position
+//     is a deny-list (round 178; round 183 lifts the
+//     no-`else` restriction — `if (tx.origin == X)
+//     revert; else { ... }` proceeds only when
+//     `tx.origin != X`, so the `else` does not turn the
+//     shape into an allow-list; the round-178 doc's
+//     "an `else` branch means the comparison gates a
+//     privileged branch too" was imprecise: the branch
+//     it gates is open to every originator except X,
+//     which is a missing-authorization shape for the
+//     access-control detector, not a tx.origin one);
+//   - an `if` whose alternate is revert-only (and whose
+//     consequent is not): proceeding requires the test,
+//     so an EFFECTIVE `!=` comparison — `!=` in
+//     positive position, or `==` under an odd number
+//     of negations — is a deny-list (round 183);
+//   - a `require(...)` / `assert(...)` call: proceeding
+//     requires the argument, so the same effective-`!=`
+//     rule applies (round 183). This closes the
+//     round-110 deliberate exclusion
+//     `require(tx.origin != address(0))`: the old doc
+//     said the detector "cannot tell a null-check from
+//     an authorization check" — branch-effect analysis
+//     can, because both are deny-lists: neither confers
+//     privilege on any specific originator. (The old
+//     doc's claim that `require(tx.origin != attacker)`
+//     "IS an authorization check" is corrected here:
+//     it is a blocklist of one address, not an
+//     allow-list; a function guarded ONLY by it is
+//     still flagged by solidity-access-control, which
+//     does not count tx.origin as a guard.)
+//
+// In every form the comparison must have `tx.origin` as
+// a DIRECT operand (left or right subtree IS the
+// `tx.origin` member expression, not nested inside an
+// index or a call: `whitelist[tx.origin] == 0` is a
+// membership test on the originator, an allow-list half,
+// and stays flagged — FP-corpus pattern 03 pins this).
+// And a `!=` comparison in a revert-only `if` test
+// NEVER excuses: proceeding requires NOT the test, so
+// `if (tx.origin != X) revert(...)` proceeds only when
+// `tx.origin == X` — exactly the phishing shape — and a
+// conjunct `A && tx.origin != X` in the same test
+// proceeds when `!A || tx.origin == X`, an OR-allowlist
+// (FP-corpus pattern 08 pins this).
+//
+// Deliberately NOT excused: a consequent that does
+// anything besides revert when there is no revert-only
+// alternate (the comparison then gates a privileged
+// branch too), a `require(tx.origin == ...)` (passing
+// the require IS the authorization), a comparison
+// inside a loop test, and the nested
+// `((tx.origin == owner) == true)` shape (the finder
+// flags the outer comparison, which has no direct
+// `tx.origin` operand — it stays flagged,
+// conservatively). Early-return deny-lists
+// (`if (tx.origin == X) return;`) and emit-then-revert
+// consequents are NOT excused either: the shapes are
+// sound deny-lists in principle, but no instance exists
+// in any measured set (corpus, FP sweep, audit sweeps
+// r177–r180), so no rule is built for them —
+// documented here, not implemented.
 
 // Is this statement (or block) revert-only: a single
 // `revert ...;` and nothing else? A RevertStatement
@@ -163,74 +236,69 @@ function isRevertOnly(node) {
   return false;
 }
 
-// Collect the tx.origin comparisons a revert-only `if`
-// excuses, into `out` (by node identity — the finder
-// below walks the same AST, so identity matches).
+// Collect the tx.origin comparisons a branch-effect
+// deny-list excuses, into `out` (by node identity —
+// the finder below walks the same AST, so identity
+// matches).
 //
-// A comparison is excused only when ALL of these hold:
-//   - its operator is `==` (never `!=`: `if (tx.origin
-//     != owner) revert(...)` lets through exactly the
-//     owner, an allow-list — the phishing shape);
-//   - `tx.origin` is a DIRECT operand of the comparison
-//     (left or right subtree IS the `tx.origin` member
-//     expression, not nested inside an index or a call:
-//     `whitelist[tx.origin] == 0` is a membership test
-//     on the originator, an allow-list half, and stays
-//     flagged — FP-corpus pattern 03 pins this);
-//   - it sits in positive position in the if-test (an
-//     even number of `!` above it: `!(tx.origin ==
-//     owner)` is the allow-list again, and stays flagged);
-//   - the `if` has NO alternate (`else`) branch, and its
-//     consequent is revert-only (see isRevertOnly).
-//
-// The shape is then a deny-list: the comparison can only
-// exclude ONE principal (the compared address), and
-// falling through requires `tx.origin` NOT to be that
-// address — which confers no privilege on any specific
-// originator, so a contract the originator was tricked
-// into calling gains nothing. The two real shapes are
-// the bare `if (tx.origin == ESTIMATION_ADDRESS)
-// revert(...)` (CrossDomainMessenger.sol:277, :303,
-// op-contracts/v9.0.0 — a gas-estimation signal) and the
-// conjunct `if (!success && tx.origin ==
-// ESTIMATION_ADDRESS) revert ...` (OptimismPortal2
-// .sol:635, same signal, round 177).
-//
-// Deliberately NOT excused: a consequent that does
-// anything besides revert (the comparison then gates a
-// privileged branch too), a `require(tx.origin == ...)`
-// (passing the require IS the authorization), a
-// comparison inside a loop test, and the nested
-// `((tx.origin == owner) == true)` shape (the finder
-// flags the outer comparison, which has no direct
-// tx.origin operand — it stays flagged, conservatively).
-function collectRevertOnlyTxOriginSites(body, out) {
-  function scanTest(node, negated) {
+// `mode` is 'allow' for a revert-only consequent
+// (proceeding requires NOT the test: excuse `==` in
+// positive position) or 'deny' for a revert-only
+// alternate / require / assert (proceeding requires
+// the test / argument: excuse effective `!=`).
+function collectExcusedTxOriginSites(body, out) {
+  function scanTest(node, negated, mode) {
     if (!node || typeof node !== 'object') return;
     if (node.type === 'UnaryExpression' && node.operator === '!') {
-      scanTest(node.argument, !negated);
+      scanTest(node.argument, !negated, mode);
       return;
     }
-    if (node.type === 'BinaryExpression' && node.operator === '=='
-      && !negated && (isTxOrigin(node.left) || isTxOrigin(node.right))) {
-      out.add(node);
-      // Outermost only: the finder never flags beneath a
-      // flagged comparison, so there is nothing more to
-      // collect under this one.
-      return;
+    if (node.type === 'BinaryExpression'
+      && (node.operator === '==' || node.operator === '!=')
+      && (isTxOrigin(node.left) || isTxOrigin(node.right))) {
+      const effectiveNotEqual = (node.operator === '!=' && !negated)
+        || (node.operator === '==' && negated);
+      if ((mode === 'allow' && node.operator === '==' && !negated)
+        || (mode === 'deny' && effectiveNotEqual)) {
+        out.add(node);
+        // Outermost only: the finder never flags beneath
+        // a flagged comparison, so there is nothing more
+        // to collect under this one.
+        return;
+      }
     }
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) {
-        for (const item of value) scanTest(item, negated);
+        for (const item of value) scanTest(item, negated, mode);
       } else if (value && typeof value === 'object' && value.type) {
-        scanTest(value, negated);
+        scanTest(value, negated, mode);
       }
     }
   }
   function walk(node) {
     if (!node || typeof node !== 'object') return;
-    if (node.type === 'IfStatement' && !node.alternate && isRevertOnly(node.consequent)) {
-      scanTest(node.test, false);
+    if (node.type === 'IfStatement') {
+      // Revert-only consequent (else or not): proceeding
+      // requires NOT the test — excuse `==` in positive
+      // position (round 178, generalized to the else
+      // form in round 183).
+      if (isRevertOnly(node.consequent)) {
+        scanTest(node.test, false, 'allow');
+      }
+      // Revert-only alternate, consequent not revert-only:
+      // proceeding requires the test — excuse effective
+      // `!=` (round 183).
+      if (node.alternate && isRevertOnly(node.alternate) && !isRevertOnly(node.consequent)) {
+        scanTest(node.test, false, 'deny');
+      }
+    }
+    // `require(...)` / `assert(...)`: proceeding requires
+    // the first argument — excuse effective `!=`
+    // (round 183).
+    if (node.type === 'CallExpression' && node.callee && node.callee.type === 'Identifier'
+      && (node.callee.name === 'require' || node.callee.name === 'assert')
+      && (node.arguments || []).length >= 1) {
+      scanTest(node.arguments[0], false, 'deny');
     }
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) {
@@ -243,6 +311,7 @@ function collectRevertOnlyTxOriginSites(body, out) {
   walk(body);
 }
 
+
 // Collect the tx.origin comparisons in one body: every
 // `==` / `!=` node whose subtree contains tx.origin,
 // outermost only — a comparison nested inside an
@@ -251,14 +320,14 @@ function collectRevertOnlyTxOriginSites(body, out) {
 // tree: once a comparison containing tx.origin is
 // flagged, its children are walked with the flag set, so
 // the inner comparison of `(tx.origin == owner) == true`
-// stays silent. A comparison excused by the round-178
-// revert-only narrowing (see
-// collectRevertOnlyTxOriginSites) is walked the same
-// way — flagged children of an excused comparison stay
-// silent too — but produces no finding.
+// stays silent. A comparison excused by the branch-effect
+// deny-list (see collectExcusedTxOriginSites, rounds
+// 178 + 183) is walked the same way — flagged children of
+// an excused comparison stay silent too — but produces
+// no finding.
 function collectTxOriginSites(body, ownerName, contractName, findings) {
   const excused = new Set();
-  collectRevertOnlyTxOriginSites(body, excused);
+  collectExcusedTxOriginSites(body, excused);
   function walk(node, insideFlagged) {
     if (!node || typeof node !== 'object') return;
     let flagged = insideFlagged;
@@ -412,3 +481,4 @@ module.exports.MAX_FINDINGS_PER_RECORD = MAX_FINDINGS_PER_RECORD;
 module.exports.findingIdFor = (sink, lineNumber, column, kind) => (
   findingIdFor(DETECTOR_NAME, sink, lineNumber, column, kind)
 );
+

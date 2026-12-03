@@ -91,12 +91,18 @@ test('tx-origin: comparison inside a modifier body is flagged (round 110)', () =
   assert.equal(f.evidence[0].comparison, 'tx.origin == owner');
 });
 
-test('tx-origin: null-check require(tx.origin != address(0)) is flagged by design (round 110)', () => {
-  const f = finding(contract(`
+test('tx-origin: null-check require(tx.origin != address(0)) is NOT flagged — deny-list (round 183)', () => {
+  // Round 183 CORRECTS the round-110 deliberate exclusion: branch-effect
+  // analysis proves `require(tx.origin != X)` is a deny-list — proceeding
+  // requires tx.origin NOT to be X, which confers no privilege on any
+  // specific originator — so a null-check and an attacker-blocklist are
+  // both excused. (The round-110 doc's claim that `require(tx.origin !=
+  // attacker)` "IS an authorization check" read the deny-list backwards.)
+  const result = run(contract(`
   function f() external {
     require(tx.origin != address(0), "no origin");
   }`));
-  assert.equal(f.evidence[0].comparison, 'tx.origin != address(...)');
+  assert.equal(result.findings.length, 0);
 });
 
 test('tx-origin: two comparisons in one function are two findings (round 110)', () => {
@@ -299,13 +305,17 @@ test('tx-origin: revert-only if with != stays flagged — it is an allow-list (r
   assert.equal(f.evidence[0].comparison, 'tx.origin != owner');
 });
 
-test('tx-origin: revert-only if with an else branch stays flagged (round 178)', () => {
-  const f = finding(contract(`
+test('tx-origin: revert-only if with an else branch is NOT flagged — deny-list (round 183)', () => {
+  // Round 183 CORRECTS the round-178 pin: `if (tx.origin == X) revert;
+  // else { ... }` proceeds only when tx.origin != X, so the else branch is
+  // open to every originator except X — a missing-authorization shape for
+  // the access-control detector, not a tx.origin one.
+  const result = run(contract(`
   function f() external {
     if (tx.origin == owner) revert("no owner");
     else { total = 0; }
   }`));
-  assert.equal(f.evidence[0].comparison, 'tx.origin == owner');
+  assert.equal(result.findings.length, 0);
 });
 
 test('tx-origin: if whose consequent does more than revert stays flagged (round 178)', () => {
@@ -354,6 +364,150 @@ test('tx-origin: one excused revert-only branch plus one require leaves exactly 
   address public constant ESTIMATION_ADDRESS = address(0x0000000000000000000000000000000000000001);
   function f() external {
     if (tx.origin == ESTIMATION_ADDRESS) revert("gas estimation");
+    require(tx.origin == owner, "not owner");
+  }`));
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].evidence[0].comparison, 'tx.origin == owner');
+});
+
+// --- round 183: branch-effect deny-list generalization ------------------
+//
+// The round-178 revert-only narrowing is generalized along the
+// three axes the round-183 design named — position, else, and
+// operand — under one proof: a comparison is excused only when
+// execution proceeds past the check solely when `tx.origin != X`
+// for a single address X (a deny-list), never when proceeding
+// requires BEING X (an allow-list, the phishing shape).
+//
+//   - position: `require(...)` / `assert(...)` with an effective
+//     `!=` argument is a deny-list (proceeding requires the
+//     argument);
+//   - else: an `if` with a revert-only consequent excuses `==`
+//     whether or not it has an `else`, and an `if` with a
+//     revert-only alternate excuses an effective `!=` in the
+//     test (proceeding requires the test);
+//   - operand: `tx.origin` must still be a DIRECT operand —
+//     membership tests stay flagged, and a `!=` in a revert-only
+//     `if` test never excuses (FP-corpus pattern 08 pins the
+//     conjunct form as an OR-allowlist).
+//
+// Measured effect of the generalization: ZERO on every measured
+// set — no require-form, else-form, or early-return deny-list
+// shape exists in the corpus, the 118-file FP sweep, or the
+// audit sweeps r177–r180 — so the FP count does not move. The
+// rules are built anyway because the proof is airtight and the
+// round-110 deliberate exclusion (`require(tx.origin !=
+// address(0))` flagged "by design") is corrected by them; the
+// FP floor of 3 tx.origin findings (patterns 03/04/08) is
+// provably un-closable by branch analysis, and is documented
+// as such in docs/detection-solidity-tx-origin-v1.md.
+
+test('tx-origin: require(tx.origin != attacker) is not flagged — deny-list (round 183)', () => {
+  const result = run(contract(`
+  address public attacker;
+  function f() external {
+    require(tx.origin != attacker, "blocked");
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('tx-origin: require(!(tx.origin == owner)) is not flagged — deny-list (round 183)', () => {
+  const result = run(contract(`
+  function f() external {
+    require(!(tx.origin == owner), "not owner");
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('tx-origin: assert(tx.origin != owner) is not flagged — deny-list (round 183)', () => {
+  const result = run(contract(`
+  function f() external {
+    assert(tx.origin != owner);
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('tx-origin: require(!!(tx.origin != owner)) is not flagged — double negation (round 183)', () => {
+  const result = run(contract(`
+  function f() external {
+    require(!!(tx.origin != owner), "blocked");
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('tx-origin: if (tx.origin != owner) { } else { revert } is not flagged — deny-list (round 183)', () => {
+  // Proceeding requires the test: tx.origin != owner.
+  const result = run(contract(`
+  function f() external {
+    if (tx.origin != owner) { total = 0; }
+    else { revert("owner"); }
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('tx-origin: if (!(tx.origin == owner)) { } else { revert } is not flagged — deny-list (round 183)', () => {
+  // Proceeding requires !(tx.origin == owner): tx.origin != owner.
+  const result = run(contract(`
+  function f() external {
+    if (!(tx.origin == owner)) { total = 0; }
+    else { revert("owner"); }
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('tx-origin: if (tx.origin == owner) { } else { revert } stays flagged — allow-list (round 183)', () => {
+  // Proceeding requires the test: tx.origin == owner.
+  const f = finding(contract(`
+  function f() external {
+    if (tx.origin == owner) { total = 0; }
+    else { revert("not owner"); }
+  }`));
+  assert.equal(f.evidence[0].comparison, 'tx.origin == owner');
+});
+
+test('tx-origin: if (tx.origin != owner) revert with an else branch stays flagged — allow-list (round 183)', () => {
+  // Proceeding requires NOT the test: tx.origin == owner.
+  const f = finding(contract(`
+  function f() external {
+    if (tx.origin != owner) revert("not owner");
+    else { total = 0; }
+  }`));
+  assert.equal(f.evidence[0].comparison, 'tx.origin != owner');
+});
+
+test('tx-origin: if (!(tx.origin != owner)) revert stays flagged — allow-list (round 183)', () => {
+  // !(tx.origin != owner) is tx.origin == owner in positive
+  // position of the proceed-condition.
+  const f = finding(contract(`
+  function f() external {
+    if (!(tx.origin != owner)) revert("not owner");
+    total = 0;
+  }`));
+  assert.equal(f.evidence[0].comparison, 'tx.origin != owner');
+});
+
+test('tx-origin: FP-corpus pattern 08 conjunct != in a revert-only if stays flagged (round 183)', () => {
+  // Merkl Distributor._claim: `msg.sender != user && tx.origin !=
+  // user` — proceeding requires msg.sender == user OR tx.origin ==
+  // user, an OR-allowlist, so the `!=` half is never a deny-list.
+  const result = run(`contract C {
+  mapping(address => mapping(address => uint256)) public claimedAmounts;
+  function _claim(address user, address token, uint256 amount) internal {
+    if (msg.sender != user && tx.origin != user) revert("not whitelisted");
+    claimedAmounts[user][token] = amount;
+  }
+  function claim(address user, address token, uint256 amount) external {
+    _claim(user, token, amount);
+  }
+}`);
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].evidence[0].function, '_claim');
+});
+
+test('tx-origin: require(tx.origin == owner) still flagged alongside an excused require (round 183)', () => {
+  const result = run(contract(`
+  function f() external {
+    require(tx.origin != address(0), "no origin");
     require(tx.origin == owner, "not owner");
   }`));
   assert.equal(result.findings.length, 1);

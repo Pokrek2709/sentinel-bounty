@@ -53,6 +53,11 @@ labels over 39 files, 204,398 bytes — see "modifyLiquidities verdict
 `solidity-push-payment-dos` — taking the corpus to 41 labels
 over 39 files, 208,207 bytes, recall 100% (34/34), unknown 0,
 no-detector 7 — see "Round-182 detectors (round 182, G-22)".
+Round 183 (G-22) set `detector-expected` for 1 label (no new
+file, no new label) — `dvd-selfie-governance` to
+`solidity-vote-gated-action` — taking the corpus to 41 labels
+over 39 files, 208,207 bytes, recall 100% (35/35), unknown 0,
+no-detector 6 — see "Round-183 detectors (round 183, G-22)".
 
 ## Directory layout
 
@@ -704,13 +709,69 @@ repayment rule has no clean negative — balance reads
 are ordinary guards in audited code, and the flaw is
 the conjunction with a self-crediting `deposit()`), `dvd-selfie-pool` /
 `dvd-selfie-governance` (the `getVotes` gate shape
-needs same-file helper resolution not yet built),
+needs same-file helper resolution not yet built —
+round 183 builds it and catches the governance half;
+the pool half stays no-detector, see "Round-183
+detectors (round 183, G-22)"),
 `dvd-climber-vault` (sound access control in
 isolation — the flaw lives in the timelock),
 `ethernaut-delegation` (proxy-indistinguishable:
 the shape is every proxy's fallback), and
 `ethernaut-force` (the labeled file is an empty
 contract — there is no code to flag).
+
+## Round-183 detectors (round 183, G-22)
+
+G-22 moves one more label from notes to detector: 1 new
+detector, 1 label change on an existing file — no new
+corpus file was copied and no label was added. The
+`detector-expected` of the label changes from null to the
+new detector; `function` stays null (the challenge prompt
+names no exact function), CWE and flaw text unchanged.
+The detector was verified against the labeled file itself
+(not a fixture alone) before labeling.
+
+| Label | File | Detector | CWE |
+| --- | --- | --- | --- |
+| dvd-selfie-governance | damn-vulnerable-defi/selfie/SimpleGovernance.sol | solidity-vote-gated-action | CWE-284 |
+
+- **dvd-selfie-governance** (`queueAction` :23): the
+  scheduling of an arbitrary call is gated on a
+  `getVotes` check on `msg.sender`, resolved through
+  the same-file helper `_hasEnoughVotes` (`_votingToken
+  .getVotes(who) > totalSupply / 2`), and the scheduled
+  target + calldata are stored into `_actions`, which
+  `executeAction` (:53) later runs via
+  `target.functionCallWithValue(data, value)`. The
+  detector flags `queueAction` once. The pool half,
+  `dvd-selfie-pool`, stays no-detector: `SelfiePool.sol`
+  contains no `getVotes` at all, and the flaw spans two
+  files — no per-file detector can see it.
+
+Harness run (coordinator, 2026-12-04, post-change):
+`node scripts/measure-recall.cjs --out
+~/workspace/sentinel-bounty/r183-recall-final.json` — 41
+labels, 35 measured, 6 no-detector, 35 caught, 0 missed,
+recall 100.0% (35/35). The new detector scores 1/1.
+Unknown findings: 0. Warnings: 0. FP sweep post-change:
+`node scripts/measure-fp.cjs --out
+~/workspace/sentinel-bounty/r183-fp-final.json` — 118
+files, 55 detectors, 6,490 invocations, 24 findings
+(0.37 per 100 invocations), unchanged from the
+pre-change baseline (24 findings) — zero new findings
+from the new detector, which is also 0 findings on its
+own per-detector sweep (118 invocations, 0 skipped).
+Audit sweep post-change (28 files from r177–r180 x the
+new detector plus the tx.origin generalization, 56
+invocations): 0 findings, 0 skipped — the audit sweeps
+hold 1 tx.origin finding (pattern 27, the spec-mandated
+PermissionedDisputeGame allow-list), unchanged.
+
+The 6 remaining no-detector labels are recorded with
+evidence in `docs/detection-gap-plan-v1.md` (F-04):
+`dvd-naive-receiver`, `dvd-side-entrance`,
+`dvd-selfie-pool`, `dvd-climber-vault`,
+`ethernaut-delegation`, and `ethernaut-force`.
 
 ## DVD flaw-shape notes (round 173, G-22)
 

@@ -870,6 +870,18 @@ selfie shape needs helper resolution, the climber vault is
 sound in isolation, delegation is proxy-indistinguishable,
 and force is an empty contract.
 
+**Round 183 — PARTIALLY CLOSED further (6 of 8 DVD
+labels + 2 of 4 Ethernaut labels now measured).** The
+round-183 design round built 1 detector for the
+selfie governance half (`solidity-vote-gated-action`
+for dvd-selfie-governance), including same-file helper
+resolution with polarity tracking — the exact
+capability the round-182 note said was needed. Recall
+moves 34/34 → 35/35 (100%), no-detector 7 → 6, FP
+sweep 24 findings unchanged (zero new findings from
+the new detector). The 6 labels that stay
+no-detector are recorded with evidence in F-04 below.
+
 ## Follow-ups after G-22 (round 178)
 
 G-01–G-22 are all CLOSED. The items below are follow-ups recorded
@@ -982,13 +994,17 @@ same limitation as R7), and a pull in the ENTRY with the op
 in the callee is still not covered — both pinned as known
 limitations.
 
-### F-04 — Remaining no-detector labels (deferred with evidence, round 182)
+### F-04 — Remaining no-detector labels (deferred with evidence, round 183)
 
-**Evidence.** 7 labels stay no-detector after round 182,
-each deferred for a stated reason measured or read from
-the labeled file itself — see `docs/corpus-v1.md`,
-"Round-182 detectors (round 182, G-22)", and the
-detector docs for the shapes that DID land.
+**Evidence.** 6 labels stay no-detector after round
+183, each deferred for a stated reason measured or
+read from the labeled file itself — see
+`docs/corpus-v1.md`, "Round-183 detectors (round 183,
+G-22)", and the detector docs for the shapes that DID
+land. Round 183 caught `dvd-selfie-governance` with
+`solidity-vote-gated-action`
+(`docs/detection-solidity-vote-gated-action-v1.md`);
+the entry below records the split.
 
 - `dvd-naive-receiver`
   (`NaiveReceiverPool.sol`): the file does not parse
@@ -1019,16 +1035,18 @@ detector docs for the shapes that DID land.
   CONJUNCTION with `deposit()`, which needs
   cross-function reasoning the current detectors
   do not do.
-- `dvd-selfie-pool` / `dvd-selfie-governance`
-  (`SelfiePool.sol`, `SimpleGovernance.sol`): the
-  gate is `getVotes` (current-block votes, not
-  `getPastVotes`) in the private helper
-  `_hasEnoughVotes`, called from `queueAction` — the
-  detector would need same-file helper resolution
-  (find the `getVotes` use in the helper, then the
-  privileged action in the caller). The pool file
-  itself carries no `getVotes` use, so it cannot be
-  caught by a governance-gate rule at all.
+- `dvd-selfie-pool` (`SelfiePool.sol`): CAUGHT the
+  governance half in round 183
+  (`dvd-selfie-governance`, `solidity-vote-gated-action`)
+  via same-file helper resolution of the `getVotes`
+  gate in `_hasEnoughVotes`. The pool half stays
+  no-detector: the pool file itself carries no
+  `getVotes` use — `flashLoan` is a permissionless
+  ERC3156 loan — and the flaw spans two files, so
+  no per-file detector can see it. Closing it needs
+  a cross-file shape (pool loan + governance
+  gate in another file), which the current
+  per-file detectors do not do.
 - `dvd-climber-vault` (`ClimberVault.sol`): sound
   access control in isolation — `withdraw` is
   `onlyOwner` with amount and time limits,
