@@ -1,12 +1,11 @@
-# Corpus sources (round 149; Python/PHP added round 168)
+# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169)
 
 Ground-truth labelled corpus for Sentinel detectors. All fetches done
 2026-12-02 via proxy `http://hatch-egress-proxy:3128` unless noted.
 Only vulnerable files were copied into `corpus/` — no `.git`, no
-`node_modules`, no test/lib trees. Total corpus size 153,806 bytes
-(142,977 at HEAD before round 168 + 3,294 bytes of new `.py`/`.php` files +
-3,269 bytes labels.json growth + 4,266 bytes SOURCES.md growth, round 168;
-growth figures include corrections.)
+`node_modules`, no test/lib trees. Total corpus size 171,743 bytes
+(153,806 at HEAD before round 169 + 8,692 bytes of new `.sol` files +
+5,816 bytes labels.json growth + 3,429 bytes SOURCES.md growth, round 169.)
 
 ## 1. Damn Vulnerable DeFi — 8 labels, 8 files
 
@@ -175,6 +174,60 @@ Label sources (read first):
 - Detectors expected (verified to exist in `src/detection/detector.js`):
   `tainted-php-sql-injection` (x1), `tainted-php-command-execution` (x1).
 
+## 8. Solidity / synthetic — 8 labels, 8 SYNTHETIC files (round 169, G-18)
+
+- No real-file fetch was attempted this round: the eight files are
+  SYNTHETIC minimal reproductions of documented vulnerability
+  patterns (each file header and its label say so), following the
+  Rust synthetic-file rule from round 149 and the Python/PHP rule
+  from round 168. Each file holds one vulnerable function, each
+  label carries a function pin, and each file was verified to parse
+  clean under `src/detection/sol-parser.js` before labeling
+  (G-04/G-05; the r150 blindness must not repeat).
+- Pattern sources (documented patterns, not project source):
+  `sol-unprotected-initializer-01.sol` — `initialize(address)`
+  external with neither the OpenZeppelin `initializer` modifier
+  nor any access control (CWE-862; SWC-112 initialization half;
+  cf. the Parity multisig wallet initialization incident and the
+  OpenZeppelin Initializable warning that `initialize` must be
+  protected); `sol-rounding-01.sol` — `claimRewards` computes
+  `amount / totalShares * sharePrice`, divide-before-multiply so
+  integer truncation throws the remainder away before the
+  multiplication (CWE-682; cf. ERC-4626 / vault share-price
+  rounding discussions; the detector's documented safe shape is
+  multiply-first divide-last); `sol-tx-origin-01.sol` —
+  `withdraw` gates on `require(tx.origin == owner)` (CWE-862,
+  SWC-115; cf. the OpenZeppelin Ethernaut "Telephone" level);
+  `sol-oracle-dependence-01.sol` — `collateralValue` values
+  collateral off one feed's `latestAnswer()` with no TWAP,
+  median, or staleness check (CWE-829; cf. the October 2020
+  Harvest Finance attack, where a single Curve pool price was
+  moved by flash loan and deposits were valued off the moved
+  price); `sol-signature-replay-01.sol` — `claim` verifies an
+  `ecrecover` signature over a message with no nonce, no
+  deadline, and no EIP-712 domain separator (CWE-294, SWC-121);
+  `sol-unchecked-call-01.sol` — `withdraw` forwards ETH with a
+  bare `.call{value: amount}("")` and discards the returned bool
+  while debiting the balance (CWE-252, SWC-104); `sol-cross-
+  function-reentrancy-01.sol` — `settle` performs a `.transfer`
+  and then reads `pending[msg.sender]`, while `fund()` and
+  `adjust()` write `pending` and `settle()` itself never writes
+  it after the call (CWE-841, SWC-107); `sol-unchecked-erc20-
+  transfer-01.sol` — `pay` calls bare `token.transfer(to,
+  amount)` and discards the returned bool while recording the
+  payout (CWE-252, SWC-104 ERC20 variant).
+- Detectors expected (verified to exist in `src/detection/detector.js`):
+  `solidity-unprotected-initializer` (x1), `solidity-rounding`
+  (x1), `solidity-tx-origin` (x1), `solidity-oracle-dependence`
+  (x1), `solidity-signature-replay` (x1), `solidity-unchecked-call`
+  (x1), `solidity-cross-function-reentrancy` (x1),
+  `solidity-unchecked-erc20-transfer` (x1).
+- Harness note: the cross-function file yields 2 findings (one
+  per (call, variable, writer) triple — `fund()` and `adjust()`
+  both write `pending`), both matching the `settle` label, so
+  neither is unknown; this is the detector's designed behavior,
+  not a file artifact.
+
 ## Detector-name verification
 
 Every non-null `detector-expected` in `labels.json` was checked against
@@ -183,7 +236,11 @@ the registry in `src/detection/detector.js` (`spec === '<name>'`):
 `solidity-reentrancy`, `rust-unchecked-arithmetic`, `rust-transmute`,
 `tainted-pickle`, `tainted-py-command-execution`,
 `tainted-php-sql-injection`, `tainted-php-command-execution`,
-`ts-attestor-balance-delta`.
+`ts-attestor-balance-delta`, `solidity-unprotected-initializer`,
+`solidity-rounding`, `solidity-tx-origin`,
+`solidity-oracle-dependence`, `solidity-signature-replay`,
+`solidity-unchecked-call`, `solidity-cross-function-reentrancy`,
+`solidity-unchecked-erc20-transfer`.
 Labels whose flaw has no matching detector use `detector-expected: null`
 with the reason in `note`.
 

@@ -10,7 +10,7 @@ in-process over the labeled file and reports caught vs missed
 per detector and per family. This doc is the index for the corpus
 and the reading guide for the harness output.
 
-Status (2026-12-03, round 168): the corpus landed in this
+Status (2026-12-03, round 169): the corpus landed in this
 round — 24 labels over 24 code files plus `labels.json` and
 `SOURCES.md`, 142,431 bytes. Counts, per-entry sources, and the
 "Not checked" section below are filled from Builder A's
@@ -20,7 +20,9 @@ harness run over the corpus is recorded in "First harness run
 (r149 verification)". Round 168 (G-17) added 4 labeled
 `.py` / `.php` files (2 Python, 2 PHP), taking the corpus to
 28 labels over 28 files, 153,806 bytes — see "Python / PHP
-labels (round 168, G-17)".
+labels (round 168, G-17)". Round 169 (G-18) added 8 labeled
+synthetic `.sol` files, taking the corpus to 36 labels over 36
+files, 171,743 bytes — see "Solidity labels (round 169, G-18)".
 
 ## Directory layout
 
@@ -35,6 +37,7 @@ corpus/
   rust/                  # 3 synthetic Rust files (.rs, labeled as such)
   python/                # 2 synthetic Python files (.py, labeled as such; round 168)
   php/                   # 2 synthetic PHP files (.php, labeled as such; round 168)
+  synthetic/             # 8 synthetic Solidity files (.sol, labeled as such; round 169)
 ```
 
 Each label's `file` is a path relative to `corpus/`, for
@@ -48,7 +51,7 @@ mini `labels.json`, used by `tests/measure-recall.test.js`).
 ## Label counts
 
 Counts checked by the coordinator against `corpus/labels.json`
-(28 labels, every `file` present, every non-null
+(36 labels, every `file` present, every non-null
 `detector-expected` in the detector registry).
 
 | Source | Labels | Files | Measured (detector-expected set) | No-detector |
@@ -60,7 +63,8 @@ Counts checked by the coordinator against `corpus/labels.json`
 | rustsec | 3 | 3 | 3 | 0 |
 | cve-python | 2 | 2 | 2 | 0 |
 | dvwa | 2 | 2 | 2 | 0 |
-| **Total** | **28** | **28** | **15** | **13** |
+| synthetic | 8 | 8 | 8 | 0 |
+| **Total** | **36** | **36** | **23** | **13** |
 
 Honesty notes (from the labels themselves): 16 labels carry
 `function: null` (all DVD + Ethernaut — the challenge prompt
@@ -74,7 +78,11 @@ reproductions of CVE/DVWA-described patterns (each file header
 and label says so; the DVWA files are top-level code with no
 function to pin, so the reproductions wrap the pattern in a
 named function). All 4 new labels carry a function pin, unlike
-the 16 null-function labels above.
+the 16 null-function labels above. The 8 synthetic Solidity
+files added in round 169 are likewise synthetic minimal
+reproductions of documented patterns (each file header and
+label says so; no real-file fetch was attempted this round),
+each with a function pin.
 
 ## Source of each entry
 
@@ -94,6 +102,7 @@ provenance per source is in `corpus/SOURCES.md`.
 | rustsec | advisories `crates/<crate>/RUSTSEC-*.md` | RustSec/advisory-db @ 9f3c50ad |
 | cve-python | CVE records CVE-2024-50050 (pickle) and CVE-2023-24816 (os.system) | NVD records; synthetic reproductions, not project source — see `corpus/SOURCES.md` §6 |
 | dvwa | DVWA low.php patterns `vulnerabilities/sqli/source/low.php`, `vulnerabilities/exec/source/low.php` | digininja/DVWA @ 502ac150 (main HEAD 2026-11-17, via GitHub API); synthetic reproductions, not DVWA source — see `corpus/SOURCES.md` §7 |
+| synthetic | documented patterns per file (SWC/CWE/advisory text) | synthetic reproductions, not project source — see `corpus/SOURCES.md` §8 |
 
 CWE values are best-match judgements from the label source
 (the README or advisory text), not from reading the contract
@@ -376,6 +385,52 @@ corrections: IPython fix version 8.1.0 → 8.10.0 (see the
 py-CVE-2023-24816 label note) and total corpus size 149,256 →
 153,806 bytes (the builder's arithmetic missed SOURCES.md growth
 and used the stale r149 base).
+
+## Solidity labels (round 169, G-18)
+
+G-18 closes the "8 of 11 Solidity detectors have no measured
+recall" gap from `docs/detection-gap-plan-v1.md`: 8 labeled
+files, each with `detector-expected` set and a function pin,
+following the Rust synthetic-file rule (header and label say
+synthetic). All 8 are synthetic minimal reproductions of
+documented patterns — no real vulnerable file was fetched or
+copied in this round (see `corpus/SOURCES.md` §8). Each file
+was verified to parse clean under `src/detection/sol-parser.js`
+before labeling, per the G-04/G-05 dependency; the r150
+blindness does not repeat.
+
+| Label | File | Detector | Function | CWE |
+| --- | --- | --- | --- | --- |
+| syn-sol-unprotected-initializer-01 | synthetic/sol-unprotected-initializer-01.sol | solidity-unprotected-initializer | initialize | CWE-862 |
+| syn-sol-rounding-01 | synthetic/sol-rounding-01.sol | solidity-rounding | claimRewards | CWE-682 |
+| syn-sol-tx-origin-01 | synthetic/sol-tx-origin-01.sol | solidity-tx-origin | withdraw | CWE-862 |
+| syn-sol-oracle-dependence-01 | synthetic/sol-oracle-dependence-01.sol | solidity-oracle-dependence | collateralValue | CWE-829 |
+| syn-sol-signature-replay-01 | synthetic/sol-signature-replay-01.sol | solidity-signature-replay | claim | CWE-294 |
+| syn-sol-unchecked-call-01 | synthetic/sol-unchecked-call-01.sol | solidity-unchecked-call | withdraw | CWE-252 |
+| syn-sol-cross-function-reentrancy-01 | synthetic/sol-cross-function-reentrancy-01.sol | solidity-cross-function-reentrancy | settle | CWE-841 |
+| syn-sol-unchecked-erc20-transfer-01 | synthetic/sol-unchecked-erc20-transfer-01.sol | solidity-unchecked-erc20-transfer | pay | CWE-252 |
+
+Harness run (coordinator, 2026-12-03):
+`node scripts/measure-recall.cjs --out /tmp/r169-recall-coord.json`
+— 36 labels, 23 measured, 13 no-detector, 22 caught, 1 missed,
+recall 95.7% (22/23), up from 93.3% (14/15) at the round-168
+baseline (`/tmp/r169-recall-before-coord.json`). Solidity recall
+85.7% (6/7) → 93.3% (14/15); all 11 Solidity detectors now have
+at least 1 expecting label and a reported per-detector recall
+number — access-control 4/5, weak-randomness 1/1, reentrancy
+1/1, and each of the 8 new detectors 1/1. All eight catches
+are via `name-text`, one finding each on the pinned line
+(initializer line 19, rounding line 20, tx-origin line 16,
+oracle line 23, signature-replay line 24, unchecked-call line
+22, unchecked-erc20 line 29), except cross-function
+reentrancy, which yields 2 findings on line 26 — one per
+(call, variable, writer) triple (`fund()` and `adjust()` both
+write `pending`), both matching the `settle` label, so neither
+is unknown; this is the detector's designed behavior, not a
+file artifact. The single miss is the pre-existing uniswap-c1
+(`no-finding`); no new miss was introduced, and no verdict on
+the 28 pre-existing labels changed. Unknown findings: 0.
+Warnings: 0.
 
 ## Unknown is not a false positive
 
