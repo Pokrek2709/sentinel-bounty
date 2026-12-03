@@ -165,6 +165,46 @@ still-flagged pins (check without set, set without check, set
 before check, nested set, different flags for check and set,
 `require(!flag)`, non-bool flag, parameter flag).
 
+## Narrowing (round 180, onlyInitializing)
+
+`onlyInitializing` on `initialize()` itself IS counted as
+protection, overturning the round-109 pin (see "Not modeled"
+below for what changed and why). OpenZeppelin
+`onlyInitializing` reverts on any direct external call
+(`NotInitializing`) — `_initializing` is true only while an
+`initializer`/`reinitializer`-guarded function executes — so an
+`initialize()` carrying only `onlyInitializing` is not an entry
+point at all. It can only run nested inside an
+`initializer`/`reinitializer`-guarded call, which is one-shot
+per version. The round-109 pin worried about hiding a genuinely
+unprotected entry point behind an unusual pattern; the round-180
+evidence overturns it, because with OZ semantics there is no
+entry point to hide: a direct call always reverts.
+
+The real-world shape is `VaultBridgeTokenInitializer.initialize`
+(Agglayer vault-bridge, round 180): `external onlyInitializing
+nonReentrant`, reachable only via delegatecall from
+`__VaultBridgeToken_init` (internal, `onlyInitializing`)
+invoked from `GenericVaultBridgeToken.initialize` /
+`VbETH.initialize` (external, `initializer` modifier,
+one-shot). The detector excuses any `initialize()` whose
+modifiers include `onlyInitializing`
+(`src/detection/solidity-unprotected-initializer.js`), closing
+exactly that one finding from the round-180 sweep
+(`solidity-unprotected-initializer` on
+`VaultBridgeTokenInitializer.sol:36`).
+
+Residual risk, stated plainly: the check is name-based, on the
+same basis as `onlyRecoverer` / `onlyOtherBridge` / `onlyEOA`
+in `sol-guards.js` — a contract defining its own non-OZ
+`onlyInitializing` with weaker semantics would be missed,
+because the detector cannot resolve the modifier body
+cross-file. The narrowing applies ONLY in this detector, ONLY
+to a function named `initialize`: `sol-guards.js` still treats
+`onlyInitializing` as NOT an access-control guard, which is
+correct for general sensitive functions — there it is not
+authorization, it is unreachability as an entry point.
+
 ## Not modeled (pinned by tests)
 
 - Whether the contract is actually upgradeable — the detector does
@@ -174,10 +214,11 @@ before check, nested set, different flags for check and set,
   the name signals initialization semantics, and an unprotected
   function that (re)initializes state is a missing-authorization
   finding either way.
-- `onlyInitializing` on `initialize()` itself is not counted as
-  protection (it is a lifecycle modifier for functions called DURING
-  initialization, and treating it as a guard here would hide a
-  genuinely unprotected entry point behind an unusual pattern).
+- `onlyInitializing` on `initialize()` itself IS counted as
+  protection since round 180 (see "Narrowing (round 180,
+  onlyInitializing)" above) — the round-109 pin that it was
+  NOT counted is overturned on OZ semantics: a direct call
+  always reverts, so there is no entry point to hide.
 - Constructors on upgradeable contracts (a constructor that sets
   state in an upgradeable contract is a different class — the
   constructor runs once at deployment, not through the proxy).

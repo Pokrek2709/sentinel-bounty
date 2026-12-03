@@ -27,7 +27,8 @@ says so.
 | Symbiotic (r134) | `docs/symbiotic-core-v2-audit-r134.md` | access-control 9 + unchecked-call 1 | 10 |
 | Coinbase (r178) | `docs/coinbase-base-bridge-audit-r178.md` | access-control 4 + reentrancy 1 + tx-origin 2 | 4 (patterns 23, 24 ×2 sites, 25) |
 | Coinbase (r179) | `docs/coinbase-base-bridge-dispute-game-audit-r179.md` | access-control 11 + unprotected-initializer 2 + tx-origin 1 + unchecked-erc20-transfer 1 | 2 (patterns 26, 27) |
-| **Total** | | | **28** |
+| Agglayer (r180) | `docs/agglayer-audit-r180.md` | access-control 9 + cross-function-reentrancy 6 + unprotected-initializer 1 | 4 (patterns 28, 29, 30, 31) |
+| **Total** | | | **32** |
 
 The counts match the task's 8/4/10 exactly — verified by re-reading
 each doc's detector-results table and each finding's section, and by
@@ -49,25 +50,34 @@ the other 13 (11 access-control permissionless-by-design /
 proof-gated entries, 1 unprotected-initializer cross-function
 delegation, 1 unchecked-erc20-transfer self-call) are
 false positives with no detector change, so they have no fixture
-— the same treatment.
+— the same treatment. The round-180 row was added in round
+180: the audit dismissed 16 findings, of which 4 carry fixtures
+(pattern 28 unprotected-initializer ×1, patterns 29 and 30
+access-control ×1 each, pattern 31 cross-function-reentrancy
+×1); the other 12 (7 access-control permissionless-by-design /
+proof-gated entries — 6 bridge functions, 1 ERC20 transfer —
+and 5 further cross-function-reentrancy sites of the same
+one-shot-writer shape as pattern 31) are false positives with
+no detector change, so they have no fixture — the same
+treatment.
 
 ## Verdicts
 
-- **suppressed** — a round-144, round-163, round-175, round-178, or
-  round-179 narrowing in the detector suppresses
-  the pattern, and the corpus test asserts 0 findings. 19 patterns
+- **suppressed** — a round-144, round-163, round-175, round-178,
+  round-179, or round-180 narrowing in the detector suppresses
+  the pattern, and the corpus test asserts 0 findings. 20 patterns
   (3 from round 144, 11 from round 163, 2 from round 175, 2 from
-  round 178 — patterns 24 and 25 — and 1 from round 179 —
-  pattern 26).
+  round 178 — patterns 24 and 25 — 1 from round 179 —
+  pattern 26 — and 1 from round 180 — pattern 28).
 - **known limitation** — the pattern still flags. The narrowing that
   would suppress it would also suppress true positives (the pattern
   is structurally indistinguishable from a real finding), or it would
   need analysis the detector does not do. The corpus test asserts the
   finding STILL EXISTS (exactly one finding, expected detector,
   expected function) so a future change fails loudly. The coordinator
-  decides how these are asserted long-term. 8 patterns.
+  decides how these are asserted long-term. 11 patterns.
 
-## The 27 patterns
+## The 31 patterns
 
 | # | Source audit | Detector | Pattern (function) | FP reason (per the source doc) | Fixture | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -98,6 +108,10 @@ false positives with no detector change, so they have no fixture
 | 25 | Coinbase r178 §detector sweep | solidity-access-control | `StandardBridge.bridgeERC20` (L194) | `onlyEOA`-guarded caller-funded deposit: tokens are pulled from `msg.sender`, so no other party's funds move | `25-access-control-bridge-erc20-only-eoa.sol` | **suppressed** (r178 onlyEOA guard) |
 | 26 | Coinbase r179 §detector sweep | solidity-unprotected-initializer | `FaultDisputeGame.initialize` (L242) | One-shot bool flag: `if (initialized) revert AlreadyInitialized();` at :255 and `initialized = true;` at :307 — the second call reverts exactly as the `initializer` modifier would make it | `26-unprotected-initializer-one-shot-flag.sol` | **suppressed** (r179 one-shot-flag narrowing) |
 | 27 | Coinbase r179 §detector sweep | solidity-tx-origin | `PermissionedDisputeGame.initialize` (L75) | `if (tx.origin != proposer()) revert BadAuth();` — falling through requires `tx.origin == proposer`, an allow-list; the OP Stack specification MANDATES exactly this check in permissioned variants, so the shape is known, specified design | `27-tx-origin-permissioned-initialize.sol` | **known limitation** (round 179: the `!=` shape is deliberately still flagged — it is exactly the phishing shape — and the detector cannot know the spec mandates it here) |
+| 28 | Agglayer r180 §detector sweep | solidity-unprotected-initializer | `VaultBridgeTokenInitializer.initialize` (L36) | `external onlyInitializing nonReentrant` — OZ `onlyInitializing` reverts on any direct call, so the function is not an entry point; it runs only nested inside a one-shot `initializer`-guarded call (via delegatecall from `__VaultBridgeToken_init`) | `28-unprotected-initializer-only-initializing.sol` | **suppressed** (r180 onlyInitializing narrowing) |
+| 29 | Agglayer r180 §detector sweep | solidity-access-control | `AgglayerGER.updateExitRoot` (L87) | If/else-if/else sender gate against two immutable addresses (`bridgeAddress`, `rollupManager`); any other caller hits the final else and reverts — the detector recognizes only `require(msg.sender == ...)` / single if-revert shapes, not a two-branch if/else chain | `29-access-control-ger-update-exit-root.sol` | **known limitation** (round 180: branch-level guard analysis) |
+| 30 | Agglayer r180 §detector sweep | solidity-access-control | `AgglayerManager.onSequenceBatches` (L1104) | Registry-lookup gate: `rollupID = rollupAddressToID[msg.sender]; if (rollupID == 0) revert SenderMustBeRollup();` — only a registered rollup reaches the writes, and only its own batches; the detector does not model a mapping lookup as a guard | `30-access-control-manager-on-sequence-batches.sol` | **known limitation** (round 180: value-flow analysis — the round-181 design) |
+| 31 | Agglayer r180 §detector sweep | solidity-cross-function-reentrancy | `AgglayerBridge.claimAsset` (L562) | Post-call read of `WETHToken` / `gasTokenAddress` / `gasTokenNetwork` / `networkID` where the writer is one-shot `initialize` (`reinitializer(2)` + version-flag check) — after deployment no re-entrant call can change the read values; the detector does not model one-shot writers | `31-cross-function-reentrancy-one-shot-initialize.sol` | **known limitation** (round 180: cross-detector one-shot reasoning) |
 
 ## Narrowings implemented in round 144
 
@@ -434,7 +448,53 @@ Measured effect: recall unchanged at 29/29; FP unchanged at
 pattern 27 and the 13 permissionless-by-design / proof-gated /
 self-call findings stay).
 
-## Why the other 9 patterns were NOT narrowed
+## Narrowings implemented in round 180
+
+### onlyInitializing in the unprotected-initializer detector
+
+An `initialize()` whose modifiers include `onlyInitializing`
+is excused in `src/detection/solidity-unprotected-initializer.js`:
+OpenZeppelin `onlyInitializing` reverts on any direct external
+call (`NotInitializing`), so the function is not an entry point
+— it runs only nested inside an `initializer`/`reinitializer`-guarded (one-shot) call. This overturns the round-109 pin
+that `onlyInitializing` was NOT counted as protection; the
+round-180 evidence (VaultBridgeTokenInitializer.initialize,
+Agglayer vault-bridge) shows there is no entry point to hide
+with OZ semantics. Safety argument: the narrowing applies
+only in this detector, only to a function named `initialize`;
+`sol-guards.js` still treats `onlyInitializing` as NOT an
+access-control guard. Residual risk, stated plainly: the check
+is name-based — a contract defining its own non-OZ
+`onlyInitializing` with weaker semantics would be missed,
+because the detector cannot resolve the modifier body
+cross-file. This suppresses pattern 28. Two unit tests pin the
+new behavior (the bare shape and the exact
+`onlyInitializing nonReentrant` VaultBridgeTokenInitializer
+shape); the old round-109 pin test is replaced, not deleted.
+
+Measured effect: recall unchanged at 29/29; FP unchanged at
+26 (no `onlyInitializing` initializer in the 118-file set);
+the round-180 sweep drops 16 → 15 (pattern 28 closes;
+patterns 29, 30, 31 and the 12 permissionless-by-design /
+proof-gated / same-shape findings stay).
+
+### Function-type qualifiers in the Solidity parser
+
+`parseType` in `src/detection/sol-parser.js` now consumes
+function-type qualifiers — visibility (`internal` /
+`external`), mutability (`pure` / `view` / `payable`), and an
+optional `returns (...)` — in any order after a function-type
+parameter list, and `parseContractPart` dispatches `function
+(` to `parseStateVariable` (a state variable of function type,
+not a function definition). Before the fix,
+`VaultBridgeToken.sol` failed to parse at
+`function(address, uint256) internal` (:402) and all 13
+detector invocations on the file were skipped — silent
+coverage loss. Two new parser tests pin the shapes; suite
+46/0 (was 44). See `docs/solidity-parser-v1.md`, "Function-type
+qualifiers (round 180)".
+
+## Why the other 12 patterns were NOT narrowed
 
 Each was examined for a minimal narrowing; each fails the test "the
 narrowing would also suppress a true positive" or "the narrowing needs
@@ -442,7 +502,7 @@ analysis this detector does not do". The groups (updated in round
 175 — patterns 11 and 12 left this section when R9a landed; the
 initializer, self-scoped-write, and two caller-funded groups left
 in round 163; pattern 23 joined in round 178; pattern 27 joined
-in round 179):
+in round 179; patterns 29, 30, and 31 joined in round 180):
 
 - **tx.origin OR-allowlists (03, 04, 08).** The flagged shape — a
   `tx.origin` comparison alongside a `msg.sender` one — is
@@ -493,6 +553,29 @@ in round 179):
   this exact check. A narrowing would need a spec-allow-list
   (contract name + function + spec citation), which is a
   per-program exception list, not a detector rule. Not narrowed.
+- **If/else sender-gate chains (29).** The flagged shape — an
+  if/else-if/else chain whose every non-reverting branch is
+  gated on `msg.sender == <immutable address>` — is a guard the
+  detector does not model: it recognizes `require(msg.sender ==
+  ...)` and a single if-revert shape, not a chain where the
+  revert sits in the final else after two gated branches.
+  Suppressing it needs branch-level guard analysis (proving
+  every path either writes only under a sender check or
+  reverts). Not narrowed.
+- **Registry-lookup gates (30).** The flagged shape — a mapping
+  lookup on `msg.sender` whose zero result reverts, with the
+  looked-up value keying the writes — is a guard the detector
+  does not model. Suppressing it needs value-flow analysis
+  (the lookup both gates entry and keys the writes), which is
+  the round-181 design, not a guard-shape rule. Not narrowed.
+- **One-shot writers in cross-function reentrancy (31).** The
+  flagged shape — a post-call read of state writable only by a
+  one-shot `initialize` — needs the cross-function detector to
+  reuse the unprotected-initializer detector's one-shot
+  reasoning (`initializer`/`reinitializer` modifier, one-shot
+  flag). That is a cross-detector design, not a guard-shape
+  rule, and it is the same one-shot-writer question the
+  round-181 value-flow work must answer. Not narrowed.
 
 ## Proposed narrowings — coordinator decisions
 
@@ -526,7 +609,7 @@ in round 179):
 ## Real-finding check — none
 
 No pattern turned out to be a missed real finding. Every one of the
-27 matches its audit doc's FP verdict with the doc's own stated
+31 matches its audit doc's FP verdict with the doc's own stated
 reason, and the reproductions confirm the detectors flag exactly the
 documented sites. Two residual notes from the source docs are recorded
 here because they sit next to corpus patterns, but neither is a
@@ -551,5 +634,5 @@ this corpus.
 
 ## Running the corpus
 
-`npx node --test tests/fp-regression.test.js` — 28 tests (1 fixture
-inventory check + 27 pattern cases). The full suite is `npm test`.
+`npx node --test tests/fp-regression.test.js` — 32 tests (1 fixture
+inventory check + 31 pattern cases). The full suite is `npm test`.

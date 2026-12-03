@@ -167,6 +167,42 @@ real finding once (see the methodology defect in
 `docs/symbiotic-core-v2-audit-r134.md`: findings without
 session/target/asset ids were counted as "skipped").
 
+## Function-type qualifiers (round 180)
+
+Two gaps, both found in one sweep against real Agglayer
+vault-bridge code (deployed source, round 180) — and both with
+the same silent-coverage-loss failure mode as rounds
+127/128/131/134: before the fix, `VaultBridgeToken.sol` failed
+to parse at all, so all 13 detector invocations on that file
+were skipped and the file was never swept.
+
+- **Function-type qualifiers in `parseType`.** A function type
+  used as a parameter — `function(address, uint256) internal`
+  (`VaultBridgeToken.sol:402`, the `receiveUnderlyingToken`
+  callback parameter of
+  `_depositUsingCustomReceivingFunction`) — failed: the
+  `function` branch of `parseType` handled only a `returns
+  (...)` clause after the parameter list, not visibility
+  (`internal` / `external`) or mutability (`pure` / `view` /
+  `payable`) qualifiers. `parseType` now consumes those
+  qualifiers, plus an optional `returns (...)`, in any order
+  after a function-type parameter list.
+- **State variables of function type.** `function (`
+  (a parenthesis immediately after the `function` keyword) was
+  dispatched to `parseFunction` and failed; it is a state
+  variable declaration, not a function definition
+  (`function(uint256) internal _cb;`). `parseContractPart` now
+  dispatches `function (` to `parseStateVariable`. (The first
+  edit landed on `parseTopLevel` — the first matching site —
+  and was reverted; the fix belongs in `parseContractPart`,
+  where contract members are dispatched.)
+
+Two new tests in `tests/sol-parser.test.js` (round 180): the
+exact `VaultBridgeToken.sol:402` shape (function type with an
+`internal` qualifier as a parameter) and the
+external/pure/returns + return-type + function-typed state
+variable shapes. Parser suite: 46/0 (was 44).
+
 ## Safety properties
 
 - Comments (line, block, and NatSpec `///` / `/** */`) are stripped

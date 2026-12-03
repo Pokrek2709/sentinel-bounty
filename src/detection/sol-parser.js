@@ -560,6 +560,13 @@ class Parser {
     if (token.type === 'name') {
       switch (token.value) {
         case 'function':
+          // A function TYPE as a state variable starts with
+          // `function (` — a definition has a name next.
+          // (Round 180: same function-type support as the
+          // parameter fix; a `function(...) internal name;`
+          // state variable otherwise dies in parseFunction
+          // with "expected function name".)
+          if (this.peek(1).value === '(') break;
           return this.parseFunction('function');
         case 'constructor':
           return this.parseFunction('constructor');
@@ -678,10 +685,32 @@ class Parser {
       this.next();
       this.parseParams();
       text = 'function';
-      // Optional `returns (...)` on a function type.
-      if (this.at('returns')) {
-        this.next();
-        this.parseParams();
+      // Function-type qualifiers follow the parameter
+      // list: visibility (`internal` / `external`) then
+      // state mutability (`pure` / `view` / `payable`),
+      // then optional `returns (...)`. (Round 180:
+      // Agglayer's VaultBridgeToken.sol:402 passes a
+      // `function(address, uint256) internal` callback
+      // as a parameter — without this the whole file
+      // failed to parse and all 13 detectors errored
+      // on it, so the file was never swept.)
+      // The loop is lenient about ordering: real code
+      // follows the grammar order, but consuming any
+      // qualifier or `returns` keyword here can only help.
+      for (;;) {
+        if (this.peek().type === 'name'
+          && (this.peek().value === 'internal' || this.peek().value === 'external'
+            || this.peek().value === 'pure' || this.peek().value === 'view'
+            || this.peek().value === 'payable')) {
+          this.next();
+          continue;
+        }
+        if (this.at('returns')) {
+          this.next();
+          this.parseParams();
+          continue;
+        }
+        break;
       }
     } else {
       // A reserved word can never be a type name: without

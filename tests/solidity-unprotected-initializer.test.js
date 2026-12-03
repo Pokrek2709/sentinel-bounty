@@ -305,17 +305,33 @@ test('unprotected-initializer: a function NOT named initialize is not flagged by
 
 // --- pins ----------------------------------------------------------------
 
-test('unprotected-initializer: onlyInitializing alone is NOT counted as protection (round 109)', () => {
-  // onlyInitializing is a lifecycle modifier for functions
-  // called DURING initialization; treating it as a guard
-  // here would hide a genuinely unprotected entry point
-  // behind an unusual pattern. Pinned as flagged.
-  const f = finding(contract(`
+test('unprotected-initializer: onlyInitializing alone IS counted as protection (round 180, overturns the round-109 pin)', () => {
+  // Round 109 pinned this as flagged: onlyInitializing was
+  // read as a lifecycle modifier for functions called DURING
+  // initialization, and treating it as a guard was thought
+  // to hide a genuinely unprotected entry point behind an
+  // unusual pattern. Round 180 overturns the pin on OZ
+  // semantics: onlyInitializing reverts on any direct
+  // external call (NotInitializing) — _initializing is true
+  // only while an initializer/reinitializer-guarded function
+  // executes — so an initialize() carrying it is not an
+  // entry point at all; it runs only nested inside a
+  // one-shot initializer call. The real-world shape is
+  // VaultBridgeTokenInitializer.initialize (Agglayer
+  // vault-bridge, round 180).
+  const result = run(contract(`
   function initialize(address next) external onlyInitializing {
     owner = next;
   }`));
-  assert.equal(f.evidence[0].function, 'initialize');
-  assert.deepEqual(f.evidence[0].modifiers, ['onlyInitializing']);
+  assert.equal(result.findings.length, 0);
+});
+
+test('unprotected-initializer: onlyInitializing + nonReentrant (the exact VaultBridgeTokenInitializer shape, round 180)', () => {
+  const result = run(contract(`
+  function initialize(address next) external onlyInitializing nonReentrant {
+    owner = next;
+  }`));
+  assert.equal(result.findings.length, 0);
 });
 
 // --- envelope / errors ---------------------------------------------------

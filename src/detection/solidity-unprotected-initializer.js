@@ -43,12 +43,36 @@
 //     initialization semantics, and an unprotected
 //     function that (re)initializes state is a
 //     missing-authorization finding either way.
-//   - `onlyInitializing` on initialize() itself is not
-//     counted as protection (it is a lifecycle modifier
-//     for functions called DURING initialization, and
-//     treating it as a guard here would hide a
-//     genuinely unprotected entry point behind an
-//     unusual pattern).
+//   - `onlyInitializing` on initialize() itself IS counted as
+//     protection (round 180): OpenZeppelin `onlyInitializing`
+//     reverts on any direct external call (`NotInitializing`) —
+//     `_initializing` is true only while an
+//     `initializer`/`reinitializer`-guarded function executes —
+//     so an initialize() carrying only `onlyInitializing` is
+//     not an entry point at all. It can only run nested inside
+//     an `initializer`/`reinitializer`-guarded call, which is
+//     one-shot per version. The round-109 pin worried about
+//     hiding a genuinely unprotected entry point behind an
+//     unusual pattern; the r180 evidence overturns it: with OZ
+//     semantics there is no entry point to hide, because a
+//     direct call always reverts. The real-world shape is
+//     VaultBridgeTokenInitializer.initialize (Agglayer
+//     vault-bridge, round 180) — `external onlyInitializing
+//     nonReentrant` — reachable only via delegatecall from
+//     `__VaultBridgeToken_init` (internal, `onlyInitializing`)
+//     invoked from GenericVaultBridgeToken.initialize /
+//     VbETH.initialize (external, `initializer` modifier,
+//     one-shot). Residual risk, stated plainly: the check is
+//     name-based, like `onlyRecoverer` / `onlyOtherBridge` /
+//     `onlyEOA` in sol-guards.js — a contract defining its own
+//     non-OZ `onlyInitializing` with weaker semantics would be
+//     missed, because the detector cannot resolve the modifier
+//     body cross-file. The narrowing applies ONLY here, ONLY
+//     to a function named `initialize`: sol-guards.js still
+//     treats `onlyInitializing` as NOT an access-control guard,
+//     which is correct for general sensitive functions (it is
+//     not authorization, it is unreachability as an entry
+//     point).
 //   - the one-shot boolean-flag narrowing (round 179):
 //     `if (<bool state flag>) revert ...;` + `<flag> =
 //     true;` in the same body, check before set, IS
@@ -83,6 +107,12 @@ const { hasAccessControl } = require('./sol-guards.js');
 const DETECTOR_NAME = 'solidity-unprotected-initializer';
 const EXTERNAL_VISIBILITY = new Set(['external', 'public']);
 const INITIALIZER_MODIFIERS = new Set(['initializer', 'reinitializer']);
+// Round 180: `onlyInitializing` (OpenZeppelin Initializable)
+// excuses an initialize() — see the header note. A direct
+// external call always reverts (`NotInitializing`), so the
+// function is not an entry point; it runs only nested inside
+// an initializer/reinitializer-guarded (one-shot) call.
+const ONLY_INITIALIZING = 'onlyInitializing';
 const SOL_LANGUAGES = new Set(['solidity', 'sol']);
 
 // --- findings ------------------------------------------------------------
@@ -224,6 +254,13 @@ function analyzeSolidity(source) {
       if (!fn.body) continue;
       if (!EXTERNAL_VISIBILITY.has(fn.visibility)) continue;
       if ((fn.modifiers || []).some((m) => INITIALIZER_MODIFIERS.has(m))) continue;
+      // Round 180: `onlyInitializing` on initialize() itself
+      // is protection, not a missing guard — a direct call
+      // reverts under OZ Initializable, so the function is
+      // not an entry point (see the header note for the
+      // VaultBridgeTokenInitializer evidence and the
+      // name-based residual risk).
+      if ((fn.modifiers || []).includes(ONLY_INITIALIZING)) continue;
       // The guard check gets the contract context (round
       // 128): a modifier whose body is itself guarded, or
       // a call to a known-guarded internal auth helper,

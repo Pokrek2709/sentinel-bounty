@@ -816,3 +816,49 @@ test('parser: malformed new shapes still fail loudly (round 156)', () => {
     (error) => error instanceof SolParseError,
   );
 });
+
+test('parser: function type with visibility qualifier parses (round 180)', () => {
+  // The exact VaultBridgeToken.sol:402 shape — a
+  // `function(address, uint256) internal` callback passed
+  // as a parameter. Before the fix the whole file failed
+  // to parse (`expected ')' after parameters but found
+  // "internal"`) and all 13 detectors errored on it.
+  const ast = parse(`
+    contract C {
+      function _deposit(
+        function(address, uint256) internal receiveUnderlyingToken,
+        uint256 assets,
+        uint32 destinationNetworkId
+      ) internal returns (uint256 shares) {
+        return assets;
+      }
+    }
+  `);
+  const fn = ast.body[0].functions[0];
+  assert.equal(fn.name, '_deposit');
+  assert.deepEqual(
+    fn.params.map((p) => p.name),
+    ['receiveUnderlyingToken', 'assets', 'destinationNetworkId'],
+  );
+  assert.equal(fn.params[0].type, 'function');
+});
+
+test('parser: function type with external, mutability, and returns parses (round 180)', () => {
+  const ast = parse(`
+    contract C {
+      function g(function(uint256) external pure returns (bool) cb) external returns (bool) {
+        return cb(1);
+      }
+      function h() internal returns (function(uint256) internal) {
+        return _cb;
+      }
+      function(uint256) internal _cb;
+    }
+  `);
+  const fns = ast.body[0].functions;
+  assert.equal(fns[0].params[0].name, 'cb');
+  assert.equal(fns[0].params[0].type, 'function');
+  assert.equal(fns[1].name, 'h');
+  assert.deepEqual(ast.body[0].stateVars.map((v) => v.name), ['_cb']);
+  assert.equal(ast.body[0].stateVars[0].typeText, 'function');
+});

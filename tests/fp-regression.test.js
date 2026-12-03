@@ -3,8 +3,10 @@
 // Minimal reproductions of the detector findings dismissed as false
 // positives in the Track C audits (Merkl r129: 8, Ethena r138: 4,
 // Symbiotic r134: 10, Coinbase r178: 4 of 7 — patterns 23, 24, 25,
-// Coinbase r179: 2 of 15 — patterns 26, 27;
-// the other r178 findings and the other 13 r179 findings are
+// Coinbase r179: 2 of 15 — patterns 26, 27, Agglayer r180: 4 of 16 —
+// patterns 28, 29, 30, 31;
+// the other r178 findings, the other 13 r179 findings, and the
+// other 12 r180 findings are
 // permissionless-by-design entries with no detector change, so they
 // have no fixture). One fixture per pattern
 // in tests/fixtures/fp-corpus/ (patterns 14 and 15 share one fixture —
@@ -22,7 +24,9 @@
 //     01, 02, 05, 06, 09, 10, 16, 17, 18, and 20, plus the round-175
 //     access-control narrowing, patterns 11 and 12, plus the round-178
 //     narrowings, patterns 24 and 25, plus the round-179
-//     unprotected-initializer narrowing, pattern 26. Pattern 19 went back
+//     unprotected-initializer narrowing, pattern 26, plus the
+//     round-180 unprotected-initializer narrowing, pattern 28.
+//     Pattern 19 went back
 //     to known limitation in the round-163 second pass: a bare `-=`
 //     on the caller's own slot also forgives the caller's own debt,
 //     and the withdrawal shape needs a payout-aware rule.)
@@ -94,9 +98,14 @@ const CASES = [
   // Coinbase (r179) — 2 patterns covering 2 findings
   ['26', '26-unprotected-initializer-one-shot-flag.sol', 'solidity-unprotected-initializer', 'initialize', 'suppressed'],
   ['27', '27-tx-origin-permissioned-initialize.sol', 'solidity-tx-origin', 'initialize', 'known limitation'],
+  // Agglayer (r180) — 4 patterns covering 4 findings
+  ['28', '28-unprotected-initializer-only-initializing.sol', 'solidity-unprotected-initializer', 'initialize', 'suppressed'],
+  ['29', '29-access-control-ger-update-exit-root.sol', 'solidity-access-control', 'updateExitRoot', 'known limitation'],
+  ['30', '30-access-control-manager-on-sequence-batches.sol', 'solidity-access-control', 'onSequenceBatches', 'known limitation'],
+  ['31', '31-cross-function-reentrancy-one-shot-initialize.sol', 'solidity-cross-function-reentrancy', 'claimAsset', 'known limitation'],
 ];
 
-test('fp-corpus: the fixture directory holds exactly the 26 expected files', () => {
+test('fp-corpus: the fixture directory holds exactly the 30 expected files', () => {
   const expected = [...new Set(CASES.map((c) => c[1]))].sort();
   const actual = fs.readdirSync(FIXTURE_DIR).filter((f) => f.endsWith('.sol')).sort();
   assert.deepEqual(actual, expected);
