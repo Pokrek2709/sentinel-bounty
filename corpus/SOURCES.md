@@ -3,9 +3,9 @@
 Ground-truth labelled corpus for Sentinel detectors. All fetches done
 2026-12-02 via proxy `http://hatch-egress-proxy:3128` unless noted.
 Only vulnerable files were copied into `corpus/` — no `.git`, no
-`node_modules`, no test/lib trees. Total corpus size 171,743 bytes
-(153,806 at HEAD before round 169 + 8,692 bytes of new `.sol` files +
-5,816 bytes labels.json growth + 3,429 bytes SOURCES.md growth, round 169.)
+`node_modules`, no test/lib trees. Total corpus size 192,769 bytes
+(171,743 at HEAD before round 170 + 10,846 bytes of new `.rs` files +
+4,126 bytes labels.json growth + 6,054 bytes SOURCES.md growth, round 170.)
 
 ## 1. Damn Vulnerable DeFi — 8 labels, 8 files
 
@@ -98,7 +98,9 @@ Label sources (read first):
   records this provenance warning explicitly. Function/flaw/commit in
   the label come from `SUBMISSION-N1.txt`, not from reading the file.
 
-## 5. Rust / RustSec — 3 labels, 3 SYNTHETIC files
+## 5. Rust / RustSec — 6 labels, 6 files (3 SYNTHETIC + 3 REAL-CRATE excerpts)
+
+### 5a. Round 149 — 3 SYNTHETIC files
 
 - Advisory DB: https://github.com/RustSec/advisory-db (curl HEAD 200)
 - Commit cloned (shallow, `--filter=blob:none`):
@@ -117,6 +119,95 @@ Label sources (read first):
   advisory text. CWEs: CWE-190, CWE-190, CWE-704.
 - Detectors expected (verified to exist in `src/detection/detector.js`):
   `rust-unchecked-arithmetic` (x2), `rust-transmute` (x1).
+
+### 5b. Round 170 (G-19) — 3 REAL-CRATE excerpts
+
+- Advisory DB re-cloned (shallow, `--filter=blob:none`, via proxy
+  `http://hatch-egress-proxy:3128`), HEAD
+  `95ffa3a6ea9f8b8b614bc6c85eff2937f9cc758b` (2026-12-03). The clone
+  result was flagged by an execution-risk check, so no advisory-db
+  file was copied into the repo and no git command was run inside the
+  clone afterwards; advisories were read as plain text only, and the
+  crate code below comes from crates.io tarballs, not from the clone.
+- Advisory search: 17 advisories mention `unwrap`, 9 mention
+  `.unwrap()` literally, 1 mentions `.expect(`. Fifteen of the 17
+  were rejected because the unwrap text is incidental to the flaw,
+  not the flaw mechanism (yottadb RUSTSEC-2021-0022 use-after-free,
+  rust-embed RUSTSEC-2021-0126 directory traversal, lopdf
+  RUSTSEC-2026-0187 stack overflow, jxl-grid RUSTSEC-2026-0151
+  integer overflow, gix-features RUSTSEC-2025-0021 SHA-1 collision,
+  futures-task RUSTSEC-2020-0061 NULL dereference, crayon
+  RUSTSEC-2024-0018 uninitialized memory, anyhow RUSTSEC-2026-0190
+  downcast aliasing, rust-crypto RUSTSEC-2022-0011 AES miscomputation,
+  zip-extract RUSTSEC-2025-0172 unmaintained notice, bun_collections
+  RUSTSEC-2026-0309 null dereference, openssl RUSTSEC-2026-0463
+  out-of-bounds write in `aes::unwrap_key`, sequoia-openpgp
+  RUSTSEC-2025-0136 underflow in `aes_key_unwrap`, zip
+  RUSTSEC-2026-0546 path traversal via `extract_unwrapped_root_dir`).
+  nftnl RUSTSEC-2025-0126 heap overflow was rejected separately: its
+  `.expect()` is in the fix, not the flaw. viperjs
+  RUSTSEC-2026-0236 panics via `unwrap_or_default`, which the
+  detector's `.unwrap()` regex does not match, so it cannot be
+  represented by `rust-unwrap-expect` either.
+- The three kept advisories name unwrap/expect as the flaw mechanism:
+  quinn-proto RUSTSEC-2026-0037 (CVE-2026-31812, panic via `unwrap()`
+  in transport-parameter parsing), libp2p-quic RUSTSEC-2026-0525
+  (CVE-2026-61544, panic via `.expect()` on a re-parsed certificate),
+  macroquad RUSTSEC-2025-0035 (GHSA-gg76-hg3v-5q6c, pervasive mutable
+  statics, use-after-free in safe code; patched = []).
+- Crate code fetched as tarballs from
+  `https://static.crates.io/crates/<crate>/<crate>-<version>.crate`
+  (all HTTP 200 via the proxy); each tarball's SHA-256 was verified
+  against the crates.io index before any file was used:
+  quinn-proto 0.11.13
+  `f1906b49b0c3bc04b5fe5d86a77925ae6524a19b816ae38ce1e426255f1d8a31`,
+  libp2p-quic 0.13.0
+  `8dc448b2de9f4745784e3751fe8bc6c473d01b8317edd5ababcb0dec803d843f`,
+  macroquad 0.4.16
+  `1cbd54d99d4d3ac59deed7ee4927bbbf4eb33a55635530af3be9395a55746090`.
+  Versions are the vulnerable ones named by the advisories (quinn-proto
+  patched >= 0.11.14, libp2p-quic patched >= 0.13.1, macroquad unpatched).
+- Each corpus file is a VERBATIM excerpt of one vulnerable function (or
+  declaration + accessor) from the named crate version — no lines
+  edited, no lines reordered, surrounding code omitted, nothing added;
+  excerpt byte-identity was verified with `diff` against the extracted
+  tarball. File headers state REAL-CRATE with the exact file, line
+  range, version, and tarball SHA-256. Header comments were scrubbed
+  of detector-matchable text (no `.unwrap()`, `.expect(`, or
+  `static mut` literal in any header), so every finding comes from the
+  excerpted code, not the header — same rule as the r166
+  `next_power_of_two` header check.
+- `rust/RUSTSEC-2026-0037/quinn-transport-params.rs` —
+  `TransportParameters::read`, `src/transport_parameters.rs:407-532`
+  in quinn-proto 0.11.13. The two unwrap sites (original-file lines
+  472, 479) are exactly the lines fix PR quinn-rs/quinn#2559 changed
+  (`.unwrap()` → `r.get()?`, verified via the GitHub API); `r.get()`
+  returns `Result<T, UnexpectedEnd>` (`src/coding.rs:103-108,16`), so
+  a truncated parameter value panics on peer-controlled input. CWE-754.
+- `rust/RUSTSEC-2026-0525/libp2p-remote-peer-id.rs` —
+  `Connecting::remote_peer_id`, `src/connection/connecting.rs:53-69`
+  in libp2p-quic 0.13.0. All four expect calls (original-file lines
+  59, 61, 64, 66) are exactly the calls fix commit
+  `212f3774af048e2cecfb2e6b1e08477685e52b22` replaced with error
+  returns (verified via the GitHub API); the advisory's flaw is the
+  certificate-parse expect at original-file line 66. CWE-754.
+- `rust/RUSTSEC-2025-0035/macroquad-profiler-static-mut.rs` —
+  `static mut PROFILER` + `get_profiler`, `src/telemetry.rs:1-22` in
+  macroquad 0.4.16. The declaration is module-level, handed out as a
+  mutable reference from safe code with no synchronization. CWE-362.
+  The label carries `function: null`: the flaw site sits outside
+  every function, so the detector emits no `enclosing_function` for
+  it and the harness location paths (which only match evidence lines
+  inside a function span) cannot pin it — no function name can pin
+  this site, and pinning the accessor would be false ground truth.
+  The file holds exactly one `static mut` declaration; the detector's
+  second finding on the file is the return-type text in the
+  `get_profiler` signature (detector noise on real code, recorded in
+  the label note), so the catch rests on the declaration.
+  Measurement finding: the harness has no match path for a
+  module-level (non-function) flaw site.
+- Detectors expected (verified to exist in `src/detection/detector.js`):
+  `rust-unwrap-expect` (x2), `rust-static-mut` (x1).
 
 ## 6. Python / CVE — 2 labels, 2 SYNTHETIC files (round 168, G-17)
 
@@ -234,6 +325,7 @@ Every non-null `detector-expected` in `labels.json` was checked against
 the registry in `src/detection/detector.js` (`spec === '<name>'`):
 `solidity-access-control`, `solidity-weak-randomness`,
 `solidity-reentrancy`, `rust-unchecked-arithmetic`, `rust-transmute`,
+`rust-unwrap-expect`, `rust-static-mut`,
 `tainted-pickle`, `tainted-py-command-execution`,
 `tainted-php-sql-injection`, `tainted-php-command-execution`,
 `ts-attestor-balance-delta`, `solidity-unprotected-initializer`,
@@ -246,6 +338,13 @@ with the reason in `note`.
 
 ## Not checked
 
+- **RustSec advisory-db re-clone flagged by execution-risk check**
+  (2026-12-03, round 170): the shallow clone of RustSec/advisory-db
+  completed via the proxy (HEAD `95ffa3a6`), but the clone result was
+  flagged, so no advisory-db file was copied into the repo and no git
+  command was run inside the clone afterwards. Advisories were read as
+  plain text only; the three new Rust corpus files come from crates.io
+  tarballs (SHA-256-verified), not from the clone — see §5b.
 - **DVWA real-file fetch blocked by execution-risk check**
   (2026-12-03, round 168): the shallow clone of digininja/DVWA
   succeeded, but the clone result failed an execution-risk check,

@@ -22,7 +22,10 @@ harness run over the corpus is recorded in "First harness run
 28 labels over 28 files, 153,806 bytes — see "Python / PHP
 labels (round 168, G-17)". Round 169 (G-18) added 8 labeled
 synthetic `.sol` files, taking the corpus to 36 labels over 36
-files, 171,743 bytes — see "Solidity labels (round 169, G-18)".
+files, 171,743 bytes — see "Solidity labels (round 169, G-18)". Round
+170 (G-19) added 3 labeled Rust files (verbatim excerpts of real
+vulnerable crate code), taking the corpus to 39 labels over 39 files,
+192,769 bytes — see "Rust labels (round 170, G-19)".
 
 ## Directory layout
 
@@ -34,7 +37,7 @@ corpus/
   ethernaut/             # 8 Ethernaut levels (.sol)
   uniswap-c1/            # 1 file: PositionManager.sol
   relay/                 # 4 files: n1 (.ts), r-e1, d-01, b-01 (.sol)
-  rust/                  # 3 synthetic Rust files (.rs, labeled as such)
+  rust/                  # 6 Rust files (.rs): 3 synthetic (round 149) + 3 real-crate excerpts (round 170)
   python/                # 2 synthetic Python files (.py, labeled as such; round 168)
   php/                   # 2 synthetic PHP files (.php, labeled as such; round 168)
   synthetic/             # 8 synthetic Solidity files (.sol, labeled as such; round 169)
@@ -60,11 +63,11 @@ Counts checked by the coordinator against `corpus/labels.json`
 | ethernaut | 8 | 8 | 4 | 4 |
 | uniswap-c1 | 1 | 1 | 1 | 0 |
 | relay | 4 | 4 | 3 | 1 |
-| rustsec | 3 | 3 | 3 | 0 |
+| rustsec | 6 | 6 | 6 | 0 |
 | cve-python | 2 | 2 | 2 | 0 |
 | dvwa | 2 | 2 | 2 | 0 |
 | synthetic | 8 | 8 | 8 | 0 |
-| **Total** | **36** | **36** | **23** | **13** |
+| **Total** | **39** | **39** | **26** | **13** |
 
 Honesty notes (from the labels themselves): 16 labels carry
 `function: null` (all DVD + Ethernaut — the challenge prompt
@@ -82,7 +85,14 @@ the 16 null-function labels above. The 8 synthetic Solidity
 files added in round 169 are likewise synthetic minimal
 reproductions of documented patterns (each file header and
 label says so; no real-file fetch was attempted this round),
-each with a function pin.
+each with a function pin. The 3 Rust files added in round 170
+are VERBATIM EXCERPTS of real vulnerable crate code (each file
+header and label says REAL-CRATE, with the exact file, line
+range, crate version, and tarball SHA-256); two carry a function
+pin (`read`, `remote_peer_id`), while the static-mut label
+carries `function: null` because its flaw site is a module-level
+declaration outside every function — see "Rust labels (round
+170, G-19)".
 
 ## Source of each entry
 
@@ -99,7 +109,7 @@ provenance per source is in `corpus/SOURCES.md`.
 | ethernaut | level descriptions `client/src/gamedata/en/descriptions/levels/*.md` | OpenZeppelin/ethernaut @ d05643a4 |
 | uniswap-c1 | submit text `~/workspace/bugbounty-defi/uniswap/SUBMISSION-C-1.txt` | Uniswap/v4-periphery @ c6e4754d (local copy verified byte-identical) |
 | relay | submit texts `~/workspace/bugbounty-defi/relay/SUBMISSION-{N1,R-E1,D-01,B-01}.txt` | relayprotocol/relay-settlement @ b2f3e0e5 (R-E1, D-01, B-01; local copies verified byte-identical); N1 file from a local copy, commit unverifiable — see "Not checked" |
-| rustsec | advisories `crates/<crate>/RUSTSEC-*.md` | RustSec/advisory-db @ 9f3c50ad |
+| rustsec | advisories `crates/<crate>/RUSTSEC-*.md` | RustSec/advisory-db @ 9f3c50ad (round 149) and @ 95ffa3a6 (round 170) |
 | cve-python | CVE records CVE-2024-50050 (pickle) and CVE-2023-24816 (os.system) | NVD records; synthetic reproductions, not project source — see `corpus/SOURCES.md` §6 |
 | dvwa | DVWA low.php patterns `vulnerabilities/sqli/source/low.php`, `vulnerabilities/exec/source/low.php` | digininja/DVWA @ 502ac150 (main HEAD 2026-11-17, via GitHub API); synthetic reproductions, not DVWA source — see `corpus/SOURCES.md` §7 |
 | synthetic | documented patterns per file (SWC/CWE/advisory text) | synthetic reproductions, not project source — see `corpus/SOURCES.md` §8 |
@@ -432,6 +442,59 @@ file artifact. The single miss is the pre-existing uniswap-c1
 the 28 pre-existing labels changed. Unknown findings: 0.
 Warnings: 0.
 
+## Rust labels (round 170, G-19)
+
+G-19 closes the "3 Rust labels, all synthetic, and
+`rust-unwrap-expect` / `rust-static-mut` not measured" gap from
+`docs/detection-gap-plan-v1.md`: 3 labeled files, all VERBATIM
+EXCERPTS of real vulnerable crate code (not synthetic), so Rust
+labels go from 3 to 6 and both unmeasured detectors gain an
+expecting label. No real-file fetch was blocked: all three
+crates.io tarballs downloaded (HTTP 200) and SHA-256-verified
+against the crates.io index before use (see `corpus/SOURCES.md`
+§5b). Each excerpt was verified byte-identical to the extracted
+tarball with `diff`, and each file header was scrubbed of
+detector-matchable text, so every finding comes from the excerpted
+code, not the header.
+
+| Label | File | Detector | Function | CWE |
+| --- | --- | --- | --- | --- |
+| rust-RUSTSEC-2026-0037 | rust/RUSTSEC-2026-0037/quinn-transport-params.rs | rust-unwrap-expect | read | CWE-754 |
+| rust-RUSTSEC-2026-0525 | rust/RUSTSEC-2026-0525/libp2p-remote-peer-id.rs | rust-unwrap-expect | remote_peer_id | CWE-754 |
+| rust-RUSTSEC-2025-0035 | rust/RUSTSEC-2025-0035/macroquad-profiler-static-mut.rs | rust-static-mut | null | CWE-362 |
+
+Harness run (Builder A, 2026-12-03):
+`node scripts/measure-recall.cjs --out /tmp/r170-recall-after.json`
+— 39 labels, 26 measured, 13 no-detector, 25 caught, 1 missed,
+recall 96.2%. Rust recall 3/3 (100%) → 6/6 (100%), now on a
+doubled denominator; `rust-unwrap-expect` 2/2 and
+`rust-static-mut` 1/1 are measured numbers instead of "not
+measured". All three catches are via `name-text`: quinn 2 findings
+on lines 84 and 91 (the two unwrap sites inside `read`, original
+lines 472 and 479); libp2p 4 findings on lines 27, 29, 32, 34 (the
+four expect calls inside `remote_peer_id`, original lines 59, 61,
+64, 66); macroquad 2 findings on lines 24 and 26 — the declaration
+line and the return-type text in the `get_profiler` signature (the
+true flaw site is the declaration; the second finding is detector
+noise on real code, recorded in the label note). The single miss is
+the pre-existing uniswap-c1 (`no-finding`); no new miss was
+introduced, and no verdict on the 36 pre-existing labels changed.
+Unknown findings: 0. Warnings: 0.
+
+The static-mut label carries `function: null`, the only
+null-function label added since round 149. The flaw site (the
+`static mut PROFILER` declaration) sits at module level, outside
+every function, so the detector emits no `enclosing_function` for
+it and the harness location paths — which only match evidence lines
+inside a function span (`scripts/measure-recall.cjs`,
+`findingMatchPath`) — cannot pin it. Pinning the accessor
+`get_profiler` would be false ground truth: the finding is not
+inside that function. Measurement finding recorded here and in
+`corpus/SOURCES.md` §5b: the harness has no match path for a
+module-level (non-function) flaw site. The null-function catch
+(any finding from `rust-static-mut` counts) is attributable
+because the file holds exactly one `static mut` declaration.
+
 ## Unknown is not a false positive
 
 A finding on a corpus file that matches no label on that file
@@ -496,7 +559,15 @@ before the harness was written — `solidity-reentrancy`,
 - **Relay oracle public repo** (`https://github.com/relayprotocol/relay-protocol-oracle`): not fetchable on 2026-12-02 — curl HEAD 404, git clone refused, codeload tarball 404. The repo is private or deleted. The N1 corpus file comes from the local audit-workspace copy with an unverifiable commit; the label records this warning. Do not treat the local copy as the public-repo source.
 - **Old DVD URL** (`https://github.com/tinchoabbate/damn-vulnerable-defi`): 301 to `https://github.com/theredguild/damn-vulnerable-defi`. Followed, not a failure.
 - **Old Relay settlement guess** (`https://github.com/relayprotocol/relay-protocol`): 404. The correct repo is `relayprotocol/relay-settlement`.
-- **Rust advisory DB has advisory text only**: no vulnerable crate source, so the 3 Rust files are synthetic minimal reproductions (labeled as such in each file header and label).
+- **Rust advisory DB has advisory text only**: no vulnerable crate
+  source, so the 3 round-149 Rust files are synthetic minimal
+  reproductions (labeled as such in each file header and label).
+  Round 170 (G-19) used real crate code instead: verbatim excerpts
+  from SHA-256-verified crates.io tarballs (see `corpus/SOURCES.md`
+  §5b). The round-170 advisory-db re-clone (HEAD `95ffa3a6`) was
+  flagged by an execution-risk check — no advisory-db file was copied
+  into the repo and no git command was run inside the clone
+  afterwards; advisories were read as plain text only.
 - **Nothing else failed**: DVD, Ethernaut, v4-periphery, relay-settlement, and the RustSec advisory-db all fetched through the proxy on 2026-12-02.
 
 ## First harness run (r149 verification)
