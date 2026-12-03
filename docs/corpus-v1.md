@@ -44,7 +44,15 @@ the corpus to 40 labels over 39 files, 202,141 bytes — see
 finding, `modifyLiquidities`, as TRUE POSITIVE (Foundry PoC 4/4),
 adding a second label for the same file, taking the corpus to 41
 labels over 39 files, 204,398 bytes — see "modifyLiquidities verdict
-(round 176)". Recall 100% (29/29), unknown 0.
+(round 176)". Recall 100% (29/29), unknown 0. Round 182 (G-22) set
+`detector-expected` for 5 labels (no new file, no new label) —
+`dvd-truster` and `dvd-climber-timelock` to
+`solidity-arbitrary-call`, `ethernaut-dex` to
+`solidity-spot-price`, `dvd-unstoppable` to
+`solidity-strict-balance-equality`, `ethernaut-king` to
+`solidity-push-payment-dos` — taking the corpus to 41 labels
+over 39 files, 208,207 bytes, recall 100% (34/34), unknown 0,
+no-detector 7 — see "Round-182 detectors (round 182, G-22)".
 
 ## Directory layout
 
@@ -73,20 +81,20 @@ mini `labels.json`, used by `tests/measure-recall.test.js`).
 ## Label counts
 
 Counts checked by the coordinator against `corpus/labels.json`
-(40 labels, every `file` present, every non-null
+(41 labels, every `file` present, every non-null
 `detector-expected` in the detector registry).
 
 | Source | Labels | Files | Measured (detector-expected set) | No-detector |
 | --- | --- | --- | --- | --- |
-| damn-vulnerable-defi | 8 | 8 | 0 | 8 |
-| ethernaut | 8 | 8 | 4 | 4 |
-| uniswap-c1 | 1 | 1 | 1 | 0 |
+| damn-vulnerable-defi | 8 | 8 | 3 | 5 |
+| ethernaut | 8 | 8 | 6 | 2 |
+| uniswap-c1 | 2 | 1 | 2 | 0 |
 | relay | 5 | 4 | 5 | 0 |
 | rustsec | 6 | 6 | 6 | 0 |
 | cve-python | 2 | 2 | 2 | 0 |
 | dvwa | 2 | 2 | 2 | 0 |
 | synthetic | 8 | 8 | 8 | 0 |
-| **Total** | **40** | **39** | **28** | **12** |
+| **Total** | **41** | **39** | **34** | **7** |
 
 Honesty notes (from the labels themselves): 16 labels carry
 `function: null` (all DVD + Ethernaut — the challenge prompt
@@ -622,6 +630,87 @@ is NOT yet checked against the detector registry — the
 records it as pending. If Builder A registers the detector
 under a different name, the label needs a rename to that name
 before the numbers above can be measured.
+
+## Round-182 detectors (round 182, G-22)
+
+G-22 moves from notes to detectors for the 5 most realistic
+no-detector labels: 4 new detectors, 5 label changes on
+existing files — no new corpus file was copied and no label
+was added. The `detector-expected` of each label changes
+from null to the new detector; `function` stays null (the
+challenge prompt names no exact function), CWE and flaw text
+unchanged. Each detector was verified against the labeled
+file itself (not a fixture alone) before labeling.
+
+| Label | File | Detector | CWE |
+| --- | --- | --- | --- |
+| dvd-truster | damn-vulnerable-defi/truster/TrusterLenderPool.sol | solidity-arbitrary-call | CWE-470 |
+| dvd-climber-timelock | damn-vulnerable-defi/climber/ClimberTimelock.sol | solidity-arbitrary-call | CWE-470 |
+| ethernaut-dex | ethernaut/dex/Dex.sol | solidity-spot-price | CWE-829 |
+| dvd-unstoppable | damn-vulnerable-defi/unstoppable/UnstoppableVault.sol | solidity-strict-balance-equality | CWE-754 |
+| ethernaut-king | ethernaut/king/King.sol | solidity-push-payment-dos | CWE-400 |
+
+- **dvd-truster** (`flashLoan` :28): `target.functionCall(data)`
+  with both target and calldata as parameters, no access
+  control (`nonReentrant` is not a guard). The detector
+  flags the call site once.
+- **dvd-climber-timelock** (`execute` :91):
+  `targets[i].functionCallWithValue(dataElements[i],
+  values[i])` with caller-supplied arrays, no access
+  control — and the readiness check runs AFTER the calls.
+  The detector flags the call site once.
+- **ethernaut-dex** (`getSwapPrice` :33): the price is the
+  ratio of the contract's own balances,
+  `(amount * IERC20(to).balanceOf(address(this))) /
+  IERC20(from).balanceOf(address(this))`. The detector
+  flags the division once.
+- **dvd-unstoppable** (`flashLoan` :85):
+  `if (convertToShares(totalSupply) != balanceBefore)
+  revert InvalidBalance();` where `balanceBefore` is
+  `totalAssets()` (`asset.balanceOf(address(this))`).
+  The detector flags the guard once.
+- **ethernaut-king** (`receive` :17):
+  `payable(king).transfer(msg.value)` then `king =
+  msg.sender` — `king` is a stored address any caller
+  can become, and the transfer reverts when the new
+  king refuses ETH. The detector flags the transfer
+  once.
+
+Harness run (coordinator, 2026-12-04, post-change):
+`node scripts/measure-recall.cjs --out
+~/workspace/sentinel-bounty/r182-recall-final.json` — 41
+labels, 34 measured, 7 no-detector, 34 caught, 0 missed,
+recall 100.0% (34/34). Per detector the four new
+detectors score 2/2, 1/1, 1/1, 1/1. Unknown findings: 0.
+Warnings: 0. FP sweep post-change:
+`node scripts/measure-fp.cjs --out
+~/workspace/sentinel-bounty/r182-fp-final.json` — 118
+files, 54 detectors, 6,372 invocations, 24 findings
+(0.38 per 100 invocations), unchanged from the
+pre-change baseline (24 findings) — zero new findings
+from the four new detectors, each also 0 findings on
+its own per-detector sweep (118 invocations, 0
+skipped). Audit sweep post-change (28 files from
+r177–r180 x 4 new detectors, 112 invocations): 0
+findings, 0 skipped.
+
+The 7 remaining no-detector labels are recorded with
+evidence in `docs/detection-gap-plan-v1.md` (F-04):
+`dvd-naive-receiver` (its file does not parse under
+the subset parser — slice syntax at :88 — and the
+shape is indistinguishable from legitimate ERC3156
+pull-repayment), `dvd-side-entrance` (a balance-check
+repayment rule has no clean negative — balance reads
+are ordinary guards in audited code, and the flaw is
+the conjunction with a self-crediting `deposit()`), `dvd-selfie-pool` /
+`dvd-selfie-governance` (the `getVotes` gate shape
+needs same-file helper resolution not yet built),
+`dvd-climber-vault` (sound access control in
+isolation — the flaw lives in the timelock),
+`ethernaut-delegation` (proxy-indistinguishable:
+the shape is every proxy's fallback), and
+`ethernaut-force` (the labeled file is an empty
+contract — there is no code to flag).
 
 ## DVD flaw-shape notes (round 173, G-22)
 

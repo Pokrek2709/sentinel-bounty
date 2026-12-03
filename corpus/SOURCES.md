@@ -1,12 +1,12 @@
-# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169; digest-scope label added round 171); fee-cap label changed round 172; DVD flaw-shape notes added round 173; uniswap-c1 caught round 174; modifyLiquidities verdict round 176
+# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169; digest-scope label added round 171); fee-cap label changed round 172; DVD flaw-shape notes added round 173; uniswap-c1 caught round 174; modifyLiquidities verdict round 176; round-182 detector labels (G-22)
 
 Ground-truth labelled corpus for Sentinel detectors. All fetches done
 2026-12-02 via proxy `http://hatch-egress-proxy:3128` unless noted.
 Only vulnerable files were copied into `corpus/` — no `.git`, no
-`node_modules`, no test/lib trees. Total corpus size 204,398 bytes
+`node_modules`, no test/lib trees. Total corpus size 208,207 bytes
 (196,236 at HEAD before round 172 + 74 bytes labels.json growth +
 2,558 bytes SOURCES.md growth, round 172; + 2,194 bytes labels.json growth +
-421 bytes SOURCES.md growth, round 173; + 556 bytes labels.json growth + 102 bytes SOURCES.md growth, ; + 2,154 bytes labels.json growth + 103 bytes SOURCES.md growth, round 176.)
+421 bytes SOURCES.md growth, round 173; + 556 bytes labels.json growth + 102 bytes SOURCES.md growth, ; + 2,154 bytes labels.json growth + 103 bytes SOURCES.md growth, round 176; + 2,573 bytes labels.json growth + 1,236 bytes SOURCES.md growth, round 182.)
 
 ## 1. Damn Vulnerable DeFi — 8 labels, 8 files
 
@@ -155,6 +155,29 @@ Label sources (read first):
   recall run must be re-done by the coordinator after Builder
   A's detector lands and is registered. The FP sweep for the
   new detector is likewise pending.
+
+### 4e. Round-182 detector labels (round 182, G-22)
+
+- No new file was copied and no label was added: 5 labels change
+  `detector-expected` from null to a new round-182 detector —
+  `dvd-truster` and `dvd-climber-timelock` to
+  `solidity-arbitrary-call`, `ethernaut-dex` to
+  `solidity-spot-price`, `dvd-unstoppable` to
+  `solidity-strict-balance-equality`, `ethernaut-king` to
+  `solidity-push-payment-dos`.
+- Label sources unchanged (DVD v4 challenge files, Ethernaut
+  level files — see §1 and §2); `function` stays null, CWE and
+  flaw text unchanged.
+- Verification (coordinator, 2026-12-04): each new detector was
+  run against its labeled file before labeling — Truster
+  `flashLoan` 1 finding, ClimberTimelock `execute` 1 finding,
+  Dex `getSwapPrice` 1 finding, UnstoppableVault `flashLoan` 1
+  finding, King `receive` 1 finding — and the names are checked
+  against the detector registry (all four registered in
+  `src/detection/detector.js`, named in the CLI help and in
+  `SKILL.md`). Recall post-change: 34/34 (100%), no-detector 7.
+  FP sweep post-change: 24 findings, unchanged — zero new
+  findings from the four new detectors.
 
 ### 4b. Relay oracle N1 — public repo UNREACHABLE (see Not checked)
 

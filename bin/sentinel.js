@@ -128,7 +128,7 @@ function usage() {
     '  sentinel report stats <report.json> [--json]',
     '  sentinel report render <report.json> --format markdown|json|html|csv|summary|jsonl [--out <file>]',
     '  sentinel report-diff <old-report.json> <new-report.json> [--format markdown|json] [--out <diff.md>]',
-    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|all-js|tainted-pickle|tainted-include|tainted-unserialize|tainted-py-command-execution|tainted-py-eval-exec|tainted-php-command-execution|tainted-php-file-upload|tainted-php-sql-injection|tainted-py-ssrf|tainted-php-path-traversal|solidity-unchecked-erc20-transfer|tainted-py-xpath|rust-unwrap-expect|rust-unsafe-block|rust-transmute|rust-static-mut|rust-unchecked-arithmetic|tainted-py-ldap|ts-attestor-balance-delta|solidity-digest-scope|solidity-fee-cap|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
+    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|all-js|tainted-pickle|tainted-include|tainted-unserialize|tainted-py-command-execution|tainted-py-eval-exec|tainted-php-command-execution|tainted-php-file-upload|tainted-php-sql-injection|tainted-py-ssrf|tainted-php-path-traversal|solidity-unchecked-erc20-transfer|tainted-py-xpath|rust-unwrap-expect|rust-unsafe-block|rust-transmute|rust-static-mut|rust-unchecked-arithmetic|tainted-py-ldap|ts-attestor-balance-delta|solidity-digest-scope|solidity-fee-cap|solidity-arbitrary-call|solidity-spot-price|solidity-strict-balance-equality|solidity-push-payment-dos|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
     '  sentinel verify-install [--state-dir <path>] [--skill-dir <path>] [--fix]',
     '',
     'The checker performs no network requests and does not invoke security tools.',
@@ -1861,6 +1861,34 @@ async function runDetect(args) {
   // bound into a payload that a signed entry returns
   // for signing (CWE-770), one finding per (entry,
   // builder, fee field), at the struct literal's line;
+  // `solidity-arbitrary-call` (round 182) is the fiftieth
+  // real detector and the FOURTEENTH SOLIDITY detector
+  // — it runs a separate analysis over the same subset
+  // AST, flagging an external call in an unguarded entry
+  // function whose target and calldata are both
+  // caller-chosen (CWE-470), one finding per call site,
+  // at the call's line;
+  // `solidity-spot-price` (round 182) is the fifty-first
+  // real detector and the FIFTEENTH SOLIDITY detector
+  // — it runs a separate analysis over the same subset
+  // AST, flagging a price computed as a ratio of the
+  // contract's own token balances for different tokens
+  // (CWE-829), one finding per division, at the
+  // division's line;
+  // `solidity-strict-balance-equality` (round 182) is the
+  // fifty-second real detector and the SIXTEENTH SOLIDITY
+  // detector — it runs a separate analysis over the same
+  // subset AST, flagging a revert guard that demands
+  // strict equality between the share supply and the
+  // contract's token balance (CWE-754), one finding per
+  // guard, at the comparison's line;
+  // `solidity-push-payment-dos` (round 182) is the
+  // fifty-third real detector and the SEVENTEENTH
+  // SOLIDITY detector — it runs a separate analysis over
+  // the same subset AST, flagging a `.transfer(...)` in
+  // an unrestricted payable function to a stored address
+  // any caller can become (CWE-400), one finding per
+  // call site, at the call's line;
   // a path loads a custom detector module
   // from inside the skill directory (refused with a named
   // DETECTOR_* error when it is missing, malformed, a

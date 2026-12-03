@@ -852,6 +852,24 @@ never restated as 0%.
 
 **Depends on.** None.
 
+**Round 182 — PARTIALLY CLOSED (5 of 8 DVD labels + 2 of 4
+Ethernaut labels now measured).** The round-182 design round
+built 4 detectors for the 5 most realistic no-detector labels
+(`solidity-arbitrary-call` for dvd-truster and
+dvd-climber-timelock, `solidity-spot-price` for
+ethernaut-dex, `solidity-strict-balance-equality` for
+dvd-unstoppable, `solidity-push-payment-dos` for
+ethernaut-king). Recall moves 29/29 → 34/34 (100%),
+no-detector 12 → 7, FP sweep 24 findings unchanged (zero
+new findings from the four detectors). The 7 labels that
+stay no-detector are recorded with evidence in F-04 below —
+each deferred for a stated, evidence-based reason, not for
+lack of trying: the naive-receiver file does not parse, the
+side-entrance shape would flag audited Aave code, the
+selfie shape needs helper resolution, the climber vault is
+sound in isolation, delegation is proxy-indistinguishable,
+and force is an empty contract.
+
 ## Follow-ups after G-22 (round 178)
 
 G-01–G-22 are all CLOSED. The items below are follow-ups recorded
@@ -963,6 +981,100 @@ pattern 32). The amount correspondence is NOT verified (the
 same limitation as R7), and a pull in the ENTRY with the op
 in the callee is still not covered — both pinned as known
 limitations.
+
+### F-04 — Remaining no-detector labels (deferred with evidence, round 182)
+
+**Evidence.** 7 labels stay no-detector after round 182,
+each deferred for a stated reason measured or read from
+the labeled file itself — see `docs/corpus-v1.md`,
+"Round-182 detectors (round 182, G-22)", and the
+detector docs for the shapes that DID land.
+
+- `dvd-naive-receiver`
+  (`NaiveReceiverPool.sol`): the file does not parse
+  under the subset parser — slice syntax
+  `msg.data[msg.data.length - 20:]` at :88 — so no
+  AST detector can be measured on it (a parser gap,
+  G-04/G-05 class, not a detector gap). The flaw
+  shape itself (a fixed fee pulled from a parameter
+  receiver) is indistinguishable from legitimate
+  ERC3156 pull-repayment, which the pool's own
+  `transferFrom(receiver, ...)` performs by design.
+- `dvd-side-entrance`
+  (`SideEntranceLenderPool.sol`): the flaw needs
+  cross-function reasoning — a balance-based
+  repayment check (`address(this).balance >=
+  balanceBefore`) PLUS a payable `deposit()` that
+  credits the caller's internal balance. A
+  balance-check-only rule has no clean negative to
+  stand on: balance reads are ordinary guards in
+  audited code (e.g. EthenaMinting :403,
+  `address(this).balance < amount`), and Aave v3
+  — the FP set's flash lender — verifies repayment
+  by pulling from the receiver
+  (`FlashLoanLogic._handleFlashLoanRepayment`),
+  not by balance, so a balance-check rule would
+  fire on the legitimate guard shape while missing
+  nothing it should catch. The flaw is the
+  CONJUNCTION with `deposit()`, which needs
+  cross-function reasoning the current detectors
+  do not do.
+- `dvd-selfie-pool` / `dvd-selfie-governance`
+  (`SelfiePool.sol`, `SimpleGovernance.sol`): the
+  gate is `getVotes` (current-block votes, not
+  `getPastVotes`) in the private helper
+  `_hasEnoughVotes`, called from `queueAction` — the
+  detector would need same-file helper resolution
+  (find the `getVotes` use in the helper, then the
+  privileged action in the caller). The pool file
+  itself carries no `getVotes` use, so it cannot be
+  caught by a governance-gate rule at all.
+- `dvd-climber-vault` (`ClimberVault.sol`): sound
+  access control in isolation — `withdraw` is
+  `onlyOwner` with amount and time limits,
+  `sweepFunds` is `onlySweeper`, upgrades are
+  `onlyOwner`. The flaw lives in `ClimberTimelock.execute`,
+  caught this round by `solidity-arbitrary-call`;
+  the vault is the victim, and no rule can flag
+  "the owner is a timelock that can be abused"
+  from this file alone.
+- `ethernaut-delegation` (`Delegation.sol`):
+  proxy-indistinguishable. `fallback()` forwards
+  `msg.data` via `delegatecall` to a stored
+  `delegate` — the exact shape of every UUPS,
+  transparent, and minimal proxy. A detector for
+  it flags every proxy in the FP set; telling
+  Delegation from a legitimate proxy needs the
+  callee's code, which is not in the file.
+- `ethernaut-force` (`Force.sol`): the labeled file
+  is an empty contract — there is no code to flag.
+  The flaw is the ABSENCE of code: ETH can be
+  forced in via `selfdestruct`. A detector can only
+  flag contracts that RELY on `address(this).balance
+  == 0`, and this file contains no such reliance.
+
+**Proposed direction.** Three separable design items,
+in order of realism: (1) a `getVotes`-gate rule with
+same-file helper resolution for the selfie pair
+(governance file only — the pool file stays
+unmeasurable by that rule); (2) a cross-function
+balance-check + self-crediting-deposit rule for
+side-entrance, gated on NOT flagging legitimate
+balance guards in the FP set (EthenaMinting :403 is
+the negative that decides it); (3) a
+slice-syntax parser extension (G-04/G-05 class) for
+the naive-receiver file, after which the fee-shape
+question still needs an answer. Delegation, force,
+and climber-vault stay deferred: no sound rule is
+known for any of the three, and building one would
+mean flagging proxies, empty contracts, or sound
+access control.
+
+**Done when (TARGET).** A design round records the
+rule, the label's `detector-expected` is set, recall
+is re-measured (34/34 must hold), and the FP sweep
+does not move. Until then the 7 labels stay
+no-detector, counted apart and never restated as 0%.
 
 ## Target summary
 

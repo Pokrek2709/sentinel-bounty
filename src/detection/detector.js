@@ -127,6 +127,10 @@ const solidityCrossFunctionReentrancyDetector = require('./solidity-cross-functi
 const solidityUncheckedErc20TransferDetector = require('./solidity-unchecked-erc20-transfer');
 const solidityDigestScopeDetector = require('./solidity-digest-scope');
 const solidityFeeCapDetector = require('./solidity-fee-cap');
+const solidityArbitraryCallDetector = require('./solidity-arbitrary-call');
+const soliditySpotPriceDetector = require('./solidity-spot-price');
+const solidityStrictBalanceEqualityDetector = require('./solidity-strict-balance-equality');
+const solidityPushPaymentDosDetector = require('./solidity-push-payment-dos');
 
 // The skill root: src/detection/detector.js sits two levels below it.
 const DEFAULT_SKILL_ROOT = path.resolve(__dirname, '..', '..');
@@ -551,6 +555,40 @@ function runDetector(detector, input, defaults) {
 //     copied without an upper bound into a payload
 //     that a signed entry returns for signing
 //     (CWE-770), source 'solidity-fee-cap'.
+//   - 'solidity-arbitrary-call' -> the fiftieth real
+//     detector (round 182), the FOURTEENTH SOLIDITY
+//     detector — it runs a separate analysis over the
+//     Solidity subset AST (sol-parser.js), NOT the
+//     JavaScript taint engine, flagging an external
+//     call in an unguarded entry function whose
+//     target and calldata are both caller-chosen
+//     (CWE-470), source 'solidity-arbitrary-call'.
+//   - 'solidity-spot-price' -> the fifty-first real
+//     detector (round 182), the FIFTEENTH SOLIDITY
+//     detector — it runs a separate analysis over the
+//     Solidity subset AST (sol-parser.js), NOT the
+//     JavaScript taint engine, flagging a price
+//     computed as a ratio of the contract's own
+//     token balances for different tokens
+//     (CWE-829), source 'solidity-spot-price'.
+//   - 'solidity-strict-balance-equality' -> the
+//     fifty-second real detector (round 182), the
+//     SIXTEENTH SOLIDITY detector — it runs a
+//     separate analysis over the Solidity subset AST
+//     (sol-parser.js), NOT the JavaScript taint
+//     engine, flagging a revert guard that demands
+//     strict equality between the share supply and
+//     the contract's token balance (CWE-754), source
+//     'solidity-strict-balance-equality'.
+//   - 'solidity-push-payment-dos' -> the fifty-third
+//     real detector (round 182), the SEVENTEENTH
+//     SOLIDITY detector — it runs a separate
+//     analysis over the Solidity subset AST
+//     (sol-parser.js), NOT the JavaScript taint
+//     engine, flagging a `.transfer(...)` in a
+//     payable function to a stored address any
+//     caller can become (CWE-400), source
+//     'solidity-push-payment-dos'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -607,6 +645,10 @@ function getDetector(spec, skillRoot) {
   if (spec === 'solidity-unchecked-erc20-transfer') return { detector: solidityUncheckedErc20TransferDetector, source: 'solidity-unchecked-erc20-transfer' };
   if (spec === 'solidity-digest-scope') return { detector: solidityDigestScopeDetector, source: 'solidity-digest-scope' };
   if (spec === 'solidity-fee-cap') return { detector: solidityFeeCapDetector, source: 'solidity-fee-cap' };
+  if (spec === 'solidity-arbitrary-call') return { detector: solidityArbitraryCallDetector, source: 'solidity-arbitrary-call' };
+  if (spec === 'solidity-spot-price') return { detector: soliditySpotPriceDetector, source: 'solidity-spot-price' };
+  if (spec === 'solidity-strict-balance-equality') return { detector: solidityStrictBalanceEqualityDetector, source: 'solidity-strict-balance-equality' };
+  if (spec === 'solidity-push-payment-dos') return { detector: solidityPushPaymentDosDetector, source: 'solidity-push-payment-dos' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');
