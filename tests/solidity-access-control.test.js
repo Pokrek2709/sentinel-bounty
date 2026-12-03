@@ -176,6 +176,42 @@ test('access-control: a bare _assertOnlyProxyAdminOrProxyAdminOwner() call is no
   assert.equal(result.findings.length, 0);
 });
 
+test('access-control: onlyEOA is not flagged (round 178)', () => {
+  // OP Stack StandardBridge.bridgeERC20 (StandardBridge.sol:194,
+  // op-contracts/v9.0.0) carries onlyEOA (defined :105-108:
+  // require(EOA.isSenderEOA())). EOA.isSenderEOA() is true iff
+  // msg.sender == tx.origin (or the sender is an EIP-7702
+  // delegated EOA), so onlyEOA is a caller-class restriction
+  // (EOAs only), on the same basis the list already accepts
+  // onlyWhitelisted. The finding it closes is a caller-funded
+  // deposit, so the funding is what makes it a false positive.
+  const result = run(contract(`
+  function bridgeERC20(address token, uint256 amount) external onlyEOA {
+    balances[msg.sender] += amount;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: bridgeERC20To without onlyEOA stays flagged (round 178)', () => {
+  // StandardBridge.bridgeERC20To (:217) carries NO onlyEOA, and
+  // no other guard: the entry forwards to _initiateBridgeERC20,
+  // which pulls from msg.sender and writes the deposits mapping.
+  // Adding onlyEOA to the guard list closes bridgeERC20 only;
+  // this sibling is permissionless by design and stays flagged,
+  // like sendMessage / relayMessage in the same audit.
+  const result = run(`contract StandardBridge {
+  mapping(address => mapping(address => uint256)) public deposits;
+  function bridgeERC20To(address localToken, address remoteToken, address to, uint256 amount, uint32 minGasLimit, bytes calldata extraData) public virtual {
+    _initiateBridgeERC20(localToken, remoteToken, msg.sender, to, amount, minGasLimit, extraData);
+  }
+  function _initiateBridgeERC20(address localToken, address remoteToken, address from, address to, uint256 amount, uint32 minGasLimit, bytes calldata extraData) internal {
+    deposits[localToken][remoteToken] += amount;
+  }
+}`);
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].evidence[0].function, 'bridgeERC20To');
+});
+
 test('access-control: require(msg.sender == owner) is not flagged (round 109)', () => {
   const result = run(contract(`
   function setOwner(address next) external {

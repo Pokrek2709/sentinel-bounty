@@ -100,6 +100,72 @@ inner comparison stays silent.
 - **`msg.sender` comparisons**: the correct check, never
   flagged.
 
+## Narrowing (round 178, revert-only deny-list)
+
+A `tx.origin == <address>` comparison that only gates
+a revert is a deny-list, not an authorization, and is
+now excused — this closes the limitation the round-177
+note below recorded as un-narrowed. The rule
+(`collectRevertOnlyTxOriginSites` in
+`src/detection/solidity-tx-origin.js`) excuses a
+comparison site only when ALL of these hold:
+
+- the operator is `==` (never `!=`);
+- `tx.origin` is a DIRECT operand of the comparison
+  (the left or right subtree IS the `tx.origin` member
+  expression, not nested inside an index or a call);
+- it sits in positive position in the test of an
+  `if` (an even number of `!` above it);
+- the `if` has NO `else` branch, and its consequent is
+  revert-only (a single `revert ...;`, with or without
+  braces).
+
+The shape can only exclude ONE principal (the compared
+address): falling through requires `tx.origin` NOT to
+be that address, which confers no privilege on any
+specific originator, so a contract the originator was
+tricked into calling gains nothing. The two real shapes
+are the OP Stack gas-estimation branches —
+`if (tx.origin == Constants.ESTIMATION_ADDRESS) {
+revert(...); }` (`CrossDomainMessenger.sol:277`, `:303`,
+`op-contracts/v9.0.0`) and the conjunct form
+`if (!success && tx.origin ==
+Constants.ESTIMATION_ADDRESS) revert ...;`
+(`OptimismPortal2.sol:635`, same signal).
+
+Deliberately still flagged (pinned by tests):
+
+- `if (tx.origin != owner) revert(...)` — falling
+  through requires `tx.origin == owner`: exactly the
+  phishing shape, an allow-list.
+- `if (!(tx.origin == owner)) revert(...)` — the same
+  allow-list under a negation.
+- `userSignatureWhitelist[tx.origin] == 0` in a
+  revert-only `if` — `tx.origin` nested inside an index
+  is a membership test on the originator (FP-corpus
+  pattern 03, Merkl `hasSigned` whitelist half), an
+  allow-list half, not a deny-list.
+- `if (tx.origin == owner) revert(...); else { ... }`
+  — an `else` branch means the comparison gates a
+  privileged branch too, so the rule stays out.
+- A consequent that does anything besides revert, a
+  `require(tx.origin == ...)` (passing the require IS
+  the authorization), and the nested
+  `((tx.origin == owner) == true)` shape (the finder
+  flags the outer comparison, which has no direct
+  `tx.origin` operand — it stays flagged,
+  conservatively).
+
+Measured effect: recall unchanged at 29/29 (100%) —
+the only tx.origin recall label is
+`require(tx.origin == owner)`, a require, so the
+if-only rule cannot touch it; FP-corpus patterns 03 /
+04 / 08 still flag (membership / `!=` shapes); the
+round-178 sweep closes both `relayMessage` tx.origin
+findings, and the round-177 sweep closes the
+`OptimismPortal2.sol:635` finding (7 → 6 on that
+sweep, with this reason — see the round-178 report).
+
 ## Deliberate exclusions, pinned by tests
 
 - **`require(tx.origin != address(0))` IS flagged.**
@@ -111,18 +177,6 @@ inner comparison stays silent.
   — would also exempt `require(tx.origin != attacker)`,
   which IS an authorization check, so the detector flags
   both and lets the human judge.
-- **A tx.origin comparison that only gates a revert is
-  still flagged (round 177, not narrowed).**
-  `OptimismPortal2.finalizeWithdrawalTransactionExternalProof`
-  (`OptimismPortal2.sol:635`) compares
-  `tx.origin == Constants.ESTIMATION_ADDRESS` inside
-  `if (!success && tx.origin == ...) revert
-  OptimismPortal_GasEstimation();` — a gas-estimation
-  signal that grants no privilege. Exempting it needs
-  branch-effect analysis (proving the comparison gates
-  only a revert, never an authorization), which this
-  detector does not do. The reviewer dismisses the
-  revert-only shape with the file:line pin.
 - **A function guarded ONLY by tx.origin is flagged twice,
   on purpose**: once by `solidity-access-control` (round
   109 does not count tx.origin as a guard, so the function

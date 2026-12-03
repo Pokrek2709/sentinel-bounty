@@ -3,14 +3,15 @@
 ## Purpose
 
 Minimal reproductions of every detector finding dismissed as a false
-positive in the three Track C audits, pinned as regression fixtures so
+positive in the Track C audits, pinned as regression fixtures so
 a future detector change that re-flags a suppressed pattern — or
 silently stops flagging a known-limitation pattern — fails loudly in
 `tests/fp-regression.test.js` instead of drifting.
 
-Fixtures live in `tests/fixtures/fp-corpus/` (21 files; patterns 14
+Fixtures live in `tests/fixtures/fp-corpus/` (24 files; patterns 14
 and 15 share one fixture — the same function flagged by two
-detectors). Each fixture is a minimal reproduction of the flagged
+detectors — and pattern 24 covers two tx.origin sites in one
+fixture). Each fixture is a minimal reproduction of the flagged
 shape, not a copy of the audited file: state variables, the flagged
 function, and the minimum surrounding shape the detector needs. Where
 a fixture simplifies the real code (a dropped conjunct, a stubbed
@@ -24,7 +25,8 @@ says so.
 | Merkl (r129) | `docs/merkl-distribution-creator-deep-pass-r129.md` | access-control 2 + tx-origin 2 (DistributionCreator) + access-control 2 + rounding 1 + tx-origin 1 (Distributor) | 8 |
 | Ethena (r138) | `docs/ethena-usde-audit-r138.md` | access-control 4 | 4 |
 | Symbiotic (r134) | `docs/symbiotic-core-v2-audit-r134.md` | access-control 9 + unchecked-call 1 | 10 |
-| **Total** | | | **22** |
+| Coinbase (r178) | `docs/coinbase-base-bridge-audit-r178.md` | access-control 4 + reentrancy 1 + tx-origin 2 | 4 (patterns 23, 24 ×2 sites, 25) |
+| **Total** | | | **26** |
 
 The counts match the task's 8/4/10 exactly — verified by re-reading
 each doc's detector-results table and each finding's section, and by
@@ -32,21 +34,30 @@ re-running the detectors over the fixtures (probe: every fixture
 parses, `skipped = 0`, and yields exactly one finding from its
 detector before the round-144 narrowings). No doc item turned out not
 to be an FP, and no additional FP was found in the three docs.
+The round-178 row was added in round 178: the audit dismissed 7
+findings, of which 4 carry fixtures (pattern 23 reentrancy ×1,
+pattern 24 tx-origin ×2 sites, pattern 25 access-control ×1); the
+other 3 (`bridgeERC20To`, `sendMessage`, `relayMessage`
+access-control) are permissionless-by-design entries with no
+detector change, so they have no fixture — the same treatment as
+the round-177 closed findings, which are covered by detector unit
+tests, not by this corpus.
 
 ## Verdicts
 
-- **suppressed** — a round-144, round-163, or round-175 narrowing in the detector suppresses
-  the pattern, and the corpus test asserts 0 findings. 16 patterns
-  (3 from round 144, 11 from round 163, 2 from round 175).
+- **suppressed** — a round-144, round-163, round-175, or round-178 narrowing in the detector suppresses
+  the pattern, and the corpus test asserts 0 findings. 18 patterns
+  (3 from round 144, 11 from round 163, 2 from round 175, 2 from
+  round 178 — patterns 24 and 25).
 - **known limitation** — the pattern still flags. The narrowing that
   would suppress it would also suppress true positives (the pattern
   is structurally indistinguishable from a real finding), or it would
   need analysis the detector does not do. The corpus test asserts the
   finding STILL EXISTS (exactly one finding, expected detector,
   expected function) so a future change fails loudly. The coordinator
-  decides how these are asserted long-term. 6 patterns.
+  decides how these are asserted long-term. 7 patterns.
 
-## The 22 patterns
+## The 25 patterns
 
 | # | Source audit | Detector | Pattern (function) | FP reason (per the source doc) | Fixture | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -72,6 +83,9 @@ to be an FP, and no additional FP was found in the three docs.
 | 20 | Symbiotic r134 §8 | solidity-access-control | `ThreeFAdapter.onRequestConsumed` (L130) | Access control is present inline, in a form the detector does not model: the caller must be whitelisted (`isWhitelisted(msg.sender) != Whitelisted` reverts), the caller's request contract must hold the vault's asset, the request must be new (`requestIndex[msg.sender] == 0`), and the amounts must sit inside the min/max bounds; only a whitelisted 3F request contract can register | `20-access-control-on-request-consumed.sol` | **suppressed** (r163 self-keyed-write narrowing) |
 | 21 | Symbiotic r134 §9 | solidity-access-control | `ThreeFAdapter.finalizeRequest` (L185) | Removes the request from bookkeeping and calls `IThreeFRequest(request).burnAll(address(this), address(this))` — the burn's proceeds go to the adapter itself, never to the caller, so there is no theft path | `21-access-control-finalize-request.sol` | known limitation |
 | 22 | Symbiotic r134 §10 | solidity-access-control | `BaseDelegator.setMaxNetworkLimit` (L118) | The first line reverts unless the caller is a registered network (`IRegistry(NETWORK_REGISTRY).isEntity(msg.sender)`), and the subnetwork written is derived from `msg.sender` (`(msg.sender).subnetwork(identifier)`) — a network can only set its OWN subnetwork's limit; inline access control the detector does not model | `22-access-control-set-max-network-limit.sol` | **suppressed** (r144 isEntity narrowing) |
+| 23 | Coinbase r178 §detector sweep | solidity-reentrancy | `CrossDomainMessenger.relayMessage` (L209) | Guard-set-before-call: `xDomainMsgSender` is written before the external call (:284), checked before it (:263-266), and reset after (:286); a nested relay hits the `!= DEFAULT_L2_SENDER` branch and is marked failed, never executed | `23-reentrancy-relay-message.sol` | **known limitation** (round 178: no safe narrowing — see `docs/detection-solidity-reentrancy-v1.md`, "Not modeled (round 178)") |
+| 24 | Coinbase r178 §detector sweep | solidity-tx-origin | `CrossDomainMessenger.relayMessage` (L277, L303) | Revert-only gas-estimation branches (`if (tx.origin == ESTIMATION_ADDRESS) revert(...)` on the gas-check path and on the failure path); grants no privilege | `24-tx-origin-relay-gas-estimation.sol` | **suppressed** (r178 revert-only deny-list narrowing; pre-fix the fixture yielded 2 findings) |
+| 25 | Coinbase r178 §detector sweep | solidity-access-control | `StandardBridge.bridgeERC20` (L194) | `onlyEOA`-guarded caller-funded deposit: tokens are pulled from `msg.sender`, so no other party's funds move | `25-access-control-bridge-erc20-only-eoa.sol` | **suppressed** (r178 onlyEOA guard) |
 
 ## Narrowings implemented in round 144
 
@@ -342,14 +356,54 @@ findings 30 → 26, findings per 100 invocations 0.51 → 0.44;
 every other detector unchanged; recall unchanged at 28/28.
 The round-154 gap target (access-control ≤12) is met.
 
-## Why the other 7 patterns were NOT narrowed
+## Narrowings implemented in round 178
+
+### onlyEOA joins the access-control guard list
+
+`onlyEOA` joins `ACCESS_MODIFIERS` in `src/detection/sol-guards.js`
+(the OP Stack EOA-only modifier; `EOA.isSenderEOA()` is true iff
+`msg.sender == tx.origin`, or the sender is an EIP-7702 delegated
+EOA). Safety argument: it is a caller-class restriction on the
+same basis the list already accepts `onlyWhitelisted`; the finding
+it closes (`StandardBridge.bridgeERC20`) is a caller-funded
+deposit, so the funding is what makes it safe. Residual risk: an
+`onlyEOA`-guarded sensitive function with no other binding would
+be missed the same way a broad-whitelist function is. This
+suppresses pattern 25. The sibling `bridgeERC20To` carries no
+`onlyEOA` and stays flagged (no pattern carries it).
+
+### Revert-only tx.origin deny-list
+
+A `tx.origin == <address>` comparison is excused when it is a
+direct-operand `==` in positive position inside an `if` with no
+`else` branch and a revert-only consequent
+(`collectRevertOnlyTxOriginSites` in
+`src/detection/solidity-tx-origin.js`). Safety argument: the shape
+is a deny-list — it can only exclude one principal, and falling
+through requires `tx.origin` NOT to be that address, which
+confers no privilege on any specific originator. `!=`, negated
+`==`, membership tests on the originator (`whitelist[tx.origin]
+== 0`, pattern 03), else branches, non-revert consequents, and
+`require(tx.origin == ...)` all stay flagged. This suppresses
+pattern 24 (both sites). Pattern 23 (reentrancy
+guard-set-before-call) was examined and NOT narrowed — see
+`docs/detection-solidity-reentrancy-v1.md`, "Not modeled (round
+178)".
+
+Measured effect: recall unchanged at 29/29; the round-178 sweep
+drops 7 → 4 (patterns 24 ×2 and 25 close; pattern 23 and the
+three permissionless-by-design access-control findings stay);
+the round-177 sweep drops 7 → 6 (the `OptimismPortal2.sol:635`
+revert-only finding closes under the tx.origin rule).
+
+## Why the other 8 patterns were NOT narrowed
 
 Each was examined for a minimal narrowing; each fails the test "the
 narrowing would also suppress a true positive" or "the narrowing needs
 analysis this detector does not do". The groups (updated in round
 175 — patterns 11 and 12 left this section when R9a landed; the
 initializer, self-scoped-write, and two caller-funded groups left
-in round 163):
+in round 163; pattern 23 joined in round 178):
 
 - **tx.origin OR-allowlists (03, 04, 08).** The flagged shape — a
   `tx.origin` comparison alongside a `msg.sender` one — is
@@ -379,6 +433,17 @@ in round 163):
   the withdrawal needs a payout-aware rule (decrease plus a
   payout to self in the same function), analysis the detector
   does not have. Not narrowed.
+- **Guard-set-before-call reentrancy (23).** Three candidate rules
+  were examined in round 178 and all three fail on the concrete
+  code: the strict rule (every post-call write to a
+  guard-set-and-checked variable) fails because
+  `successfulMessages` / `failedMessages` are read but never
+  written before the call; a per-finding variant would hide the
+  branch writes paired with the same call site; a dominance
+  variant needs a guard-value proof (`_sender !=
+  DEFAULT_L2_SENDER`) the detector cannot do syntactically. See
+  `docs/detection-solidity-reentrancy-v1.md`, "Not modeled (round
+  178)". Not narrowed.
 
 ## Proposed narrowings — coordinator decisions
 

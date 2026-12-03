@@ -147,6 +147,102 @@ function makeFinding({ comparison, ownerName, contractName }) {
 
 // --- analysis ------------------------------------------------------------
 
+// --- revert-only narrowing (round 178) ------------------------------
+
+// Is this statement (or block) revert-only: a single
+// `revert ...;` and nothing else? A RevertStatement
+// directly (`if (c) revert(...);`), or a block holding
+// exactly one RevertStatement (`if (c) { revert(...); }`).
+function isRevertOnly(node) {
+  if (!node || typeof node !== 'object') return false;
+  if (node.type === 'RevertStatement') return true;
+  if (node.type === 'BlockStatement') {
+    const body = node.body || [];
+    return body.length === 1 && body[0].type === 'RevertStatement';
+  }
+  return false;
+}
+
+// Collect the tx.origin comparisons a revert-only `if`
+// excuses, into `out` (by node identity — the finder
+// below walks the same AST, so identity matches).
+//
+// A comparison is excused only when ALL of these hold:
+//   - its operator is `==` (never `!=`: `if (tx.origin
+//     != owner) revert(...)` lets through exactly the
+//     owner, an allow-list — the phishing shape);
+//   - `tx.origin` is a DIRECT operand of the comparison
+//     (left or right subtree IS the `tx.origin` member
+//     expression, not nested inside an index or a call:
+//     `whitelist[tx.origin] == 0` is a membership test
+//     on the originator, an allow-list half, and stays
+//     flagged — FP-corpus pattern 03 pins this);
+//   - it sits in positive position in the if-test (an
+//     even number of `!` above it: `!(tx.origin ==
+//     owner)` is the allow-list again, and stays flagged);
+//   - the `if` has NO alternate (`else`) branch, and its
+//     consequent is revert-only (see isRevertOnly).
+//
+// The shape is then a deny-list: the comparison can only
+// exclude ONE principal (the compared address), and
+// falling through requires `tx.origin` NOT to be that
+// address — which confers no privilege on any specific
+// originator, so a contract the originator was tricked
+// into calling gains nothing. The two real shapes are
+// the bare `if (tx.origin == ESTIMATION_ADDRESS)
+// revert(...)` (CrossDomainMessenger.sol:277, :303,
+// op-contracts/v9.0.0 — a gas-estimation signal) and the
+// conjunct `if (!success && tx.origin ==
+// ESTIMATION_ADDRESS) revert ...` (OptimismPortal2
+// .sol:635, same signal, round 177).
+//
+// Deliberately NOT excused: a consequent that does
+// anything besides revert (the comparison then gates a
+// privileged branch too), a `require(tx.origin == ...)`
+// (passing the require IS the authorization), a
+// comparison inside a loop test, and the nested
+// `((tx.origin == owner) == true)` shape (the finder
+// flags the outer comparison, which has no direct
+// tx.origin operand — it stays flagged, conservatively).
+function collectRevertOnlyTxOriginSites(body, out) {
+  function scanTest(node, negated) {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'UnaryExpression' && node.operator === '!') {
+      scanTest(node.argument, !negated);
+      return;
+    }
+    if (node.type === 'BinaryExpression' && node.operator === '=='
+      && !negated && (isTxOrigin(node.left) || isTxOrigin(node.right))) {
+      out.add(node);
+      // Outermost only: the finder never flags beneath a
+      // flagged comparison, so there is nothing more to
+      // collect under this one.
+      return;
+    }
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) {
+        for (const item of value) scanTest(item, negated);
+      } else if (value && typeof value === 'object' && value.type) {
+        scanTest(value, negated);
+      }
+    }
+  }
+  function walk(node) {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'IfStatement' && !node.alternate && isRevertOnly(node.consequent)) {
+      scanTest(node.test, false);
+    }
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) {
+        for (const item of value) walk(item);
+      } else if (value && typeof value === 'object' && value.type) {
+        walk(value);
+      }
+    }
+  }
+  walk(body);
+}
+
 // Collect the tx.origin comparisons in one body: every
 // `==` / `!=` node whose subtree contains tx.origin,
 // outermost only — a comparison nested inside an
@@ -155,19 +251,27 @@ function makeFinding({ comparison, ownerName, contractName }) {
 // tree: once a comparison containing tx.origin is
 // flagged, its children are walked with the flag set, so
 // the inner comparison of `(tx.origin == owner) == true`
-// stays silent.
+// stays silent. A comparison excused by the round-178
+// revert-only narrowing (see
+// collectRevertOnlyTxOriginSites) is walked the same
+// way — flagged children of an excused comparison stay
+// silent too — but produces no finding.
 function collectTxOriginSites(body, ownerName, contractName, findings) {
+  const excused = new Set();
+  collectRevertOnlyTxOriginSites(body, excused);
   function walk(node, insideFlagged) {
     if (!node || typeof node !== 'object') return;
     let flagged = insideFlagged;
     if (node.type === 'BinaryExpression'
       && (node.operator === '==' || node.operator === '!=')
       && !insideFlagged && containsTxOrigin(node)) {
-      findings.push(makeFinding({
-        comparison: { text: renderExpression(node), line: node.line, column: node.column },
-        ownerName,
-        contractName,
-      }));
+      if (!excused.has(node)) {
+        findings.push(makeFinding({
+          comparison: { text: renderExpression(node), line: node.line, column: node.column },
+          ownerName,
+          contractName,
+        }));
+      }
       flagged = true;
     }
     for (const value of Object.values(node)) {

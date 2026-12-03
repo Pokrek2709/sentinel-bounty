@@ -852,6 +852,86 @@ never restated as 0%.
 
 **Depends on.** None.
 
+## Follow-ups after G-22 (round 178)
+
+G-01–G-22 are all CLOSED. The items below are follow-ups recorded
+after the plan closed, each pinned to concrete round-178 evidence.
+They are NOT new G numbers: a G number in this plan names a gap
+measured by the r149–r153 harness, and these items are audit
+follow-ups, not harness gaps. Each closes only when its stated
+re-run is recorded in a round doc with the new numbers.
+
+### F-01 — Inter-procedural value-flow for access control (cross-file invariants)
+
+**Evidence.** `ResourceMetering._metered`
+(`src/L1/ResourceMetering.sol:85-94`, `op-contracts/v9.0.0`)
+divides by `targetResourceLimit`
+(`maxResourceLimit / elasticityMultiplier`, `:85-86`) and by
+`targetResourceLimit * baseFeeMaxChangeDenominator` (`:93-94`).
+Both divisors are nonzero in every reachable config only because
+of invariants enforced in ANOTHER contract:
+`SystemConfig._setResourceConfig` (`:506-529` in the `v9.0.0`
+clone) requires `elasticityMultiplier > 0` and exact divisibility
+(`(max / elasticity) * elasticity == max`). The one config the
+invariants admit with a zero divisor is `maxResourceLimit == 0`,
+which makes every deposit revert — fail-closed, owner-settable
+only. No detector in this repo can state that: it needs
+value-flow across procedures AND across files, from the division
+back through `_resourceConfig()` to the setter's requires in
+another contract. This is the same analysis the access-control
+doc's round-175 note names as missing for the `_accrueInterest`
+write (interest computed from a caller-chosen `marketParams`
+through an external IRM call) and for the `settle` /
+`fallbackExit` settle legs — the residual 12 FP access-control
+findings on the 118-file set are, in the main, this gap.
+
+**Proposed direction.** Inter-procedural value-flow: track a
+value from its use back through same-file callees, then across
+files to the setter that constrains it, and report the invariant
+chain (or the absence of one) as evidence. Start with the
+narrowest sound shape — a divisor whose every setter path in the
+repo carries a `> 0` / exact-divisibility require — and measure
+against the 12 residual FP before widening. No new G number, no
+detector change, until a design round with labeled ground truth
+exists for it (the same bar G-22 sets for DVD detector builds).
+
+**Done when (TARGET).** A design round records the rule, the
+118-file access-control count moves, and recall is re-measured
+(29/29 must hold). Until then this item stays open and the
+`_metered` division stays a manual-review call with the
+SystemConfig pin above.
+
+### F-02 — Guard-set-before-call reentrancy (deferred, round 178)
+
+**Evidence.** `CrossDomainMessenger.relayMessage`
+(`:209-306`) — see `docs/detection-solidity-reentrancy-v1.md`,
+"Not modeled (round 178)". Three candidate rules were examined
+and all three fail on the concrete code (strict rule: post-call
+writes to `successfulMessages` / `failedMessages` are never
+written before the call; per-finding variant: hides branch writes
+paired with the same call site; dominance variant: needs a
+guard-value proof `_sender != DEFAULT_L2_SENDER` the detector
+cannot do syntactically). FP-corpus pattern 23 pins the shape as
+a known limitation.
+
+**Proposed direction.** Dominance + termination analysis plus a
+guard-value proof, as a design round — not a narrowing round.
+Until then the pattern stays flagged.
+
+### F-03 — Cross-function self-funded entry (deferred, round 178)
+
+**Evidence.** `StandardBridge.bridgeERC20To` (`:217`) — see
+`docs/detection-solidity-access-control-v1.md`, "Deliberately
+NOT narrowed (round 178)". The R7 self-funded rule needs a
+top-level unconditional `transferFrom` in the ENTRY body; here
+the pull lives in the callee `_initiateBridgeERC20`. Extending
+R7 across the call needs the same cross-function value reasoning
+as F-01.
+
+**Proposed direction.** Fold into the F-01 design round: a
+self-funded entry through a callee is a value-flow claim about
+the callee's pull, not a syntactic one about the entry body.
+
 ## Target summary
 
 All targets are TARGETS to be measured by re-run, not promises.

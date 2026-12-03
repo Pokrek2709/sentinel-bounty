@@ -718,6 +718,74 @@ dismissed by manual review with file:line pins in the
 round-177 audit doc — none of them is a detector miss
 of a guard, so no rule was built for them.
 
+## Narrowing (round 178, onlyEOA)
+
+The round-178 Coinbase/Base bridge audit (the 5 inherited
+base files at `op-contracts/v9.0.0`, 65 invocations)
+raised 7 findings; 1 was the same repeated miss class
+as round 177 — a guard the detector could not see
+because its definition lives in a library in another
+file. The narrowing reuses the round-163 name-based
+trade-off, with the same discipline: the name joins
+only when no visible definition exists for the
+`_assertOnly*` helpers; for the modifier allow-list
+the name itself is the guard, as for every other
+entry in it.
+
+- **`onlyEOA` joins `ACCESS_MODIFIERS`** (the OP Stack
+  EOA-only modifier). Its body —
+  `require(EOA.isSenderEOA(), "StandardBridge: function
+  can only be called from an EOA")` — lives in
+  `StandardBridge` at `:105-108`, and `EOA.isSenderEOA()`
+  itself lives in `libraries/EOA.sol:15-45` (same tag):
+  it returns true iff `msg.sender == tx.origin`, or the
+  sender is an EIP-7702 delegated EOA (23-byte code
+  starting `0xEF0100`). So `onlyEOA` is a caller-class
+  restriction (EOAs only), not authorization to a single
+  party — any EOA passes it, on the same basis the list
+  already accepts `onlyWhitelisted` (any whitelisted
+  party passes). Closes 1 finding:
+  `StandardBridge.bridgeERC20` (`bridgeERC20` carries
+  `onlyEOA` at `StandardBridge.sol:194`; the finding is
+  a false positive because the deposit is caller-funded
+  — tokens are pulled from `msg.sender` — so the
+  funding, not the modifier alone, is what makes it
+  safe). Residual risk, stated plainly: an
+  `onlyEOA`-guarded sensitive function with no other
+  binding (no caller funding, no ownership check) would
+  be missed the same way a broad-whitelist function is.
+  Note the tx.origin interplay: the EOA check itself
+  compares `msg.sender == tx.origin`, but it lives in
+  another file, so the tx.origin detector (which scans
+  only the record's file) never sees it — a function
+  guarded only by `onlyEOA` is silent in both
+  detectors.
+- **Measured effect:** recall unchanged at 29/29 (100%);
+  the round-178 sweep drops 7 → 4 (see below); the
+  round-177 sweep drops 7 → 6, closing exactly the
+  revert-only `tx.origin` finding at
+  `OptimismPortal2.sol:635` (the round-178 tx.origin
+  narrowing, not this one — the two narrowings land in
+  the same round and their effects are reported
+  separately in the round report).
+
+Deliberately NOT narrowed (round 178):
+`StandardBridge.bridgeERC20To` (`:217`) carries NO
+`onlyEOA` and no other guard — it forwards to
+`_initiateBridgeERC20`, which pulls from `msg.sender`
+and writes the `deposits` mapping — so adding `onlyEOA`
+cannot close it. It is permissionless by design (anyone
+may deposit their own tokens to any recipient) and
+stays flagged, like `sendMessage` / `relayMessage`
+(`CrossDomainMessenger.sol:178`, `:209`) in the same
+audit. No caller-funded-entry rule was built for it:
+the existing R7 self-funded rule needs a top-level
+unconditional `transferFrom` in the ENTRY body, and
+here the pull lives in the callee — extending R7 across
+the call would need the same cross-function value
+reasoning the detector does not do (see "Follow-ups
+after G-22" in `docs/detection-gap-plan-v1.md`).
+
 ## Examples
 
 Flagged (unprotected ownership write):

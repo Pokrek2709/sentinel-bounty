@@ -382,3 +382,92 @@ bytecodes only, no network).
    build against the fetched runtimes with §4; report the verdict per
    contract (full match / stripped match / masked match / mismatch) and
    never upgrade a stripped/masked match to "byte-identical" in prose.
+
+## 7. Deployed-version check at round start (round 178)
+
+Status: **procedure v1, proven on the round-178 Coinbase case.**
+Date: 2026-12-04. The check this doc did NOT have — and the round
+that paid for it.
+
+### 7.1 Why this step exists
+
+Round 178 pinned `op-contracts/v9.0.0` and audited 5 base files
+from it — then read the deployed L1 `version()` values and found
+NO deployed implementation matches the pin:
+
+| Contract (L1 proxy) | Deployed `version()` | `v9.0.0` source |
+|---|---|---|
+| OptimismPortal2 | 6.0.1 | 6.1.0 |
+| L1StandardBridge | 2.8.0 | 2.8.2 |
+| L1CrossDomainMessenger | 2.11.0 | 2.13.0 |
+| L1ERC721Bridge | 2.9.0 | 2.9.1 |
+| SystemConfig | 3.14.0 | 4.3.0 |
+
+(Blocks 26551599–26551600; raw reads in the round work files,
+`r178-work/onchain/`; full table in
+`docs/coinbase-base-bridge-audit-r178.md`, "Deployed state".)
+Version bracketing against fetched source put every deployed
+implementation between older tags — the portal between `v8.0.0`
+and `v9.0.0`, SystemConfig between `v6.0.0` and `v7.0.0`, the
+other three predating `v7.0.0`. The `v9.0.0` pin therefore
+describes neither the deployed L1 code nor, as far as the round
+could read, any verified L2 code (the Base L2 predeploy reads
+against `https://mainnet.base.org` did not respond through the
+egress proxy). Every statement in the r178 report about the 5
+base files is a statement about `v9.0.0` source, and the report
+has to say so — with a follow-up round recommended to audit the
+actually-deployed per-contract versions. That caveat is the
+price of running the check at the END of the round instead of
+the START: had it run first, the round would have audited the
+deployed versions directly.
+
+### 7.2 Procedure (mandatory first step of every Track C round)
+
+1. **Before fetching any source**, list every proxy / predeploy
+   the round will audit, with its address and the version the
+   audit pin's source carries (read the `version()` string from
+   the pinned source, never from memory).
+2. Run the helper (dry-run first, then `--run`):
+   ```sh
+   export HTTPS_PROXY=http://hatch-egress-proxy:3128
+   node scripts/check-deployed-versions.cjs --config <round>-deployed-versions.json
+   node scripts/check-deployed-versions.cjs --config <round>-deployed-versions.json --run
+   ```
+   Config shape (`{ rpcUrl, pin, proxies: [{ name, address,
+   expectedVersion }] }`); `rpcUrl` must be one of
+   `https://ethereum.publicnode.com` (L1 — responded in rounds
+   146/178) or `https://mainnet.base.org` (L2 predeploys —
+   attempted in round 178, did not respond through the proxy).
+   The helper is read-only (`cast block-number` + `cast call
+   version()(string)` per proxy, latest block only, dry-run by
+   default) with the same hard limits as `scripts/fork-poc.cjs`
+   (RPC allowlist, pinned proxy, no signing). Tests:
+   `tests/check-deployed-versions.test.js` (offline: validation,
+   command construction, output parsing, comparison).
+3. **Record the table in the round report** (block number,
+   expected vs deployed per contract, verdict per row).
+   A row that reads UNREAD (endpoint down, no `version()` on the
+   contract) is reported as unread, never treated as a match —
+   the L2 predeploys in round 178 are the example.
+4. **Decide on the mismatch before auditing.** Any MISMATCH
+   row means the pin does not describe the deployed code for
+   that contract. The round then either (a) audits the deployed
+   version's source for that contract (fetch the source at the
+   deployed version, diff it against the pin), or (b) records
+   explicitly that the report's statements are about pin source
+   only, with the deployed-version follow-up named. Never audit
+   a mismatched pin silently as if it were deployed code.
+5. Re-run the check at round end if the round spans a proxy
+   upgrade window (a version that changed mid-round invalidates
+   the start-of-round table).
+
+### 7.3 Verification (round 178, Builder B)
+
+The helper was run live against the round-178 config after the
+audit (the procedure did not exist when the round started):
+block **26551721**, all 5 L1 versions still exactly as the round
+recorded (6.0.1 / 2.8.0 / 2.11.0 / 2.9.0 / 3.14.0), 5
+mismatches, 0 unread — the mismatch is stable, not a transient
+read error. The helper exits 1 on any mismatch by design (the
+mismatch is information the round must act on, not a script
+error).

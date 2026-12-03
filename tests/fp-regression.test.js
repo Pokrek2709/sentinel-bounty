@@ -1,11 +1,14 @@
 // Round 144 — false-positive regression corpus (Track A).
 //
-// Minimal reproductions of the 22 detector findings dismissed as false
-// positives in the three Track C audits (Merkl r129: 8, Ethena r138: 4,
-// Symbiotic r134: 10). One fixture per pattern in
-// tests/fixtures/fp-corpus/ (patterns 14 and 15 share one fixture —
-// the same function flagged by two detectors). The full table, with
-// the FP reason per pattern and the verdict per pattern, lives in
+// Minimal reproductions of the detector findings dismissed as false
+// positives in the Track C audits (Merkl r129: 8, Ethena r138: 4,
+// Symbiotic r134: 10, Coinbase r178: 4 of 7 — patterns 23, 24, 25;
+// the other 3 r178 findings are permissionless-by-design entries with
+// no detector change, so they have no fixture). One fixture per pattern
+// in tests/fixtures/fp-corpus/ (patterns 14 and 15 share one fixture —
+// the same function flagged by two detectors; pattern 24 covers two
+// tx.origin sites in one fixture). The full table, with the FP reason
+// per pattern and the verdict per pattern, lives in
 // docs/fp-regression-corpus-v1.md.
 //
 // Two verdicts exist in this corpus, and the test asserts them
@@ -15,7 +18,8 @@
 //     the pattern, and the test asserts 0 findings. (Patterns 07, 14,
 //     and 22, plus the round-163 access-control narrowing, patterns
 //     01, 02, 05, 06, 09, 10, 16, 17, 18, and 20, plus the round-175
-//     access-control narrowing, patterns 11 and 12. Pattern 19 went back
+//     access-control narrowing, patterns 11 and 12, plus the round-178
+//     narrowings, patterns 24 and 25. Pattern 19 went back
 //     to known limitation in the round-163 second pass: a bare `-=`
 //     on the caller's own slot also forgives the caller's own debt,
 //     and the withdrawal shape needs a payout-aware rule.)
@@ -80,6 +84,10 @@ const CASES = [
   ['20', '20-access-control-on-request-consumed.sol', 'solidity-access-control', 'onRequestConsumed', 'suppressed'],
   ['21', '21-access-control-finalize-request.sol', 'solidity-access-control', 'finalizeRequest', 'known limitation'],
   ['22', '22-access-control-set-max-network-limit.sol', 'solidity-access-control', 'setMaxNetworkLimit', 'suppressed'],
+  // Coinbase (r178) — 3 patterns covering 4 findings
+  ['23', '23-reentrancy-relay-message.sol', 'solidity-reentrancy', 'relayMessage', 'known limitation'],
+  ['24', '24-tx-origin-relay-gas-estimation.sol', 'solidity-tx-origin', 'relayMessage', 'suppressed'],
+  ['25', '25-access-control-bridge-erc20-only-eoa.sol', 'solidity-access-control', 'bridgeERC20', 'suppressed'],
 ];
 
 test('fp-corpus: the fixture directory holds exactly the 21 expected files', () => {

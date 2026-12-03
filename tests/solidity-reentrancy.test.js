@@ -359,3 +359,55 @@ test('detector: batch and single-record shapes match the other detectors', () =>
   assert.equal(single.skipped, 0);
   assert.deepEqual(single.errors, []);
 });
+
+// --- round 178: guard-set-before-call is a known limitation (deferred) ---
+//
+// CrossDomainMessenger.relayMessage (op-contracts/v9.0.0, :209-306)
+// sets the guard xDomainMsgSender BEFORE the external call (:284),
+// checks it before the call (:263-266), and resets it after (:286)
+// — yet the detector still flags it, because the call is followed
+// by state writes (the reset at :286, then successfulMessages /
+// failedMessages in the branches). The narrowing was NOT built:
+// (1) the round-178 proposal — every post-call write to a variable
+// written before the call as a guard and read/checked before the
+// call — does not cover this function: successfulMessages and
+// failedMessages are read before the call but never WRITTEN before
+// it; (2) a per-finding variant (suppress on the first paired write
+// alone) would hide the branch writes paired with the same call
+// site, which are to other variables; (3) a dominance variant
+// (the guard check's active branch always terminates before the
+// call) needs value reasoning the detector does not do — proving
+// the written value activates the check, i.e. _sender !=
+// DEFAULT_L2_SENDER, is unprovable syntactically (_sender is a
+// parameter). The FP-corpus pattern 23 pins the same shape. This
+// test pins current behavior: the finding still exists.
+
+test('detector: guard-set-before-call relayMessage shape is still flagged (round 178, known limitation)', () => {
+  const findings = detect(`
+    contract CrossDomainMessenger {
+      address public xDomainMsgSender;
+      address public constant DEFAULT_L2_SENDER = address(0x000000000000000000000000000000000000dEaD);
+      mapping(bytes32 => bool) public successfulMessages;
+      mapping(bytes32 => bool) public failedMessages;
+      function relayMessage(uint256 nonce, address sender, address target, uint256 value, uint256 minGasLimit, bytes memory message) external payable {
+        bytes32 versionedHash = keccak256(abi.encode(nonce));
+        require(successfulMessages[versionedHash] == false, "already relayed");
+        if (xDomainMsgSender != DEFAULT_L2_SENDER) {
+          failedMessages[versionedHash] = true;
+          return;
+        }
+        xDomainMsgSender = sender;
+        bool success = target.call{value: value}(message);
+        xDomainMsgSender = DEFAULT_L2_SENDER;
+        if (success) {
+          successfulMessages[versionedHash] = true;
+        } else {
+          failedMessages[versionedHash] = true;
+        }
+      }
+    }
+  `);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].evidence[0].function, 'relayMessage');
+  assert.equal(findings[0].evidence[0].write.variable, 'xDomainMsgSender');
+});

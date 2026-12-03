@@ -151,6 +151,47 @@ function withdraw(uint256 amount) external nonReentrant {
   call in the same body, reached again on the next iteration).
 - `this.` calls (an external call to the contract itself through its
   own external interface).
+- **Guard-set-before-call (round 178, deferred — not narrowed).**
+  `CrossDomainMessenger.relayMessage`
+  (`op-contracts/v9.0.0`, `:209-306`) sets its guard
+  `xDomainMsgSender` BEFORE the external call (`:284`), checks
+  it before the call (`:263-266`, inside the gas-check `if`),
+  and resets it after the call (`:286`) — yet the detector
+  still flags the call-then-write, because the call is
+  followed by state writes (the reset at `:286`, then
+  `successfulMessages` / `failedMessages` in the branches at
+  `:291-292` / `:296`). The audit verdict is FALSE POSITIVE
+  (a nested relay hits the `!= DEFAULT_L2_SENDER` branch and
+  is marked failed, never executed; success asserts
+  `!successfulMessages` before setting). The narrowing was
+  attempted and NOT built, for three evidence-based reasons,
+  each pinned by the test
+  `detector: guard-set-before-call relayMessage shape is still
+  flagged (round 178, known limitation)` and by FP-corpus
+  pattern 23 (`tests/fixtures/fp-corpus/23-reentrancy-relay-message.sol`,
+  verdict: known limitation):
+  1. The strict rule — every post-call write is to a variable
+     written before the call as a guard AND read/checked before
+     the call — does not cover this function:
+     `successfulMessages` and `failedMessages` are READ before
+     the call (`:254`, `:247`) but never WRITTEN before it.
+  2. A per-finding variant (suppress on the first paired write
+     alone — here the `:286` reset of a guard-set variable)
+     would hide the branch writes paired with the same call
+     site (`successfulMessages` / `failedMessages`), which are
+     to other variables — unsound in general, since a first
+     write that is a guard reset can mask a later balance
+     write in the same segment.
+  3. A dominance variant (the guard check's active branch
+     always terminates before the call, so no reentrant
+     invocation reaches the post-call writes) needs value
+     reasoning the detector does not do: proving the value
+     written before the call actually activates the check —
+     here, `_sender != DEFAULT_L2_SENDER` — is unprovable
+     syntactically (`_sender` is a parameter). A future rule
+     would need dominance + termination analysis plus a
+     guard-value proof; until then the pattern stays flagged
+     and is dismissed by manual review with the file:line pin.
 
 A finding here is a candidate for manual review — the same posture as
 every detector in this repo: a precise, evidence-backed signal, not a

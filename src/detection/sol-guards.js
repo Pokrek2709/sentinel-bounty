@@ -98,12 +98,38 @@
 // relayed through the messenger); a function carrying it
 // can only be entered by that bridge. Same basis as
 // `onlyRecoverer` above.
+// `onlyEOA` joined in round 178: the OP Stack
+// EOA-only modifier — `require(EOA.isSenderEOA(),
+// "StandardBridge: function can only be called from an
+// EOA")`, verified at StandardBridge.sol:105-108,
+// op-contracts/v9.0.0. `EOA.isSenderEOA()` (libraries/
+// EOA.sol:15-45 at the same tag) returns true iff
+// `msg.sender == tx.origin`, or the sender is an
+// EIP-7702 delegated EOA (23-byte code starting
+// 0xEF0100). So `onlyEOA` is a caller-CLASS restriction
+// (EOAs only), not authorization to a single party —
+// any EOA passes it, on the same basis the list already
+// accepts `onlyWhitelisted` (any whitelisted party
+// passes). Residual risk, stated plainly: an
+// `onlyEOA`-guarded sensitive function with no other
+// binding (no caller funding, no ownership check) would
+// be missed the same way a broad-whitelist function is.
+// The r178 close is `StandardBridge.bridgeERC20` — a
+// caller-funded deposit, so the funding, not the
+// modifier alone, is what makes that finding a false
+// positive; `bridgeERC20To` carries NO `onlyEOA` and
+// stays flagged (see the access-control doc, round 178).
+// Note the tx.origin interplay: the EOA check itself
+// compares `msg.sender == tx.origin`, but it lives in
+// another file, so the tx.origin detector (which scans
+// only the record's file) never sees it — a function
+// guarded only by `onlyEOA` is silent in both detectors.
 const ACCESS_MODIFIERS = new Set([
   'onlyOwner', 'onlyAdmin', 'onlyRole', 'onlyGovernance',
   'onlyGovernor', 'onlyGuardian',
   'onlyMinter', 'onlyPauser', 'onlyOperator', 'onlyManager',
   'onlyAuthorized', 'onlyWhitelisted', 'onlySelf', 'onlyRecoverer',
-  'onlyOtherBridge',
+  'onlyOtherBridge', 'onlyEOA',
   'authorized', 'requiresAuth',
 ]);
 
