@@ -205,6 +205,48 @@ to a function named `initialize`: `sol-guards.js` still treats
 correct for general sensitive functions — there it is not
 authorization, it is unreachability as an entry point.
 
+## Narrowing (round 181, `super.initialize()` delegation)
+
+An `initialize()` that calls `super.initialize()` is excused
+when the same-file base's `initialize()` is itself one-shot
+(the `initializer` / `reinitializer` modifier,
+`onlyInitializing`, or a one-shot flag guard via
+`hasOneShotFlagGuard`). The child adds no new entry point:
+the base it delegates to can run at most once, so the
+child cannot be re-run either. Only a same-file base is
+resolved (a base in another file has no body here, so a
+delegation to it stays flagged). A delegation chain
+(A -> B -> C) is not followed — a known limitation, pinned
+by the "unprotected base" test shape (a delegation to a
+base whose `initialize()` is itself unguarded still
+flags BOTH functions).
+
+The real-world shape is `PermissionedDisputeGame.initialize`
+(Coinbase dispute game, round 179): it calls
+`super.initialize()` at `:72`, and the base
+`FaultDisputeGame.initialize` at `:255` / `:307` is
+one-shot (the `initialized` flag). The detector excuses
+the child, closing exactly that one finding from the
+round-179 sweep (pattern 33 in
+`docs/fp-regression-corpus-v1.md`) — with a scope note
+the r179 sweep exposed: the REAL PDG finding stays
+flagged, because the base `FaultDisputeGame` is in
+ANOTHER file and the detector analyzes one file per
+record, so it cannot resolve a cross-file base. Pattern
+33's fixture is the same-file delegation shape the rule
+covers; the cross-file case is a pinned limitation. The
+r179 sweep still drops 14 → 13, but the closed finding
+is `FaultDisputeGame.resolve` :717 (V3 in the
+access-control detector — both writes are state-derived),
+not the PDG delegation.
+
+Residual risk, stated plainly: the check trusts the base's
+one-shot property as resolved from the same file — if the
+base's `initialize()` is one-shot only in name (a custom
+modifier with weaker semantics), the child would be
+missed. Same name-based basis as the round-180 narrowing
+above.
+
 ## Not modeled (pinned by tests)
 
 - Whether the contract is actually upgradeable — the detector does

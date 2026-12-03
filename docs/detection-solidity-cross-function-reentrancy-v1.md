@@ -145,6 +145,20 @@ mutex pair still flags; the reviewer judges it.
   and function parameters. Both are pinned by tests.
 - **`this.` calls and `delegatecall`**: not sinks, as
   above. Pinned by tests.
+- **B is a one-shot writer (round 181).** A writer
+  carrying the `initializer` / `reinitializer` modifier
+  runs at most once, so it cannot be re-entered during
+  another function's external call — and if it is
+  publicly callable, the attacker can call it directly
+  without any reentrancy, so the pair adds no
+  reentrancy signal. Pinned by tests. This closes the
+  Agglayer pattern-31 findings (the `WETHToken` /
+  `gasTokenAddress` / `gasTokenNetwork` / `networkID`
+  writers are all `initialize` with `reinitializer(2)`).
+  A manual version-flag check WITHOUT the modifier is
+  still not excused — a future extension could reuse
+  the unprotected-initializer detector's one-shot-flag
+  reasoning for it.
 
 ## False-positive profile
 

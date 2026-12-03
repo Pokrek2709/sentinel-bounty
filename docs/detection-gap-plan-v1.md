@@ -901,6 +901,27 @@ exists for it (the same bar G-22 sets for DVD detector builds).
 `_metered` division stays a manual-review call with the
 SystemConfig pin above.
 
+**Round 181 — PARTIALLY CLOSED (same-file value-flow).**
+The round-181 design round built the same-file half of this
+item: `src/detection/sol-value-flow.js` (three-valued taint,
+CONSTANT / STATE / TAINTED — see
+`docs/solidity-value-flow-v1.md`) and wired six narrowings
+off it (V3 / V4 / V6 in the access-control detector, the
+branch-chain and registry-lookup guards in `sol-guards.js`,
+R7-cross). Measured: the 118-file access-control count
+moves 12 → 10 (FP sweep 26 → 24, FP rate 0.44 → 0.41 per
+100 invocations, zero new findings) and recall re-measured
+at 29/29. The CROSS-FILE half stays OPEN: `_metered`'s
+divisor invariants live in another contract
+(`SystemConfig`), and the remaining ten access-control
+findings need either cross-file reasoning (`placeExitRequest`'s
+freshness id in `_createRequest`, another file) or a loop
+invariant (`settle` / `fallbackExit`'s bound) or are
+deliberately open (`createCampaign` ×3, the
+`_accrueInterest` re-pins). See the round-181 report
+(`~/workspace/sentinel-bounty/capability-report-r181.md`)
+for the per-finding accounting.
+
 ### F-02 — Guard-set-before-call reentrancy (deferred, round 178)
 
 **Evidence.** `CrossDomainMessenger.relayMessage`
@@ -931,6 +952,17 @@ as F-01.
 **Proposed direction.** Fold into the F-01 design round: a
 self-funded entry through a callee is a value-flow claim about
 the callee's pull, not a syntactic one about the entry body.
+
+**Round 181 — CLOSED.** The R7-cross rule in the
+access-control detector (`docs/detection-solidity-access-control-v1.md`,
+"Narrowing (round 181, value-flow)"): a state write in a
+callee, dominated by a pull from a sender-bound parameter in
+the same callee, is not a finding. The
+`StandardBridge.bridgeERC20To` finding closes (FP-corpus
+pattern 32). The amount correspondence is NOT verified (the
+same limitation as R7), and a pull in the ENTRY with the op
+in the callee is still not covered — both pinned as known
+limitations.
 
 ## Target summary
 

@@ -231,6 +231,11 @@ const {
   mentionsSender,
   containsRevertCall,
 } = require('./sol-guards.js');
+const {
+  isStateDerived,
+  traceValue,
+  lvalueKeysAreClean,
+} = require('./sol-value-flow.js');
 
 const DETECTOR_NAME = 'solidity-access-control';
 const FUND_MEMBERS = new Set(['call', 'transfer', 'send']);
@@ -594,6 +599,15 @@ function collectStateWrites(fn, stateVars, senderBound) {
             variable: root, line: current.left.line, column: current.left.column,
             selfKeyed: lvalueSelfKeyed(current.left, bound, scopes),
             selfKeyedPlain: selfKeyedSuppressible(current, scopes, root),
+            // Round 181 (F-01): the value-flow rules (V3
+            // / V4) need the AST nodes, not just the
+            // rendered strings — the value node is the
+            // assignment's right-hand side, the lvalue
+            // node is its left-hand side. Both are
+            // stripped before a finding is built (the
+            // analysis loop deletes them), so they never
+            // reach the finding JSON.
+            valueNode: current.right, lvalueNode: current.left,
             ...summarizeWriteValue(current, scopes, root),
           });
         }
@@ -606,6 +620,7 @@ function collectStateWrites(fn, stateVars, senderBound) {
             variable: root, line: current.argument.line, column: current.argument.column,
             selfKeyed: lvalueSelfKeyed(current.argument, bound, scopes),
             selfKeyedPlain: selfKeyedSuppressible(current, scopes, root),
+            valueNode: null, lvalueNode: current.argument,
             ...summarizeWriteValue(current, scopes, root),
           });
         }
@@ -618,6 +633,7 @@ function collectStateWrites(fn, stateVars, senderBound) {
             variable: root, line: current.argument.line, column: current.argument.column,
             selfKeyed: lvalueSelfKeyed(current.argument, bound, scopes),
             selfKeyedPlain: selfKeyedSuppressible(current, scopes, root),
+            valueNode: null, lvalueNode: current.argument,
             ...summarizeWriteValue(current, scopes, root),
           });
         }
@@ -720,7 +736,11 @@ function isAddressThis(node) {
 // receiver, selfdestruct, and .delegatecall. One pass
 // over the whole body — no scope is needed, a call is a
 // call wherever it sits. Returns
-// [{ sink, kind, line, column }] in source order.
+// [{ sink, kind, line, column, amountNode,
+//    recipientNode, recipientIsMsgSender }] in source
+// order (the node fields are round 181, F-01 — the
+// value-flow fund-call rule V6 reads them; a
+// delegatecall / selfdestruct carries nulls).
 //
 // EXCEPTION (round 144): a .call / .transfer / .send
 // on `address(this)` is NOT a sensitive call — it moves
@@ -742,7 +762,31 @@ function collectSensitiveCalls(fn) {
       const member = callee.property.name;
       if (FUND_MEMBERS.has(member)) {
         if (isAddressThis(callee.object)) return;
-        calls.push({ sink: renderCallee(callee), kind: 'fund-call', line: node.line, column: node.column });
+        // Round 181 (F-01): the value-flow fund-call
+        // rule (V6) needs the amount and recipient
+        // nodes. For `.call{value: v}` the amount is
+        // the `value` call option and the recipient is
+        // the call target; for `.transfer` / `.send`
+        // the recipient is argument 0 and the amount
+        // argument 1. Both are stripped before a
+        // finding is built, so they never reach the
+        // finding JSON.
+        let amountNode = null;
+        let recipientNode = null;
+        if (member === 'call') {
+          recipientNode = callee.object;
+          const valueOption = (node.options || [])
+            .find((opt) => opt && opt.key === 'value');
+          amountNode = valueOption ? valueOption.value : null;
+        } else {
+          const args = node.arguments || [];
+          recipientNode = args[0] || null;
+          amountNode = args[1] || null;
+        }
+        calls.push({
+          sink: renderCallee(callee), kind: 'fund-call', line: node.line, column: node.column,
+          amountNode, recipientNode, recipientIsMsgSender: isMsgSender(recipientNode),
+        });
       } else if (member === 'delegatecall') {
         calls.push({ sink: renderCallee(callee), kind: 'delegatecall', line: node.line, column: node.column });
       }
@@ -869,6 +913,7 @@ function collectReachableOps(entryFn, functionsByName, stateVars) {
       selfKeyed: w.selfKeyed, selfKeyedPlain: w.selfKeyedPlain,
       assignOp: w.assignOp, rhsIdent: w.rhsIdent, rhsSlotPlus: w.rhsSlotPlus,
       rhsIsTimeState: w.rhsIsTimeState, lvalueRender: w.lvalueRender, keyParams: w.keyParams,
+      valueNode: w.valueNode, lvalueNode: w.lvalueNode,
     })),
     [],
     entryFn.name,
@@ -877,6 +922,8 @@ function collectReachableOps(entryFn, functionsByName, stateVars) {
     collectSensitiveCalls(entryFn).map((c) => ({
       type: c.kind, sink: c.sink, line: c.line, column: c.column,
       selfKeyed: false,
+      amountNode: c.amountNode, recipientNode: c.recipientNode,
+      recipientIsMsgSender: c.recipientIsMsgSender,
     })),
     [],
     entryFn.name,
@@ -917,6 +964,7 @@ function collectReachableOps(entryFn, functionsByName, stateVars) {
           selfKeyed: w.selfKeyed, selfKeyedPlain: w.selfKeyedPlain,
           assignOp: w.assignOp, rhsIdent: w.rhsIdent, rhsSlotPlus: w.rhsSlotPlus,
           rhsIsTimeState: w.rhsIsTimeState, lvalueRender: w.lvalueRender, keyParams: w.keyParams,
+          valueNode: w.valueNode, lvalueNode: w.lvalueNode,
         })),
         via,
         call.name,
@@ -925,6 +973,8 @@ function collectReachableOps(entryFn, functionsByName, stateVars) {
         collectSensitiveCalls(callee).map((c) => ({
           type: c.kind, sink: c.sink, line: c.line, column: c.column,
           selfKeyed: false,
+          amountNode: c.amountNode, recipientNode: c.recipientNode,
+          recipientIsMsgSender: c.recipientIsMsgSender,
         })),
         via,
         call.name,
@@ -1033,6 +1083,7 @@ function collectBridgedOps(entryFn, functionsByName, stateVars, freeFunctionName
         selfKeyed: w.selfKeyed, selfKeyedPlain: w.selfKeyedPlain,
         assignOp: w.assignOp, rhsIdent: w.rhsIdent, rhsSlotPlus: w.rhsSlotPlus,
         rhsIsTimeState: w.rhsIsTimeState, lvalueRender: w.lvalueRender, keyParams: w.keyParams,
+        valueNode: w.valueNode, lvalueNode: w.lvalueNode,
       })),
       via,
       fn.name,
@@ -1041,6 +1092,8 @@ function collectBridgedOps(entryFn, functionsByName, stateVars, freeFunctionName
       collectSensitiveCalls(fn).map((c) => ({
         type: c.kind, sink: c.sink, line: c.line, column: c.column,
         selfKeyed: false,
+        amountNode: c.amountNode, recipientNode: c.recipientNode,
+        recipientIsMsgSender: c.recipientIsMsgSender,
       })),
       via,
       fn.name,
@@ -1283,6 +1336,131 @@ function hasUnconditionalSelfPayment(fn) {
     if (isMsgSender(args[0]) && isAddressThis(args[1])) return true;
   }
   return false;
+}
+
+// --- round 181 (F-03): cross-function self-funded entry (R7-cross) --------
+
+// Pull calls: the member names that pull value from a
+// source account into the contract (`transferFrom` /
+// `safeTransferFrom` move it to `address(this)`) or
+// destroy it (`burn` / `burnFrom`).
+const PULL_MEMBERS = new Set(['transferFrom', 'safeTransferFrom', 'burn', 'burnFrom']);
+
+// The pull calls in a function body: a
+// `transferFrom` / `safeTransferFrom` / `burn` /
+// `burnFrom` call whose source argument is
+// `msg.sender` or a parameter bound to it
+// (`senderBound`), and — for the transfer pair —
+// whose destination is `address(this)` (the pull
+// moves the caller's funds INTO the contract; a
+// transfer to anyone else is not a self-funded
+// deposit). Returns [{ line, column }] in source
+// order. A burn has no destination (the tokens are
+// destroyed), so it needs only the source.
+function findPullCalls(fn, senderBound) {
+  const pulls = [];
+  if (!fn.body) return pulls;
+  const bound = senderBound || new Set();
+  walkExpression(fn.body, (node) => {
+    if (node.type !== 'CallExpression') return;
+    const callee = node.callee;
+    if (!callee || callee.type !== 'MemberExpression' || callee.computed) return;
+    const member = callee.property && callee.property.type === 'Identifier'
+      ? callee.property.name : null;
+    if (!PULL_MEMBERS.has(member)) return;
+    const args = node.arguments || [];
+    if (args.length === 0) return;
+    const source = args[0];
+    const isSenderSource = isMsgSender(source)
+      || (source.type === 'Identifier' && bound.has(source.name));
+    if (!isSenderSource) return;
+    if (member === 'transferFrom' || member === 'safeTransferFrom') {
+      if (args.length < 2 || !isAddressThis(args[1])) return;
+    }
+    pulls.push({ line: node.line, column: node.column });
+  });
+  return pulls;
+}
+
+// Does a statement subtree contain a node at this
+// line/column? A line/column pin (the op and the pull
+// are both recorded with one).
+function statementContains(node, line, column) {
+  if (!node || typeof node !== 'object') return false;
+  let found = false;
+  walkExpression(node, (current) => {
+    if (found) return;
+    if (current.line === line && current.column === column) found = true;
+  });
+  return found;
+}
+
+// Is the pull an unconditional top-level statement of
+// this list (an expression statement), or of a nested
+// block (recursively)? A pull inside an if / loop is
+// conditional, so it does not count.
+function pullIsUnconditionalIn(statements, pullLine, pullColumn) {
+  for (const s of statements || []) {
+    if (!s || typeof s !== 'object') continue;
+    if (s.type === 'ExpressionStatement' && statementContains(s, pullLine, pullColumn)) return true;
+    if (s.type === 'BlockStatement' && pullIsUnconditionalIn(s.body, pullLine, pullColumn)) return true;
+  }
+  return false;
+}
+
+// Does a pull call dominate a state-write op in the
+// same function body — is the pull on every path to
+// the op? A structural dominance check over the
+// statement tree (round 181, F-03). The pull must
+// precede the op in source order, and either sit
+// before it in the same statement list, or sit in
+// the same if/else branch before it. A pull inside
+// one branch does not dominate an op in the other
+// branch or after the if; a pull inside a loop body
+// does not dominate code after the loop. Returns
+// 'dominated' | 'not-dominated' | 'absent' (the op
+// is not in this statement list's subtree).
+function pullDominates(statements, pullLine, pullColumn, opLine, opColumn, pullSeen) {
+  for (const stmt of statements || []) {
+    if (!stmt || typeof stmt !== 'object') continue;
+    const hasPull = statementContains(stmt, pullLine, pullColumn);
+    const hasOp = statementContains(stmt, opLine, opColumn);
+    if (hasOp) {
+      if (pullSeen) return 'dominated';
+      if (stmt.type === 'IfStatement') {
+        if (statementContains(stmt.consequent, opLine, opColumn)) {
+          return pullDominates([stmt.consequent], pullLine, pullColumn, opLine, opColumn, false);
+        }
+        if (stmt.alternate && statementContains(stmt.alternate, opLine, opColumn)) {
+          return pullDominates([stmt.alternate], pullLine, pullColumn, opLine, opColumn, false);
+        }
+        return 'not-dominated';
+      }
+      if (stmt.type === 'BlockStatement') {
+        return pullDominates(stmt.body, pullLine, pullColumn, opLine, opColumn, false);
+      }
+      if (stmt.type === 'ForStatement' || stmt.type === 'WhileStatement' || stmt.type === 'DoWhileStatement') {
+        return pullDominates([stmt.body], pullLine, pullColumn, opLine, opColumn, false);
+      }
+      return 'not-dominated';
+    }
+    if (hasPull) {
+      // The pull is in this statement. It dominates
+      // later statements only when this statement is
+      // unconditional — a top-level expression
+      // statement, or a block holding the pull
+      // unconditionally.
+      if (stmt.type === 'ExpressionStatement') {
+        pullSeen = true;
+      } else if (stmt.type === 'BlockStatement'
+        && pullIsUnconditionalIn(stmt.body, pullLine, pullColumn)) {
+        pullSeen = true;
+      }
+      // A pull inside an if / loop does not dominate
+      // what follows it.
+    }
+  }
+  return 'absent';
 }
 
 // Empty-slot deployment fills (round 163, G-12): a write
@@ -2077,6 +2255,13 @@ function analyzeSolidity(source) {
           (fn.params || []).map((p) => [p.name, p.name]).filter(([name]) => name),
         );
         let currentCallerish = new Set(entryLocals);
+        // Round 181 (F-03): the sender-bound
+        // parameters of the current function — the
+        // parameters bound to msg.sender at the call
+        // site that reached it (empty for the entry
+        // itself; tracked transitively, like the
+        // sender binding in collectReachableOps).
+        let currentSenderBound = new Set();
         let lastCall = null;
         for (const hop of op.via || []) {
           const calleeFn = functionsByName.get(hop.function);
@@ -2089,19 +2274,45 @@ function analyzeSolidity(source) {
             ...callerLocals(calleeFn),
             ...boundCallerParams(call, calleeFn, currentCallerish),
           ]);
+          const nextSenderBound = boundCallerParams(call, calleeFn, currentCallerish);
           lastCall = call;
           currentFn = calleeFn;
           currentCarried = nextCarried;
           currentCallerish = nextCallerish;
+          currentSenderBound = nextSenderBound;
         }
         return {
           targetFn: currentFn,
           targetGates: allowanceGates(currentFn, functionsByName, currentCallerish),
           targetCarried: currentCarried,
+          targetSenderBound: currentSenderBound,
           lastCall,
         };
       };
       const keepOp = (op) => {
+        // V6 (round 181, F-01): a fund call paying
+        // `msg.sender` an amount that is
+        // protocol-derived by value-flow (see
+        // sol-value-flow.js) — the caller is paid
+        // exactly what the protocol computed for them,
+        // never a caller-chosen quantity. The SSV
+        // `withdrawUnlocked` shape: `amount` comes
+        // from a callee that reads only the caller's
+        // own stored requests plus the chain clock.
+        // The bar is STATE-derived, not merely
+        // "not tainted": a fixed amount
+        // (`token.transfer(msg.sender, 100)`) is a
+        // literal the caller triggers at will — a
+        // drain, not a protocol computation — so it
+        // stays flagged. Limit, pinned: the recipient
+        // must be bare `msg.sender` — a recipient that
+        // is a sender-bound parameter is not
+        // recognized, so that call stays flagged.
+        if (op.type === 'fund-call' && op.recipientIsMsgSender && op.amountNode) {
+          if (isStateDerived(traceValue(op.amountNode, fn, op.via || [], functionsByName, stateVars))) {
+            return false;
+          }
+        }
         if (op.type !== 'state-write') return true;
         // R2 suppresses a self-keyed write only in its
         // plain shape (plain `=` of a simple value,
@@ -2143,9 +2354,64 @@ function analyzeSolidity(source) {
         if (op.assignOp === '-=' && op.rhsIdent) {
           const ctx = hopContext(op);
           if (ctx) {
+            // V4 (round 181, F-01): computed lazily
+            // once per op, inside the gate loop — the
+            // same gated leg, but the subtrahend is
+            // protocol-derived by value-flow rather
+            // than a stored-call result. The
+            // stored-call check is a special case of
+            // "protocol-derived". The bar is
+            // STATE-derived, not merely "not tainted":
+            // a subtrahend of `1` (the round-175
+            // negative case — an internal call
+            // returning a literal) is a constant the
+            // caller triggers at will, so it stays
+            // flagged. The gate requirement is KEPT: a
+            // protocol-derived subtrahend alone does
+            // not make the decrement safe, because a
+            // caller-chosen KEY could still drain a
+            // victim's slot; the allowance gate is
+            // what authorizes acting on that key.
+            let rhsIsClean = null;
             for (const gate of ctx.targetGates) {
               if (!ctx.targetCarried.has(gate.param)) continue;
               if (storedCallResultLocal(ctx.targetFn, stateVars, op.rhsIdent)) return false;
+              if (rhsIsClean === null) {
+                rhsIsClean = !!op.valueNode
+                  && isStateDerived(traceValue(op.valueNode, fn, op.via || [], functionsByName, stateVars));
+              }
+              if (rhsIsClean) return false;
+            }
+          }
+        }
+        // R7-cross (round 181, F-03): a state write in
+        // a callee, dominated by a pull from a
+        // sender-bound parameter in the same callee —
+        // the `bridgeERC20To` shape. The entry forwards
+        // `msg.sender` as `_from` to
+        // `_initiateBridgeERC20`, which pulls
+        // (`safeTransferFrom(_from, address(this),
+        // ...)`) or burns (`burn(_from, ...)`) from
+        // `_from` before the `deposits` write, in the
+        // same branch. The pull must dominate the op
+        // (see pullDominates): a pull in one branch
+        // does not cover an op in the other branch or
+        // after the if. Limit, pinned: the amount
+        // correspondence is NOT verified (the same
+        // limitation as R7) — a pull of a nominal
+        // amount while crediting an unrelated party
+        // would be missed. Also pinned: a pull in the
+        // ENTRY with the op in a callee is not covered
+        // — only a pull in the op's own function.
+        if (op.via.length > 0) {
+          const ctx = hopContext(op);
+          if (ctx) {
+            const pulls = findPullCalls(ctx.targetFn, ctx.targetSenderBound);
+            for (const pull of pulls) {
+              if (pullDominates(
+                ctx.targetFn.body ? ctx.targetFn.body.body : [],
+                pull.line, pull.column, op.line, op.column, false,
+              ) === 'dominated') return false;
             }
           }
         }
@@ -2176,6 +2442,38 @@ function analyzeSolidity(source) {
             }
           }
         }
+        // V3 (round 181, F-01): a plain `=` write whose
+        // value is protocol-derived by value-flow and
+        // whose keys are protocol-derived or own-slot
+        // — the caller cannot choose the value being
+        // written, so the write cannot enrich the
+        // caller with a caller-chosen quantity. The
+        // bar is STATE-derived, not merely "not
+        // tainted": a literal value (`totalSupply =
+        // 1`, `locked = true`) is a fixed value the
+        // caller triggers at will — a sensitive state
+        // change — so it stays flagged. `+=` / `-=` /
+        // `++` / `--` / `delete` are excluded: an
+        // accumulation rewrites the slot's own
+        // (possibly caller-influenced) value, so the
+        // value is not entirely the right-hand side.
+        // What V3 deliberately does NOT close, pinned:
+        // a value that is a stored read under a
+        // CALLER-CHOSEN key (Lido `syncQuorumFrontier`
+        // picks a stored heartbeat by passing a
+        // guardian list; `_accrueInterest` reads an
+        // IRM through a caller-chosen market) — the
+        // trace reports those tainted, and a looser
+        // bar would also close `amount =
+        // balances[victim]`, a real hole. Those stay
+        // flagged with the reason recorded in the FP
+        // corpus.
+        if (op.assignOp === '=' && op.valueNode) {
+          if (isStateDerived(traceValue(op.valueNode, fn, op.via || [], functionsByName, stateVars))
+            && lvalueKeysAreClean(op.lvalueNode, fn, op.via || [], functionsByName, stateVars)) {
+            return false;
+          }
+        }
         return true;
       };
       let ops = collectReachableOps(fn, functionsByName, stateVars)
@@ -2197,6 +2495,17 @@ function analyzeSolidity(source) {
         );
       }
       if (ops.length === 0) continue;
+      // Round 181 (F-01): the value-flow node fields
+      // are analysis inputs only — strip them before
+      // the finding is built, so no AST subtree ever
+      // reaches the finding JSON (the evidence
+      // `operation` carries the whole op object).
+      for (const op of ops) {
+        delete op.valueNode;
+        delete op.lvalueNode;
+        delete op.amountNode;
+        delete op.recipientNode;
+      }
       findings.push(makeFinding({
         op: ops[0],
         functionName: fn.name,

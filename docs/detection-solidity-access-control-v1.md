@@ -785,6 +785,134 @@ here the pull lives in the callee — extending R7 across
 the call would need the same cross-function value
 reasoning the detector does not do (see "Follow-ups
 after G-22" in `docs/detection-gap-plan-v1.md`).
+**Closed in round 181** by the R7-cross rule below
+(the cross-call pull now closes it — see pattern 32 in
+`docs/fp-regression-corpus-v1.md`).
+
+## Narrowing (round 181, value-flow)
+
+The round-181 design round (no new audit target): the
+118-file FP set still held 12 access-control findings
+needing inter-procedural value reasoning, and the
+round-178/180 audits had left three guard shapes the
+detector could not see (a branch-chain sender gate, a
+registry-lookup gate, a one-shot writer) plus the
+cross-call self-funded shape above. The round builds a
+shared value-flow analysis
+(`src/detection/sol-value-flow.js`, see
+`docs/solidity-value-flow-v1.md`) — a three-valued
+taint (CONSTANT / STATE / TAINTED) proving whether a
+value derives only from protocol state plus the chain
+clock, never from caller-chosen input — and wires six
+narrowings off it:
+
+- **V3 — a state-derived plain write is not a finding.**
+  A plain `=` write whose value is STATE-derived by
+  value-flow and whose keys are clean or own-slot
+  (`msg.sender` as a key selects only the caller's own
+  slot) is suppressed. The bar is STATE, not merely "not
+  tainted": a literal value (`totalSupply = 1`,
+  `locked = true`) is a fixed value the caller triggers
+  at will, so it stays flagged. `+=` / `-=` / `++` /
+  `--` / `delete` are excluded (an accumulation rewrites
+  the slot's own value). A stored read under a
+  CALLER-CHOSEN key stays tainted — the bar that keeps
+  `amount = balances[victim]` flagged. Closes 1
+  finding in the FP set:
+  `GuardianSignals.syncQuorumFrontier` (the guardian
+  set is stored state, not a caller parameter — the
+  design note that said otherwise was corrected by the
+  sweep; see `docs/solidity-value-flow-v1.md`).
+- **V4 — a gated `-=` with a protocol-derived subtrahend.**
+  The round-175 R9b leg generalized: the subtrahend is
+  protocol-derived by value-flow, not only a stored-call
+  result. The gate requirement is KEPT (a
+  protocol-derived subtrahend alone does not make the
+  decrement safe — a caller-chosen key could still drain
+  a victim's slot). The bar is STATE: a subtrahend of
+  `1` (an internal call returning a literal) stays
+  flagged. Closes 0 findings in the FP set (the
+  `_accrueInterest` shape is tainted, not
+  protocol-derived — a parameter reaches the value as
+  the call target AND as an argument).
+- **V6 — a state-derived fund call to `msg.sender` is not
+  a finding.** A fund call paying bare `msg.sender` an
+  amount that is STATE-derived by value-flow is
+  suppressed: the caller is paid exactly what the
+  protocol computed for them. The bar is STATE: a fixed
+  literal amount stays flagged. The recipient must be
+  bare `msg.sender` (a sender-bound parameter as
+  recipient is not recognized). Closes 1 finding in the
+  FP set: `SSVStaking.withdrawUnlocked` (the amount
+  derives from a no-arg storage load plus the caller own
+  slot and `block.timestamp` — closing it required the
+  no-arg-call rule in the value-flow module, which the
+  first sweep exposed as missing).
+- **Branch-chain guard (pattern 29).** The body's first
+  EFFECTIVE statement is an if / else-if chain where every
+  test is `msg.sender == <X>` and the final else reverts.
+  Leading variable declarations WITHOUT an initializer are
+  skipped (they write no state and call nothing — the real
+  Agglayer GER `updateExitRoot` carries two before the
+  chain; the first version of this guard required the chain
+  to be the first statement and left the real finding flagged
+  until the r180 sweep exposed it). A declaration WITH an
+  initializer is NOT skipped. X must be a literal, a bare
+  identifier, or a member access rooted at one — never
+  `msg.sender` or `tx.origin` itself, never a parameter,
+  never a local derived from a parameter. Closes the Agglayer
+  GER `updateExitRoot` finding (pattern 29).
+- **Registry-lookup guard (pattern 30).** A local loaded
+  from a registry mapping keyed by `msg.sender`, then an
+  `if (<local> == 0) revert` check, then the local used
+  as a mapping key. The key must be exactly `msg.sender`
+  (a caller-chosen key would let the caller pick any
+  entry). Closes the Agglayer Manager
+  `onSequenceBatches` finding (pattern 30).
+- **R7-cross — a self-funded write across a call
+  (F-03).** A state write in a callee, dominated by a
+  pull from a sender-bound parameter in the same callee:
+  the entry forwards `msg.sender` as `_from`, and the
+  callee pulls (`safeTransferFrom(_from, address(this),
+  ...)` or `burn(_from, ...)`) before the write, in the
+  same branch. The pull must dominate the op (a
+  structural dominance check over the statement tree —
+  a pull in one branch does not cover an op in the other
+  branch or after the if). The amount correspondence is
+  NOT verified (the same limitation as R7). Closes the
+  `StandardBridge.bridgeERC20To` finding (pattern 32).
+
+The one-shot-writer rule (pattern 31) and the
+`super.initialize()` delegation (pattern 33) land in
+their own detectors' docs (cross-function reentrancy,
+unprotected initializer).
+
+- **Measured effect:** recall unchanged at 29/29 (100%);
+  the 118-file FP sweep drops 26 → 24 (access-control
+  12 → 10, FP rate 0.44 → 0.41 per 100 invocations),
+  with ZERO new findings. The ten remaining
+  access-control findings are all deliberately open
+  (see `docs/fp-regression-corpus-v1.md`): the three
+  Merkl `createCampaign` entries (their `hasSigned`
+  guard admits `tx.origin`), the four LidoLend entries
+  (`supply` / `repay` / `liquidate` / `accrueInterest`,
+  all re-pins of `_accrueInterest` — a parameter reaches
+  the borrow rate as the call target AND as an argument),
+  `settle` / `fallbackExit` (a parameter reaches the
+  subtrahend; the bound needs a loop invariant the
+  analysis does not prove), and `placeExitRequest` (the
+  freshness id lives in `_createRequest` in another
+  file).
+
+Deliberately NOT narrowed (round 181): a stored read
+under a caller-chosen key (the `_accrueInterest` /
+`syncQuorumFrontier`-as-designed shape) — a looser bar
+would also close `amount = balances[victim]`, a real
+hole. A fund call paying a sender-bound PARAMETER (not
+bare `msg.sender`) — the recipient is not recognized as
+the caller. A pull in the ENTRY with the op in the
+callee — R7-cross only covers a pull in the op's own
+function.
 
 ## Examples
 

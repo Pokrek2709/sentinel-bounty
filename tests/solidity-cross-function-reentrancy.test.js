@@ -407,3 +407,56 @@ test('cross-reentrancy: non-object input throws DETECTOR_INVALID_INPUT (round 11
   assert.throws(() => detect(null), /DETECTOR_INVALID_INPUT/);
   assert.throws(() => detect('nope'), /DETECTOR_INVALID_INPUT/);
 });
+
+// --- round 181: one-shot writer (pattern 31) --------------------------------
+
+test('cross-reentrancy: a writer carrying reinitializer is not a reentrancy vector (round 181)', () => {
+  const result = detect({
+    content: contract(`
+  function get() external {
+    (bool ok,) = msg.sender.call("");
+    require(ok);
+    uint256 x = totalSettled;
+  }
+  function initialize(uint256 v) external reinitializer(2) {
+    totalSettled = v;
+  }`),
+    language: 'solidity', ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 0);
+});
+
+test('cross-reentrancy: a writer carrying initializer is not a reentrancy vector (round 181)', () => {
+  const result = detect({
+    content: contract(`
+  function get() external {
+    (bool ok,) = msg.sender.call("");
+    require(ok);
+    uint256 x = totalSettled;
+  }
+  function initialize(uint256 v) external initializer {
+    totalSettled = v;
+  }`),
+    language: 'solidity', ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 0);
+});
+
+test('cross-reentrancy: a plain writer of the same variable is still flagged (round 181)', () => {
+  const f = finding(contract(`
+  function get() external {
+    (bool ok,) = msg.sender.call("");
+    require(ok);
+    uint256 x = totalSettled;
+  }
+  function set(uint256 v) external {
+    totalSettled = v;
+  }`));
+  assert.equal(f.evidence[0].variable, 'totalSettled');
+  assert.equal(f.evidence[0].reenteredFunction, 'set');
+  assert.match(f.title, /get reads totalSettled/);
+});

@@ -524,6 +524,226 @@ function contractParts(contract, byName) {
 // both default to the name-based set only — the
 // sender-helper rule needs a contract context, the
 // name-based rule does not.
+// Is this node exactly `tx.origin` — the origin
+// address, never a guard target (a `msg.sender ==
+// tx.origin` check only proves the caller is an EOA,
+// not that they are authorized)?
+function isTxOrigin(node) {
+  return !!node && node.type === 'MemberExpression' && !node.computed
+    && node.object && node.object.type === 'Identifier' && node.object.name === 'tx'
+    && node.property && node.property.type === 'Identifier' && node.property.name === 'origin';
+}
+
+// Is this node a zero value — a numeric 0 literal, or
+// `address(0)`?
+function isZeroValue(node) {
+  if (!node) return false;
+  if (node.type === 'Literal' && (node.value === 0 || node.value === '0')) return true;
+  return node.type === 'CallExpression' && node.callee && node.callee.type === 'Identifier'
+    && node.callee.name === 'address' && (node.arguments || []).length === 1
+    && node.arguments[0].type === 'Literal'
+    && (node.arguments[0].value === 0 || node.arguments[0].value === '0');
+}
+
+// The root identifier name of an expression (`a` for
+// `a.b.c`, `a[0]`, `a`), or null when the expression
+// has no identifier root.
+function rootIdentifierName(node) {
+  let current = node;
+  while (current) {
+    if (current.type === 'Identifier') return current.name;
+    if (current.type === 'MemberExpression') { current = current.object; continue; }
+    return null;
+  }
+  return null;
+}
+
+// The locals in a body whose assignment mentions a
+// parameter name (a local derived from caller input).
+// Used by the branch-chain guard: a compared address
+// that is a parameter, or a local assigned from one,
+// is caller-chosen, so it cannot be a guard address.
+function paramDerivedLocals(body, params) {
+  const derived = new Set();
+  if (!params || params.size === 0) return derived;
+  const mentionsParam = (node) => {
+    let found = false;
+    walkExpression(node, (current) => {
+      if (found) return;
+      if (current.type === 'Identifier' && params.has(current.name)) found = true;
+    });
+    return found;
+  };
+  walkExpression(body, (node) => {
+    if (node.type === 'VariableDeclarationStatement') {
+      for (const d of node.declarations || []) {
+        if (d && d.name && d.initialValue && mentionsParam(d.initialValue)) derived.add(d.name);
+      }
+      return;
+    }
+    if (node.type === 'AssignmentExpression' && node.operator === '='
+      && node.left && node.left.type === 'Identifier' && mentionsParam(node.right)) {
+      derived.add(node.left.name);
+    }
+  });
+  return derived;
+}
+
+// Registry-lookup guard (round 181, pattern 30): a
+// local loaded from a registry mapping keyed by
+// `msg.sender`, then an `if (<local> == 0) revert`
+// check, then the local used as a mapping key — the
+// Agglayer `onSequenceBatches` shape (`rollupID =
+// rollupAddressToID[msg.sender]; if (rollupID == 0)
+// revert ...; ... _rollupIDToRollupData[rollupID]
+// ...`). Only a caller with a non-zero registry entry
+// proceeds, so the caller is registry-authorized. The
+// lookup must be keyed by exactly `msg.sender` (a
+// caller-chosen key would let the caller pick ANY
+// entry); the zero-check must be `== 0` with the
+// revert in the consequent (a `!= 0` revert gates the
+// opposite way); and the local must be used as a
+// computed index later in the body (the lookup is the
+// authorization, not a balance check). Limit, pinned:
+// a lookup local REASSIGNED between the lookup and
+// the zero-check is not detected, so the check would
+// run on a different value — no corpus finding
+// carries that shape.
+function registryLookupGuard(body) {
+  if (!body) return null;
+  const statements = body.body || [];
+  for (let i = 0; i < statements.length; i += 1) {
+    const statement = statements[i];
+    let localName = null;
+    if (statement.type === 'VariableDeclarationStatement') {
+      for (const d of statement.declarations || []) {
+        if (d && d.name && d.initialValue
+          && d.initialValue.type === 'MemberExpression' && d.initialValue.computed
+          && isMsgSender(d.initialValue.property)) {
+          localName = d.name;
+        }
+      }
+      if (!localName && statement.initialValue
+        && statement.initialValue.type === 'MemberExpression' && statement.initialValue.computed
+        && isMsgSender(statement.initialValue.property)) {
+        const first = (statement.declarations || [])[0];
+        localName = first ? first.name : null;
+      }
+    } else if (statement.type === 'ExpressionStatement'
+      && statement.expression && statement.expression.type === 'AssignmentExpression'
+      && statement.expression.operator === '='
+      && statement.expression.left && statement.expression.left.type === 'Identifier'
+      && statement.expression.right && statement.expression.right.type === 'MemberExpression'
+      && statement.expression.right.computed
+      && isMsgSender(statement.expression.right.property)) {
+      localName = statement.expression.left.name;
+    }
+    if (!localName) continue;
+    for (let j = i + 1; j < statements.length; j += 1) {
+      const next = statements[j];
+      if (next.type !== 'IfStatement') continue;
+      const test = next.test;
+      if (!test || test.type !== 'BinaryExpression' || test.operator !== '==') continue;
+      const isLocalZero = (side, other) => side && side.type === 'Identifier'
+        && side.name === localName && isZeroValue(other);
+      if (!isLocalZero(test.left, test.right) && !isLocalZero(test.right, test.left)) continue;
+      if (!containsRevertCall(next.consequent)) continue;
+      let usedAsKey = false;
+      walkExpression(body, (node) => {
+        if (usedAsKey) return;
+        if (node.type === 'MemberExpression' && node.computed
+          && node.property && node.property.type === 'Identifier'
+          && node.property.name === localName) {
+          usedAsKey = true;
+        }
+      });
+      if (!usedAsKey) continue;
+      return { guarded: true, via: 'registry-lookup' };
+    }
+  }
+  return null;
+}
+
+// Branch-chain guard (round 181, pattern 29): the
+// body's FIRST statement is an if / else-if chain
+// where every test is `msg.sender == <X>` and the
+// final else reverts — the Agglayer GER
+// `updateExitRoot` shape. Only a caller matching one
+// of the listed addresses proceeds past the chain.
+// X must be an immutable / constant / state address:
+// a literal, a bare identifier, or a member access
+// rooted at one — never `msg.sender` or `tx.origin`
+// itself, never a parameter, and never a local derived
+// from a parameter (the caller could pass their own
+// address as the parameter and satisfy the check
+// trivially). Limit, pinned: X could be a STATE
+// variable written from a parameter earlier in the
+// function — that shape is not detected, so such a
+// chain would be wrongly accepted as a guard. No
+// corpus finding carries it.
+function branchChainGuard(body, opts) {
+  if (!body) return null;
+  const statements = body.body || [];
+  if (statements.length === 0) return null;
+  // The chain is the first EFFECTIVE statement: leading
+  // variable declarations WITHOUT an initializer
+  // (`bytes32 cacheLastRollupExitRoot;`) are inert — they
+  // write no state, call nothing, and cannot branch — so
+  // they do not break the guard. The real Agglayer GER
+  // `updateExitRoot` shape has two such declarations
+  // before the chain. A declaration WITH an initializer
+  // is NOT skipped (its initializer could call out or
+  // read state before the guard runs).
+  let firstIdx = 0;
+  while (firstIdx < statements.length) {
+    const s = statements[firstIdx];
+    if (s && s.type === 'VariableDeclarationStatement'
+        && Array.isArray(s.declarations)
+        && s.declarations.length > 0
+        && !s.initialValue
+        && s.declarations.every((d) => d && !d.initialValue)) {
+      firstIdx++;
+      continue;
+    }
+    break;
+  }
+  const first = statements[firstIdx];
+  if (!first || first.type !== 'IfStatement') return null;
+  const params = (opts && opts.params) || new Set();
+  const derived = paramDerivedLocals(body, params);
+  const isGuardAddress = (node) => {
+    if (!node) return false;
+    if (node.type === 'Literal') return true;
+    if (node.type === 'Identifier') {
+      return !params.has(node.name) && !derived.has(node.name);
+    }
+    if (node.type === 'MemberExpression' && !node.computed) {
+      const root = rootIdentifierName(node);
+      return !!root && !params.has(root) && !derived.has(root);
+    }
+    return false;
+  };
+  let current = first;
+  while (current) {
+    const test = current.test;
+    if (!test || test.type !== 'BinaryExpression' || test.operator !== '==') return null;
+    const senderSide = isMsgSender(test.left) ? test.left
+      : (isMsgSender(test.right) ? test.right : null);
+    if (!senderSide) return null;
+    const other = senderSide === test.left ? test.right : test.left;
+    if (isTxOrigin(other)) return null;
+    if (!isGuardAddress(other)) return null;
+    if (!current.alternate) return null;
+    if (current.alternate.type === 'IfStatement') {
+      current = current.alternate;
+      continue;
+    }
+    if (!containsRevertCall(current.alternate)) return null;
+    return { guarded: true, via: 'branch-chain' };
+  }
+  return null;
+}
+
 function directBodyGuard(body, opts) {
   if (!body) return null;
   const senderHelpers = (opts && opts.senderHelpers) || new Set();
@@ -613,7 +833,18 @@ function directBodyGuard(body, opts) {
       revertGuard = { guarded: true, via: 'if-revert' };
     }
   });
-  return revertGuard;
+  if (revertGuard) return revertGuard;
+  // Registry-lookup guard (round 181, pattern 30)
+  // and branch-chain guard (round 181, pattern 29):
+  // both gate the whole body on who the caller is,
+  // just in a shape the require / if-revert checks
+  // above do not see. They run last so a plain guard
+  // keeps its existing `via` string.
+  const registry = registryLookupGuard(body);
+  if (registry) return registry;
+  const chain = branchChainGuard(body, opts);
+  if (chain) return chain;
+  return null;
 }
 
 // The name of a bare call to a known auth helper, or
@@ -762,6 +993,12 @@ function hasAccessControl(fn, context) {
     opts = {
       senderHelpers: senderCheckHelperNames(parts),
       revertingHelpers: REVERTING_AUTH_HELPERS_BY_NAME,
+      // Round 181 (pattern 29): the branch-chain
+      // guard must know the entry's parameters, so a
+      // compared address that is one of them (or a
+      // local derived from one) is not mistaken for
+      // an immutable guard address.
+      params: new Set((fn.params || []).map((p) => p.name).filter(Boolean)),
     };
     for (const modifier of fn.modifiers || []) {
       const via = delegatedModifierGuard(modifier, parts, opts);
@@ -769,6 +1006,15 @@ function hasAccessControl(fn, context) {
     }
   }
   if (!fn.body) return { guarded: false, via: null };
+  // Round 181 (pattern 29): the branch-chain guard
+  // needs the function's parameters even when there is
+  // no contract context (the direct check runs before
+  // any contract-dependent check).
+  if (!opts) {
+    opts = {
+      params: new Set((fn.params || []).map((p) => p.name).filter(Boolean)),
+    };
+  }
   const direct = directBodyGuard(fn.body, opts);
   if (direct) return direct;
   if (parts) {

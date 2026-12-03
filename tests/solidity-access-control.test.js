@@ -1811,3 +1811,159 @@ test('access-control: a lock flag read as == true stays flagged (round 175)', ()
   }`, '  bool internal transient _hookInProgress;\n  address public controller;'));
   assert.ok(result.findings.some((entry) => entry.evidence[0].function === 'enter'));
 });
+
+// --- round 181 (F-01): value-flow rules V3 / V4 / V6 -----------------------
+
+test('access-control: V3 — a plain write of a state-derived value is not flagged (round 181)', () => {
+  const result = run(contract(`
+  function sync() external {
+    frontierTimestamp = heartbeats[guardian] + quorum;
+  }`, '  mapping(address => uint256) public heartbeats;\n  uint256 public frontierTimestamp;\n  uint256 public quorum;\n  address public guardian;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: V3 — a plain write of a literal value stays flagged (round 181)', () => {
+  const f = finding(contract(`
+  function setTotal() external {
+    totalSupply = 1;
+  }`));
+  assert.equal(f.evidence[0].operation.variable, 'totalSupply');
+});
+
+test('access-control: V3 — a write of a stored value under a caller-chosen key stays flagged (round 181)', () => {
+  const f = finding(contract(`
+  function sync(address[] calldata guardians) external {
+    frontierTimestamp = heartbeats[guardians[0]];
+  }`, '  mapping(address => uint256) public heartbeats;\n  uint256 public frontierTimestamp;'));
+  assert.equal(f.evidence[0].operation.variable, 'frontierTimestamp');
+});
+
+test('access-control: V6 — paying msg.sender a state-derived amount is not flagged (round 181)', () => {
+  const result = run(contract(`
+  function withdrawUnlocked() external {
+    uint256 amount = calculateTotalUnfrozenBalance();
+    token.transfer(msg.sender, amount);
+  }
+  function calculateTotalUnfrozenBalance() internal view returns (uint256) {
+    uint256 total = 0;
+    Req[] memory requests = withdrawalRequests[msg.sender];
+    for (uint256 i = 0; i < requests.length; i++) {
+      if (block.timestamp >= requests[i].time) {
+        total += requests[i].amount;
+      }
+    }
+    return total;
+  }`, '  address public token;\n  struct Req { uint256 amount; uint256 time; }\n  mapping(address => Req[]) public withdrawalRequests;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: V6 — paying msg.sender a fixed literal amount stays flagged (round 181)', () => {
+  const f = finding(contract(`
+  function drain() external {
+    token.transfer(msg.sender, 100);
+  }`, '  address public token;'));
+  assert.equal(f.evidence[0].operation.type, 'fund-call');
+});
+
+test('access-control: V6 — paying msg.sender a caller-chosen amount stays flagged (round 181)', () => {
+  const f = finding(contract(`
+  function withdraw(uint256 amount) external {
+    token.transfer(msg.sender, amount);
+  }`, '  address public token;'));
+  assert.equal(f.evidence[0].operation.type, 'fund-call');
+});
+
+test('access-control: V4 — a gated decrement of a state-derived subtrahend is not flagged (round 181)', () => {
+  const result = run(contract(`
+  function exit(uint256 shares, address owner) external {
+    _spendAllowance(owner, msg.sender, shares);
+    uint256 got = _helper();
+    totalSupply -= got;
+  }
+  function _helper() internal view returns (uint256) {
+    return stored;
+  }`, '  uint256 public stored;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: V4 — a gated decrement of a literal subtrahend stays flagged (round 181)', () => {
+  const f = finding(contract(`
+  function exit(uint256 shares, address owner) external {
+    _spendAllowance(owner, msg.sender, shares);
+    uint256 got = _helper();
+    totalSupply -= got;
+  }
+  function _helper() internal returns (uint256) {
+    return 1;
+  }`));
+  assert.equal(f.evidence[0].operation.variable, 'totalSupply');
+});
+
+// --- round 181 (F-03): R7-cross, pull in the callee dominates the op -------
+
+test('access-control: R7-cross — a pull from a sender-bound param in the same branch before the write is not flagged (round 181)', () => {
+  const result = run(contract(`
+  function bridgeERC20To(address token, address to, uint256 amount) external {
+    _initiateBridgeERC20(token, msg.sender, to, amount);
+  }
+  function _initiateBridgeERC20(address token, address from, address to, uint256 amount) internal {
+    if (isMintable(token)) {
+      burn(from, amount);
+    } else {
+      IERC20(token).safeTransferFrom(from, address(this), amount);
+      deposits[token] = deposits[token] + amount;
+    }
+  }`, '  mapping(address => uint256) public deposits;\n  function isMintable(address t) internal returns (bool) { return false; }\n  function burn(address a, uint256 v) internal {}'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: R7-cross — a pull in the other branch does not cover the write (round 181)', () => {
+  const f = finding(contract(`
+  function bridgeERC20To(address token, address to, uint256 amount) external {
+    _initiateBridgeERC20(token, msg.sender, to, amount);
+  }
+  function _initiateBridgeERC20(address token, address from, address to, uint256 amount) internal {
+    if (isMintable(token)) {
+      IERC20(token).safeTransferFrom(from, address(this), amount);
+    } else {
+      deposits[token] = deposits[token] + amount;
+    }
+  }`, '  mapping(address => uint256) public deposits;\n  function isMintable(address t) internal returns (bool) { return false; }'));
+  assert.equal(f.evidence[0].operation.variable, 'deposits');
+});
+
+test('access-control: R7-cross — a pull from a non-sender param does not cover the write (round 181)', () => {
+  const f = finding(contract(`
+  function bridgeERC20To(address token, address who, address to, uint256 amount) external {
+    _initiateBridgeERC20(token, who, to, amount);
+  }
+  function _initiateBridgeERC20(address token, address from, address to, uint256 amount) internal {
+    IERC20(token).safeTransferFrom(from, address(this), amount);
+    deposits[token] = deposits[token] + amount;
+  }`, '  mapping(address => uint256) public deposits;'));
+  assert.equal(f.evidence[0].operation.variable, 'deposits');
+});
+
+test('access-control: R7-cross — a pull to someone other than address(this) does not cover the write (round 181)', () => {
+  const f = finding(contract(`
+  function bridgeERC20To(address token, address to, uint256 amount) external {
+    _initiateBridgeERC20(token, msg.sender, to, amount);
+  }
+  function _initiateBridgeERC20(address token, address from, address to, uint256 amount) internal {
+    IERC20(token).safeTransferFrom(from, to, amount);
+    deposits[token] = deposits[token] + amount;
+  }`, '  mapping(address => uint256) public deposits;'));
+  assert.equal(f.evidence[0].operation.variable, 'deposits');
+});
+
+test('access-control: R7-cross — a top-level pull before the write covers it (round 181)', () => {
+  const result = run(contract(`
+  function bridgeERC20To(address token, address to, uint256 amount) external {
+    _initiateBridgeERC20(token, msg.sender, to, amount);
+  }
+  function _initiateBridgeERC20(address token, address from, address to, uint256 amount) internal {
+    IERC20(token).safeTransferFrom(from, address(this), amount);
+    deposits[token] = deposits[token] + amount;
+  }`, '  mapping(address => uint256) public deposits;'));
+  assert.equal(result.findings.length, 0);
+});

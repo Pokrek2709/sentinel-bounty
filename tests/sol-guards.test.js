@@ -604,3 +604,203 @@ test('sol-guards: a bare _assertOnly* call guards only when no same-file definit
     { guarded: false, via: null },
   );
 });
+
+// --- round 181: registry-lookup guard (pattern 30) -------------------------
+
+test('sol-guards: a registry lookup keyed by msg.sender with a zero-check and a key use is a guard (round 181)', () => {
+  const { fn: f, contract, byName } = fnIn(`contract C {
+  mapping(address => uint256) public rollupAddressToID;
+  mapping(uint256 => uint256) public rollupData;
+  function onSequenceBatches() external {
+    uint256 rollupID = rollupAddressToID[msg.sender];
+    if (rollupID == 0) revert RollupNotFound();
+    rollupData[rollupID] = 1;
+  }
+}`, 'onSequenceBatches');
+  assert.deepEqual(
+    hasAccessControl(f, { contract, byName }),
+    { guarded: true, via: 'registry-lookup' },
+  );
+});
+
+test('sol-guards: a registry lookup without the key use is not a guard (round 181)', () => {
+  const { fn: f, contract, byName } = fnIn(`contract C {
+  mapping(address => uint256) public rollupAddressToID;
+  uint256 public totalSupply;
+  function f() external {
+    uint256 rollupID = rollupAddressToID[msg.sender];
+    if (rollupID == 0) revert RollupNotFound();
+    totalSupply = 1;
+  }
+}`, 'f');
+  assert.deepEqual(
+    hasAccessControl(f, { contract, byName }),
+    { guarded: false, via: null },
+  );
+});
+
+test('sol-guards: a registry lookup keyed by a parameter is not a guard (round 181)', () => {
+  const { fn: f, contract, byName } = fnIn(`contract C {
+  mapping(address => uint256) public rollupAddressToID;
+  mapping(uint256 => uint256) public rollupData;
+  function f(address who) external {
+    uint256 rollupID = rollupAddressToID[who];
+    if (rollupID == 0) revert RollupNotFound();
+    rollupData[rollupID] = 1;
+  }
+}`, 'f');
+  assert.deepEqual(
+    hasAccessControl(f, { contract, byName }),
+    { guarded: false, via: null },
+  );
+});
+
+// --- round 181: branch-chain guard (pattern 29) ---------------------------
+
+test('sol-guards: an if / else-if chain of msg.sender == immutable with a final revert else is a guard (round 181)', () => {
+  const { fn: f, contract, byName } = fnIn(`contract C {
+  address public globalExitRootManager;
+  address public polygonZkEVMaddress;
+  uint256 public exitRoot;
+  function updateExitRoot() external {
+    if (msg.sender == globalExitRootManager) {
+      exitRoot = 1;
+    } else if (msg.sender == polygonZkEVMaddress) {
+      exitRoot = 2;
+    } else {
+      revert Unauthorized();
+    }
+  }
+}`, 'updateExitRoot');
+  assert.deepEqual(
+    hasAccessControl(f, { contract, byName }),
+    { guarded: true, via: 'branch-chain' },
+  );
+});
+
+test('sol-guards: a branch chain whose final else does not revert is not a guard (round 181)', () => {
+  const { fn: f, contract, byName } = fnIn(`contract C {
+  address public globalExitRootManager;
+  address public polygonZkEVMaddress;
+  uint256 public exitRoot;
+  function updateExitRoot() external {
+    if (msg.sender == globalExitRootManager) {
+      exitRoot = 1;
+    } else if (msg.sender == polygonZkEVMaddress) {
+      exitRoot = 2;
+    } else {
+      exitRoot = 3;
+    }
+  }
+}`, 'updateExitRoot');
+  assert.deepEqual(
+    hasAccessControl(f, { contract, byName }),
+    { guarded: false, via: null },
+  );
+});
+
+test('sol-guards: a branch chain comparing msg.sender to a parameter is not a guard (round 181)', () => {
+  const { fn: f, contract, byName } = fnIn(`contract C {
+  uint256 public exitRoot;
+  function f(address who) external {
+    if (msg.sender == who) {
+      exitRoot = 1;
+    } else {
+      revert Unauthorized();
+    }
+  }
+}`, 'f');
+  assert.deepEqual(
+    hasAccessControl(f, { contract, byName }),
+    { guarded: false, via: null },
+  );
+});
+
+test('sol-guards: a branch chain comparing msg.sender to tx.origin is not a guard (round 181)', () => {
+  const { fn: f, contract, byName } = fnIn(`contract C {
+  uint256 public exitRoot;
+  function f() external {
+    if (msg.sender == tx.origin) {
+      exitRoot = 1;
+    } else {
+      revert Unauthorized();
+    }
+  }
+}`, 'f');
+  assert.deepEqual(
+    hasAccessControl(f, { contract, byName }),
+    { guarded: false, via: null },
+  );
+});
+
+test('sol-guards: a branch chain that is not the first statement is not a guard (round 181)', () => {
+  const { fn: f, contract, byName } = fnIn(`contract C {
+  address public globalExitRootManager;
+  uint256 public exitRoot;
+  uint256 public totalSupply;
+  function f() external {
+    totalSupply = 1;
+    if (msg.sender == globalExitRootManager) {
+      exitRoot = 1;
+    } else {
+      revert Unauthorized();
+    }
+  }
+}`, 'f');
+  assert.deepEqual(
+    hasAccessControl(f, { contract, byName }),
+    { guarded: false, via: null },
+  );
+});
+
+test('sol-guards: a branch chain after leading declarations WITHOUT an initializer is a guard — the real Agglayer GER shape (round 181)', () => {
+  const { fn: f, contract, byName } = fnIn(`contract C {
+  address public bridgeAddress;
+  address public rollupManager;
+  bytes32 public lastExitRoot;
+  function updateExitRoot(bytes32 newRoot) external {
+    bytes32 cacheLastRollupExitRoot;
+    bytes32 cacheLastMainnetExitRoot;
+    if (msg.sender == bridgeAddress) {
+      lastExitRoot = newRoot;
+    } else if (msg.sender == rollupManager) {
+      lastExitRoot = newRoot;
+    } else {
+      revert OnlyAllowedContracts();
+    }
+  }
+}`, 'updateExitRoot');
+  // CORRECTED in round 181 (found by the r180 sweep, not the
+  // design): the real GER `updateExitRoot` carries two inert
+  // declarations before the chain, so the first version of
+  // this guard — which required the chain to be the first
+  // statement — left the real finding flagged. A declaration
+  // without an initializer writes no state and calls nothing,
+  // so it does not break the guard.
+  assert.deepEqual(
+    hasAccessControl(f, { contract, byName }),
+    { guarded: true, via: 'branch-chain' },
+  );
+});
+
+test('sol-guards: a branch chain after a declaration WITH an initializer is not a guard (round 181)', () => {
+  const { fn: f, contract, byName } = fnIn(`contract C {
+  address public globalExitRootManager;
+  uint256 public exitRoot;
+  function f() external {
+    uint256 x = exitRoot + 1;
+    if (msg.sender == globalExitRootManager) {
+      exitRoot = 1;
+    } else {
+      revert Unauthorized();
+    }
+  }
+}`, 'f');
+  // The initializer could read state or call out before the
+  // guard runs, so the chain is not the first effective
+  // statement.
+  assert.deepEqual(
+    hasAccessControl(f, { contract, byName }),
+    { guarded: false, via: null },
+  );
+});

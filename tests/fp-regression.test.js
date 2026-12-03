@@ -3,7 +3,8 @@
 // Minimal reproductions of the detector findings dismissed as false
 // positives in the Track C audits (Merkl r129: 8, Ethena r138: 4,
 // Symbiotic r134: 10, Coinbase r178: 4 of 7 — patterns 23, 24, 25,
-// Coinbase r179: 2 of 15 — patterns 26, 27, Agglayer r180: 4 of 16 —
+// plus pattern 32 deferred to r181, Coinbase r179: 2 of 15 — patterns
+// 26, 27, plus pattern 33 deferred to r181, Agglayer r180: 4 of 16 —
 // patterns 28, 29, 30, 31;
 // the other r178 findings, the other 13 r179 findings, and the
 // other 12 r180 findings are
@@ -29,7 +30,11 @@
 //     Pattern 19 went back
 //     to known limitation in the round-163 second pass: a bare `-=`
 //     on the caller's own slot also forgives the caller's own debt,
-//     and the withdrawal shape needs a payout-aware rule.)
+//     and the withdrawal shape needs a payout-aware rule, plus the
+//     round-181 narrowings: pattern 13 (V3 state-derived clock
+//     write), patterns 29 and 30 (the branch-chain and
+//     registry-lookup guards), and pattern 31 (the one-shot
+//     initializer writer).
 //   - known limitation: the pattern still flags, because the narrowing
 //     that would suppress it would also suppress true positives (the
 //     pattern is structurally indistinguishable from a real finding),
@@ -81,7 +86,7 @@ const CASES = [
   ['11', '11-access-control-cooldown-assets.sol', 'solidity-access-control', 'cooldownAssets', 'suppressed'],
   ['12', '12-access-control-cooldown-shares.sol', 'solidity-access-control', 'cooldownShares', 'suppressed'],
   // Symbiotic (r134) — 10
-  ['13', '13-access-control-accrue-interest.sol', 'solidity-access-control', 'accrueInterest', 'known limitation'],
+  ['13', '13-access-control-accrue-interest.sol', 'solidity-access-control', 'accrueInterest', 'suppressed'],
   ['14', '14-access-control-deallocatable.sol', 'solidity-access-control', 'deallocatable', 'suppressed'],
   ['15', '14-access-control-deallocatable.sol', 'solidity-unchecked-call', 'deallocatable', 'known limitation'],
   ['16', '16-access-control-decrease-limits.sol', 'solidity-access-control', 'decreaseLimits', 'suppressed'],
@@ -100,12 +105,15 @@ const CASES = [
   ['27', '27-tx-origin-permissioned-initialize.sol', 'solidity-tx-origin', 'initialize', 'known limitation'],
   // Agglayer (r180) — 4 patterns covering 4 findings
   ['28', '28-unprotected-initializer-only-initializing.sol', 'solidity-unprotected-initializer', 'initialize', 'suppressed'],
-  ['29', '29-access-control-ger-update-exit-root.sol', 'solidity-access-control', 'updateExitRoot', 'known limitation'],
-  ['30', '30-access-control-manager-on-sequence-batches.sol', 'solidity-access-control', 'onSequenceBatches', 'known limitation'],
-  ['31', '31-cross-function-reentrancy-one-shot-initialize.sol', 'solidity-cross-function-reentrancy', 'claimAsset', 'known limitation'],
+  ['29', '29-access-control-ger-update-exit-root.sol', 'solidity-access-control', 'updateExitRoot', 'suppressed'],
+  ['30', '30-access-control-manager-on-sequence-batches.sol', 'solidity-access-control', 'onSequenceBatches', 'suppressed'],
+  ['31', '31-cross-function-reentrancy-one-shot-initialize.sol', 'solidity-cross-function-reentrancy', 'claimAsset', 'suppressed'],
+  // Coinbase (r178, deferred to r181) + Coinbase (r179, deferred to r181) — 2 patterns
+  ['32', '32-access-control-bridge-erc20-to-cross-call.sol', 'solidity-access-control', 'bridgeERC20To', 'suppressed'],
+  ['33', '33-unprotected-initializer-super-delegation.sol', 'solidity-unprotected-initializer', 'initialize', 'suppressed'],
 ];
 
-test('fp-corpus: the fixture directory holds exactly the 30 expected files', () => {
+test('fp-corpus: the fixture directory holds exactly the 32 expected files', () => {
   const expected = [...new Set(CASES.map((c) => c[1]))].sort();
   const actual = fs.readdirSync(FIXTURE_DIR).filter((f) => f.endsWith('.sol')).sort();
   assert.deepEqual(actual, expected);

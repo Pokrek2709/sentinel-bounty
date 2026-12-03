@@ -102,7 +102,7 @@ const {
   findingIdFor,
 } = require('./taint-engine.js');
 const { normalizeRawFinding } = require('./normalized-record.js');
-const { hasAccessControl } = require('./sol-guards.js');
+const { hasAccessControl, walkExpression } = require('./sol-guards.js');
 
 const DETECTOR_NAME = 'solidity-unprotected-initializer';
 const EXTERNAL_VISIBILITY = new Set(['external', 'public']);
@@ -242,6 +242,50 @@ function hasOneShotFlagGuard(fn, contract) {
   return checkIndex !== -1 && setIndex !== -1 && checkIndex < setIndex && checkFlag === setFlag;
 }
 
+// Does this initialize() delegate to a one-shot
+// `super.initialize()` — a call to the base
+// contract's initialize() in the same file, where the
+// base's initialize() is itself one-shot (the
+// `initializer` / `reinitializer` modifier,
+// `onlyInitializing`, or a one-shot flag guard)? The
+// PermissionedDisputeGame shape (round 179): PDG
+// .initialize() calls super.initialize(), and the base
+// FaultDisputeGame.initialize() is held by the
+// `initialized` flag — so re-initialization is
+// impossible through PDG either. Only a same-file base
+// is resolved (a base from another file has no body
+// here, so its initialize() cannot be checked — that
+// delegation stays flagged). The base's initialize()
+// is checked directly, not recursively: a delegation
+// chain (A -> B -> C) is not followed — pinned as a
+// known limitation.
+function delegatesToOneShotInitializer(fn, contract, byName) {
+  if (!fn.body) return false;
+  let callsSuperInitialize = false;
+  walkExpression(fn.body, (node) => {
+    if (callsSuperInitialize) return;
+    if (node.type === 'CallExpression' && node.callee
+      && node.callee.type === 'MemberExpression' && !node.callee.computed
+      && node.callee.object && node.callee.object.type === 'Identifier'
+      && node.callee.object.name === 'super'
+      && node.callee.property && node.callee.property.type === 'Identifier'
+      && node.callee.property.name === 'initialize') {
+      callsSuperInitialize = true;
+    }
+  });
+  if (!callsSuperInitialize) return false;
+  for (const baseName of contract.bases || []) {
+    const base = byName.get(baseName);
+    if (!base) continue;
+    const baseInit = (base.functions || []).find((f) => f.name === 'initialize' && f.body);
+    if (!baseInit) continue;
+    if ((baseInit.modifiers || []).some((m) => INITIALIZER_MODIFIERS.has(m))) return true;
+    if ((baseInit.modifiers || []).includes(ONLY_INITIALIZING)) return true;
+    if (hasOneShotFlagGuard(baseInit, base)) return true;
+  }
+  return false;
+}
+
 function analyzeSolidity(source) {
   const program = parseSolidity(source);
   const contracts = program.body.filter((node) => node.type === 'ContractDefinition');
@@ -273,6 +317,12 @@ function analyzeSolidity(source) {
       // same one-shot protection as the `initializer`
       // modifier — see hasOneShotFlagGuard.
       if (hasOneShotFlagGuard(fn, contract)) continue;
+      // Round 181 (PDG, r179): an initialize() that
+      // delegates to `super.initialize()` is protected
+      // when the base's initialize() is itself one-shot
+      // (modifier, onlyInitializing, or a one-shot flag
+      // guard in the same-file base).
+      if (delegatesToOneShotInitializer(fn, contract, byName)) continue;
       findings.push(makeFinding({
         functionName: fn.name,
         contractName: contract.name,

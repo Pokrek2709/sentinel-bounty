@@ -381,3 +381,73 @@ test('unprotected-initializer: a non-object input throws DETECTOR_INVALID_INPUT 
   assert.throws(() => detect('contract C {}'), /DETECTOR_INVALID_INPUT/);
   assert.throws(() => detect([]), /DETECTOR_INVALID_INPUT/);
 });
+
+// --- round 181: super.initialize() delegation (PDG, r179) -------------------
+
+test('unprotected-initializer: an initialize() delegating to a flag-guarded super.initialize() is not flagged (round 181)', () => {
+  const result = detect({
+    content: `contract Base {
+  bool internal initialized;
+  function initialize() public {
+    if (initialized) revert AlreadyInitialized();
+    initialized = true;
+  }
+}
+contract Child is Base {
+  function initialize() public {
+    super.initialize();
+  }
+}`,
+    language: 'solidity', ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 0);
+});
+
+test('unprotected-initializer: an initialize() delegating to a modifier-guarded super.initialize() is not flagged (round 181)', () => {
+  const result = detect({
+    content: `contract Base {
+  function initialize() public initializer {
+  }
+}
+contract Child is Base {
+  function initialize() public {
+    super.initialize();
+  }
+}`,
+    language: 'solidity', ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 0);
+});
+
+test('unprotected-initializer: an initialize() delegating to an unguarded super.initialize() stays flagged (round 181)', () => {
+  const result = detect({
+    content: `contract Base {
+  function initialize() public {
+  }
+}
+contract Child is Base {
+  function initialize() public {
+    super.initialize();
+  }
+}`,
+    language: 'solidity', ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  // Both the base and the child initialize() are
+  // unguarded — the delegation adds no protection.
+  assert.equal(result.findings.length, 2);
+  assert.ok(result.findings.some((f) => f.evidence[0].contract === 'Child'));
+});
+
+test('unprotected-initializer: an initialize() with no super call stays flagged (round 181)', () => {
+  const f = finding(contract(`
+  function initialize() public {
+    totalSupply = 1;
+  }`));
+  assert.equal(f.evidence[0].function, 'initialize');
+});

@@ -408,6 +408,24 @@ function isCallable(fn) {
     && !!fn.body;
 }
 
+// Is this function one-shot — does it carry the
+// OpenZeppelin `initializer` / `reinitializer`
+// modifier, which reverts once the contract is
+// initialized (at that version)? Such a function runs
+// at most once, so it cannot be re-entered during
+// another function's external call in normal operation
+// — and if it is publicly callable, the attacker can
+// call it directly without any reentrancy, so the pair
+// adds no reentrancy signal. Either way it is never a
+// reentrancy vector (round 181, pattern 31: the
+// Agglayer `initialize` with `reinitializer(2)` writes
+// to `WETHToken` / `gasTokenAddress` /
+// `gasTokenNetwork` / `networkID`).
+function isOneShotFunction(fn) {
+  return (fn.modifiers || []).includes('initializer')
+    || (fn.modifiers || []).includes('reinitializer');
+}
+
 function analyzeSolidity(source) {
   const program = parseSolidity(source);
   const contracts = program.body.filter((node) => node.type === 'ContractDefinition');
@@ -443,6 +461,11 @@ function analyzeSolidity(source) {
             if (b === a) continue;
             const write = b.writes.find((w) => w.name === read.name);
             if (!write) continue;
+            // One-shot writer (round 181, pattern 31):
+            // a function carrying `initializer` /
+            // `reinitializer` runs at most once, so it
+            // cannot be re-entered during A's call.
+            if (isOneShotFunction(b.fn)) continue;
             // Shared guard: only when BOTH functions
             // carry nonReentrant is the pair safe (see
             // the header — either modifier alone does
