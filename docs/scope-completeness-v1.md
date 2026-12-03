@@ -471,3 +471,50 @@ mismatches, 0 unread — the mismatch is stable, not a transient
 read error. The helper exits 1 on any mismatch by design (the
 mismatch is information the round must act on, not a script
 error).
+
+## 8. Round-184 results (deployed bytecode vs source, all r177–r180 contracts)
+
+Status: **done, round 184** (user approval 4 Dec 02:18 WIB for the
+local build of fetched code and the FP re-run). Full report:
+`docs/scope-completeness-r184.md`. Work files:
+`~/workspace/sentinel-bounty/r184-work/opstack/` and
+`~/workspace/sentinel-bounty/r184-work/agglayer/`.
+
+- **OP Stack L1** (blocks 26552580–26552581): 10 implementations —
+  5 match (L1StandardBridge 2.8.0, L1CrossDomainMessenger 2.11.0,
+  L1ERC721Bridge 2.9.0 at anchor `e50f654641`; FaultDisputeGame and
+  PermissionedDisputeGame 2.2.0 against the anchor-minus-
+  `rootClaimByChainId` patched build), 5 mismatch (OptimismPortal2
+  6.0.1, SystemConfig 3.14.0, DisputeGameFactory 1.5.0,
+  DelayedWETH 1.5.0, AnchorStateRegistry 3.7.0). Proxies: DGF + ASR
+  byte-identical to compiled OP `Proxy.sol`; L1CDM proxy
+  match-after-metadata-strip; 4 proxy runtimes mismatch. 0 unread.
+- **FDG/PDG 2.2.0**: the exact source does not exist in any fetched
+  ref (exhaustive direct scan of all 163 commits touching the game
+  files across 2760 branches + all tags; `git log -S` proved
+  untrustworthy in a blob:none clone and was discarded as evidence).
+  The deployed code is pinned by a patched rebuild: anchor 2.3.0
+  minus `rootClaimByChainId` matches deployed after immutable-mask
+  for both game contracts (length delta exactly −137 B each).
+- **Agglayer** (blocks 26552581–26552582): 19 rows, **0 mismatch**
+  — 10 byte-identical, 9 match-after-immutable-mask, IPFS metadata
+  hash matching 19/19, EIP-1967 slots 9/9 matching the round-180
+  table.
+- **Base L2 predeploys**: now readable (both Base RPCs respond);
+  4 proxies share one 2055-byte runtime keccak, 4 distinct
+  implementations fetched as code only (no source comparison).
+- **FP re-run** (118 files, `measure-fp.cjs`, 2x identical):
+  **24 findings, 0.37 per 100** (55 detectors, 6,490 invocations),
+  delta 0 vs round 183. Recall re-confirmed 35/35 (100%),
+  no-detector 6, unknown 0.
+- **Procedural findings**: the deployed L1 set is not one develop
+  commit; SystemConfig 3.14.0 carries no OPCM code; Portal2 6.0.1
+  is pre-April 2026 code; DGF 1.5.0 carries an unidentified extra
+  selector 0x1011f377; ASR/DW share the anchor selector set with
+  pervasively different bytecode (built by another process).
+  Consequence for rounds 177–179: the dispute-game audit source is
+  now proven to be the deployed code (with the DGF/DW/ASR
+  build-difference caveat); the bridge-core audit reviewed v9.0.0
+  source while deployed code is the anchor for 3 of 5
+  implementations (the anchor→v9.0.0 diff is the open follow-up);
+  the Agglayer audit stands as a verdict on deployed code.
