@@ -40,7 +40,11 @@ label), taking the corpus to 40 labels over 39 files, 201,483 bytes —
 see "DVD flaw-shape notes (round 173, G-22)". Round 174 caught the
 last measured miss, `uniswap-c1`, taking recall to 100% (28/28) and
 the corpus to 40 labels over 39 files, 202,141 bytes — see
-"Uniswap-c1 (round 174)".
+"Uniswap-c1 (round 174)". Round 176 resolved the single unknown
+finding, `modifyLiquidities`, as TRUE POSITIVE (Foundry PoC 4/4),
+adding a second label for the same file, taking the corpus to 41
+labels over 39 files, 204,398 bytes — see "modifyLiquidities verdict
+(round 176)". Recall 100% (29/29), unknown 0.
 
 ## Directory layout
 
@@ -805,7 +809,10 @@ corpus (multi-file resolution) or a PoC against `modifyLiquidities` —
 both out of scope for this round; the candidate is recorded here, not
 hidden. `msgSender` (`return _getLocker();`) is NOT flagged: the
 return-value and view exclusions exist for exactly this shape. Harness
-unknown count: 0 → 1. Warnings: 0.
+unknown count: 0 → 1. Warnings: 0. (Superseded by round 176 — see
+"modifyLiquidities verdict (round 176)" below: the candidate is a TRUE
+POSITIVE for the standalone drain, now labelled
+`uniswap-c1-modifyLiquidities`.)
 
 **FP re-run.** `node scripts/measure-fp.cjs` on the integrated tree
 (coordinator, independent): 118 files, 50 detectors, 5,900
@@ -821,6 +828,84 @@ label, no new file; +556 `labels.json` (note extension on
 `uniswap-c1`) + 102 `SOURCES.md` (title, header total, §1 pointer) on
 the r173 base of 201,483 bytes. Verified by direct count (`find corpus
 -type f | xargs wc -c` = 202,141).
+
+## modifyLiquidities verdict (round 176)
+
+Round 176 resolves the single unknown finding left by round 174,
+`solidity-access-control-77b3503ee6d61818` ("Missing access control on
+sensitive function modifyLiquidities", `uniswap-c1/PositionManager.sol`).
+Verdict: **TRUE POSITIVE for the standalone drain** — not a false
+positive, so no suppression rule is added (none is sound: suppressing
+an entry that routes through `unlock` would suppress a genuinely
+exploitable entry).
+
+**Evidence (two independent builders, compared by the coordinator).**
+Builder B (mechanism analysis from source, prediction written BEFORE
+the PoC finished): `modifyLiquidities` (`PositionManager.sol:172-180`)
+carries only `isNotLocked` (anti-reentrancy,
+`src/base/ReentrancyLock.sol`) and a caller-chosen `checkDeadline`; it
+routes through `poolManager.unlock` into `_unlockCallback`
+(`src/base/BaseActionsRouter.sol:32-37`), which executes every action
+without per-action authentication. The SWEEP branch
+(`PositionManager.sol:271-273`) calls `_sweep` (`:499-502`), which
+transfers the contract's entire balance of the currency to an arbitrary
+recipient; no `onlyIfApproved` check guards it (unlike
+`_increase`/`_decrease`/`_burn`). `PoolManager.unlock`
+(`v4-core/src/PoolManager.sol:103-112`) reverts `AlreadyUnlocked` only
+if the manager is already unlocked (`:104`) and requires
+`NonzeroDeltaCount == 0` after the callback (`:111`) — but `_sweep`
+is a pure `Currency.transfer` (`v4-core/src/types/Currency.sol:40`)
+that never calls the PoolManager and creates no delta (deltas exist
+only via `_accountDelta`, `PoolManager.sol:366-376`), so the
+settlement check passes vacuously for a SWEEP-only call. Prediction:
+standalone SWEEP succeeds; a mid-swap call reverts `AlreadyUnlocked`
+at `PoolManager.sol:104`.
+
+Builder A (Foundry PoC, `~/workspace/bugbounty-defi/uniswap/poc-c1/test/PocR176.t.sol`,
+4/4 pass, clean-state rerun 8/8 with the C-1 suite — re-run
+independently by the coordinator, 4/4 pass): the prediction holds
+exactly. Standalone, an arbitrary caller sweeps 0.5 stranded WETH in
+full (attacker 0 → 0.5 WETH, PositionManager 0.5 → 0 WETH);
+`CurrencyNotSettled` never fires. In a locked context (simulated
+beforeSwap) the inner call reverts `AlreadyUnlocked()` (selector
+`0x5090d6c6`), and a swap through a hook calling `modifyLiquidities`
+in `beforeSwap` reverts entirely; the `WithoutUnlock` control in the
+same locked context still sweeps. An expired deadline reverts
+(`DeadlinePassed`) — the deadline is the only remaining gate and is
+attacker-chosen (`type(uint256).max` passes).
+
+**Premise corrections vs round 174.** (1) Settlement does not
+distinguish the entries: "unlock enforces delta settlement
+afterward" is true but irrelevant to SWEEP, which creates no delta.
+(2) `AlreadyUnlocked` fires when the manager is already *unlocked*
+(`PoolManager.sol:104`), not "already locked" — it kills only the
+mid-swap call, not the standalone call. The round-174 verdict
+paragraph above is superseded on both points.
+
+**Consequences.** A second label is added for the same file,
+`uniswap-c1-modifyLiquidities` (function `modifyLiquidities`, same
+flaw family, source `uniswap-c1`); the sibling label `uniswap-c1`
+still covers `modifyLiquiditiesWithoutUnlock`. Harness note: name-text
+matching is substring-based, so the new label matches BOTH findings
+on the file; the specific finding for this label is
+`solidity-access-control-77b3503ee6d61818` (line 501, same `_sweep`
+op as the sibling). Recall 100% (29/29), unknown 1 → 0, FP unchanged
+(26 findings, access-control 12). The impact narrative is narrowed:
+for `modifyLiquidities` only the standalone drain applies; the
+passive-hook and hook-funded-mint variants belong to
+`modifyLiquiditiesWithoutUnlock`. The finding draft is
+`~/workspace/bugbounty-defi/uniswap/r176-finding-modifyLiquidities-DRAFT.md`
+(DRAFT — not submitted). Recommended handling: attach to the C-1
+report as a second entry point, not a standalone submission; the C-1
+submit decision is still pending, and the duplicate risk vs the
+OpenZeppelin permissioned-pools audit finding L-03 (May 2026) is
+disclosed in the draft.
+
+**Corpus totals.** 41 labels over 39 files, 204,398 bytes — one new
+label, no new file; +2,154 `labels.json` (new label
+`uniswap-c1-modifyLiquidities`) + 103 `SOURCES.md` (title, header
+total, growth note) on the r175 base of 202,141 bytes. Verified by
+direct count (`find corpus -type f | xargs wc -c` = 204,398).
 
 ## Unknown is not a false positive
 

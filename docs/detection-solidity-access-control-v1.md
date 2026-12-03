@@ -196,6 +196,26 @@ on the corpus file). `msgSender` (`return _getLocker();`)
 is NOT flagged: the return-value and view exclusions
 above exist for exactly this shape.
 
+Round 176 verdict on the sibling (Foundry PoC
+`~/workspace/bugbounty-defi/uniswap/poc-c1/test/PocR176.t.sol`,
+4/4 pass, clean-state rerun 8/8 with the C-1 suite): **TRUE
+POSITIVE**. Outside an unlock, any caller sweeps stranded
+funds through `modifyLiquidities` (attacker 0 → 0.5 WETH,
+PositionManager 0.5 → 0 WETH); the settlement check never
+fires because `_sweep` creates no PoolManager delta. The
+locked-context / hook path does NOT work through this entry
+(`AlreadyUnlocked()`), so the finding is Medium, not higher,
+and it is a second entry point to the C-1 root cause, not a
+separate root cause. No suppression rule was added; the
+finding draft is
+`~/workspace/bugbounty-defi/uniswap/r176-finding-modifyLiquidities-DRAFT.md`
+(DRAFT — not submitted; the C-1 submit decision is still
+pending). The sibling paragraph above still says "both as
+candidates (1 unknown finding)": that was the round-174
+verdict; the round-176 verdict supersedes it — the unknown
+is resolved, and the sibling is labelled
+`uniswap-c1-modifyLiquidities` in `corpus/labels.json`.
+
 Limits, pinned by tests: an entry that does anything
 besides the single forward (a require, a second call)
 never bridges; a callee in a base contract in the SAME
