@@ -1,12 +1,12 @@
-# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169; digest-scope label added round 171); fee-cap label changed round 172; DVD flaw-shape notes added round 173
+# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169; digest-scope label added round 171); fee-cap label changed round 172; DVD flaw-shape notes added round 173; uniswap-c1 caught round 174
 
 Ground-truth labelled corpus for Sentinel detectors. All fetches done
 2026-12-02 via proxy `http://hatch-egress-proxy:3128` unless noted.
 Only vulnerable files were copied into `corpus/` — no `.git`, no
-`node_modules`, no test/lib trees. Total corpus size 201,483 bytes
+`node_modules`, no test/lib trees. Total corpus size 202,141 bytes
 (196,236 at HEAD before round 172 + 74 bytes labels.json growth +
 2,558 bytes SOURCES.md growth, round 172; + 2,194 bytes labels.json growth +
-421 bytes SOURCES.md growth, round 173.)
+421 bytes SOURCES.md growth, round 173; + 556 bytes labels.json growth + 102 bytes SOURCES.md growth, round 174.)
 
 ## 1. Damn Vulnerable DeFi — 8 labels, 8 files
 

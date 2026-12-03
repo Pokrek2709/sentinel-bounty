@@ -587,6 +587,45 @@ test('parser: modifier with override and base list parses (round 156)', () => {
   assert.ok(modifiers[1].body);
 });
 
+test('parser: function virtual / override / mutability are recorded (round 174)', () => {
+  // The base-dispatcher bridge (round 174) seeds from
+  // same-contract internal functions declared `override`
+  // and never fires on a view/pure entry, so the parser
+  // must record all three flags on FunctionDefinition
+  // nodes — before this round `virtual` and `override`
+  // were consumed and dropped (modifiers already
+  // recorded `override` since round 156).
+  const ast = parse(`
+    contract C is Base {
+      function _handleAction(uint256 action) internal virtual override {}
+      function _pay(uint256 amount) internal virtual override {}
+      function _setSubscribed(uint256 tokenId) internal override {}
+      function msgSender() public view override returns (address) { return address(0); }
+      function plain() external {}
+      function paid() external payable {}
+      function pureFn() external pure returns (uint256) { return 1; }
+    }
+  `);
+  const fns = ast.body[0].functions;
+  const byName = Object.fromEntries(fns.map((fn) => [fn.name, fn]));
+  assert.equal(byName._handleAction.virtual, true);
+  assert.equal(byName._handleAction.override, true);
+  assert.equal(byName._handleAction.visibility, 'internal');
+  assert.equal(byName._handleAction.mutability, null);
+  assert.equal(byName._pay.virtual, true);
+  assert.equal(byName._pay.override, true);
+  assert.equal(byName._setSubscribed.virtual, false);
+  assert.equal(byName._setSubscribed.override, true);
+  assert.equal(byName.msgSender.virtual, false);
+  assert.equal(byName.msgSender.override, true);
+  assert.equal(byName.msgSender.mutability, 'view');
+  assert.equal(byName.plain.virtual, false);
+  assert.equal(byName.plain.override, false);
+  assert.equal(byName.plain.mutability, null);
+  assert.equal(byName.paid.mutability, 'payable');
+  assert.equal(byName.pureFn.mutability, 'pure');
+});
+
 test('parser: tuple type list with array types in abi.decode parses (round 156)', () => {
   // The exact BasicCallResolver.sol:80-83 shape (G-04b).
   const ast = parse(`

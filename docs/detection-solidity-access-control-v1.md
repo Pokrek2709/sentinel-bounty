@@ -77,7 +77,10 @@ A function is flagged only when it is externally callable: `external`
 or `public` visibility (the parser records `visibility` on
 FunctionDefinition nodes since round 109; a function with no
 visibility qualifier is internal by the language default, so its
-visibility is null and it is not flagged). Constructors, `receive`,
+visibility is null and it is not flagged). The parser also records
+`virtual`, `override`, and `mutability` (`view` / `pure` /
+`payable`) on FunctionDefinition nodes since round 174 — the
+base-dispatcher bridge below reads all three. Constructors, `receive`,
 and `fallback` are not analyzed; interface functions without bodies
 are skipped.
 
@@ -113,14 +116,96 @@ callee defined in a base contract (even one declared in
 the same file) is never followed, nor is a `this.foo()`
 external self-call, a library call, or a call to a name
 with no definition in the contract (ignored, never an
-error). That limit is why uniswap-c1 stays uncaught after
-this round: its entry calls `_executeActionsWithoutUnlock`,
-defined in `BaseActionsRouter` in another file, so the
-chain never enters the contract. A direct operation keeps
-its old finding-id semantics (opKey + line + column); an
-indirect operation prefixes the entry name into the id
-key, so two entries sharing one callee never share one
-id.
+error). That limit is why uniswap-c1 stayed uncaught
+after this round: its entry calls
+`_executeActionsWithoutUnlock`, defined in
+`BaseActionsRouter` in another file, so the chain never
+enters the contract. The round-174 bridge below lifts
+exactly that limit, for pure-dispatcher entries only. A
+direct operation keeps its old finding-id semantics
+(opKey + line + column); an indirect operation prefixes
+the entry name into the id key, so two entries sharing
+one callee never share one id.
+
+## Base-dispatcher bridge (round 174, uniswap-c1)
+
+The cross-function tracking above stops at the file
+boundary: a callee defined in a base contract in ANOTHER
+file has no body here, so an entry that only forwards to
+it looks effect-free. But Solidity's virtual dispatch
+means that unseen base function MAY call back into this
+contract's `override` functions — the template-method
+pattern: a base dispatcher routing action codes to a
+derived `_handleAction`. The bridge covers exactly that
+shape, and only as a last resort:
+
+- It runs ONLY when the entry has no reachable sensitive
+  operation through its own body plus same-contract
+  callees. It can only ADD a finding for a previously
+  silent entry, never change an existing finding's
+  operation.
+- The entry must be a pure dispatcher: a body of exactly
+  one expression statement that is a bare-identifier call
+  to a function NOT defined in this contract
+  (`_executeActionsWithoutUnlock(actions, params);`).
+  A `return _getLocker();` is not a dispatcher — it
+  forwards a value, not control — and a view/pure entry
+  never bridges: it cannot call a state-changing
+  override through the unseen call in compiling code.
+  Known builtins and type conversions (`keccak256`,
+  `uint256(x)`, ...) and file-level free functions never
+  seed a bridge: they cannot dispatch into the contract.
+- Every same-contract internal function declared
+  `override` (the parser records `virtual`, `override`,
+  and `mutability` on FunctionDefinition nodes since
+  round 174) is seeded as reachable through the unseen
+  base call at depth 2, and the normal same-contract BFS
+  continues from each seed up to `MAX_CALL_DEPTH` (4).
+  A public override is not a seed — it is an entry in
+  its own right. Sender-binding does not flow through
+  the unseen call, so a bridged callee's parameters are
+  never sender-bound.
+- A bridge hop carries `bridge: true` and `bridgeFrom`
+  (the unseen callee name) instead of a fabricated call
+  site, and the finding text says the base body is
+  unseen: `modifyLiquiditiesWithoutUnlock calls
+  _executeActionsWithoutUnlock at line 187 (a
+  base-contract function whose body is not in this
+  file); _handleAction overrides a base-contract
+  function and may be reached from it through virtual
+  dispatch`.
+- A bridged finding names the earliest FUND-moving
+  operation when one is reachable, else the earliest
+  state write. The bridge is an over-approximation, so
+  the finding leads with the drain shape: on
+  PositionManager the earliest op by line is a `_mint`
+  counter write (line 367), not the `_sweep` transfer
+  (line 501) the C-1 flaw is about.
+
+Result on `corpus/uniswap-c1/PositionManager.sol`:
+`modifyLiquiditiesWithoutUnlock` is flagged on the
+`currency.transfer` in `_sweep` (line 501), via
+`_executeActionsWithoutUnlock` → `_handleAction` →
+`_sweep`. The sibling entry `modifyLiquidities` is
+flagged on the same operation — the same
+dispatcher→sweep shape, and the PoolManager lock
+gating that distinguishes the two lives in the base
+contract / PoolManager, outside this file, so the
+detector reports both as candidates (1 unknown finding
+on the corpus file). `msgSender` (`return _getLocker();`)
+is NOT flagged: the return-value and view exclusions
+above exist for exactly this shape.
+
+Limits, pinned by tests: an entry that does anything
+besides the single forward (a require, a second call)
+never bridges; a callee in a base contract in the SAME
+file is still unseen for function bodies (only state
+variables resolve across same-file bases); a bridged
+callee's self-keyed-write suppression cannot use
+sender-binding through the unseen call; the bridge
+cannot distinguish two dispatchers that differ only by
+lock gating enforced outside the file
+(`modifyLiquidities` vs `modifyLiquiditiesWithoutUnlock`).
 
 ## What counts as a guard
 

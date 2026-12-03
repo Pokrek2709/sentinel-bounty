@@ -37,7 +37,10 @@ as 196,318 bytes was overstated by 82; the true total at HEAD
 386300a is 196,236 — see `corpus/SOURCES.md` §4d.) Round 173 (G-22)
 added flaw-shape notes for the 8 DVD labels (no new file, no new
 label), taking the corpus to 40 labels over 39 files, 201,483 bytes —
-see "DVD flaw-shape notes (round 173, G-22)".
+see "DVD flaw-shape notes (round 173, G-22)". Round 174 caught the
+last measured miss, `uniswap-c1`, taking recall to 100% (28/28) and
+the corpus to 40 labels over 39 files, 202,141 bytes — see
+"Uniswap-c1 (round 174)".
 
 ## Directory layout
 
@@ -723,6 +726,101 @@ is written for DVD here or anywhere else.
   `timelock-schedule-execute` rule class could see it (a scheduled
   operation executed against a contract the timelock owns). That class
   does not exist.
+
+## Uniswap-c1 (round 174)
+
+Round 174 targets the single remaining measured miss, `uniswap-c1`
+(`no-finding`, `solidity-access-control`, function
+`modifyLiquiditiesWithoutUnlock`,
+`corpus/uniswap-c1/PositionManager.sol`, 29,251 bytes) — plus the FP
+re-run over the 118-file clean set on the user's explicit go-ahead
+(2026-12-03 14:21 WIB). P2 (G-17–G-22) closed in round 173; this
+round is a follow-up, not part of P2.
+
+**Layer 1 — parser: already fixed before this round.** The round
+brief repeated the original miss analysis: the whole file fails to
+parse because `sol-parser.js` rejects `override` on modifiers
+(`onlyIfApproved` :156, `onlyIfPoolManagerLocked` :162). That premise
+is stale: `parseModifier` has accepted `override` (and
+`override(Base)`) since round 156 (G-04a), with tests
+(`tests/sol-parser.test.js`). Verified this round (Builder A +
+coordinator): `PositionManager.sol` parses clean at HEAD (skipped 0,
+errors []). No modifier-parser fix was needed. What the parser gained
+this round: `parseFunction` now records `virtual`, `override`, and
+`mutability` (`view` / `pure` / `payable`) on FunctionDefinition
+nodes — before this round `virtual`/`override` were consumed and
+dropped.
+
+**Layer 2 — cross-contract hop.** The chain from the entry is 3 hops,
+with hop 1 outside the file: `modifyLiquiditiesWithoutUnlock`
+(:182–188, body a single call
+`_executeActionsWithoutUnlock(actions, params)`) →
+`_executeActionsWithoutUnlock` (defined in base contract
+`BaseActionsRouter`, imported :23, NOT in this file) → `_handleAction`
+(:195, `internal virtual override`, in this file; SWEEP branch
+:271–273 calls `_sweep`) → `_sweep` (:499–502, in this file,
+`currency.transfer(to, balance)` over the whole contract balance of
+that currency). The same-contract cross-function tracking (round 158,
+G-07, `MAX_CALL_DEPTH = 4`) already covers a 3-hop chain inside one
+file, but it only follows callees defined in the same contract, so hop
+1 could not be followed. The round-174 base-dispatcher bridge lifts
+exactly that limit, for pure-dispatcher entries only: it seeds from
+same-contract internal functions declared `override` (depth 2: entry →
+unseen base call → override), continues the normal BFS to depth 4,
+runs only when the direct + same-contract phase found nothing, and
+marks the hop `{bridge: true, bridgeFrom}` — the finding text states
+the base body is not in this file. A bridged finding names the
+earliest fund-moving operation when one is reachable (on
+PositionManager the earliest op by line is a `_mint` counter write at
+line 367, not the `_sweep` transfer at line 501). Guard: `isNotLocked`
+(:175, :185) is defined in base contract `ReentrancyLock` (imported
+:18, outside the file) and checks lock state, not `msg.sender`, so the
+entry is unguarded under the detector rules — the fix needed was
+reachability, not guard recognition.
+
+**Result.** `uniswap-c1` CAUGHT via name-text, 2 findings on the file,
+matched line 501 (`currency.transfer` in `_sweep`). Recall 96.4%
+(27/28) → 100% (28/28); Solidity 94.1% (16/17) → 100% (17/17);
+`solidity-access-control` 5/5; Rust 6/6, js 1/1, py 2/2, php 2/2
+unchanged. The single per-bug change pre/post is uniswap-c1 missed →
+caught.
+
+**One unknown finding — verdict.** The bridge also flags the sibling
+entry `modifyLiquidities` (:172–180, body `_executeActions(unlockData);`
+at :178) on the same `_sweep` transfer (finding
+`solidity-access-control-77b3503ee6d61818`). Verdict: CANDIDATE, not a
+confirmed true positive and not a proven false positive. The two
+entries differ only by lock gating enforced outside this file:
+`modifyLiquidities` routes through `poolManager.unlock` (base contract
+`BaseActionsRouter._executeActions` → `unlock` → `unlockCallback` →
+`_executeActionsWithoutUnlock`), which reverts when the PoolManager is
+already locked — killing the passive hook path — and runs the actions
+inside the unlock callback where PoolManager delta settlement is
+enforced afterward; `modifyLiquiditiesWithoutUnlock` bypasses both,
+which is what the confirmed PoC (4/4 Foundry tests, via the
+WithoutUnlock entry only) demonstrates. The detector cannot
+distinguish the two from file-local evidence, so it reports both as
+candidates. Resolving it needs either the base-contract file in the
+corpus (multi-file resolution) or a PoC against `modifyLiquidities` —
+both out of scope for this round; the candidate is recorded here, not
+hidden. `msgSender` (`return _getLocker();`) is NOT flagged: the
+return-value and view exclusions exist for exactly this shape. Harness
+unknown count: 0 → 1. Warnings: 0.
+
+**FP re-run.** `node scripts/measure-fp.cjs` on the integrated tree
+(coordinator, independent): 118 files, 50 detectors, 5,900
+invocations, findings 30, rate 0.51 per 100 invocations — identical to
+the r172 baseline (0 added, 0 removed by `finding_id` key
+comparison). The new bridge produces 0 findings on clean code.
+Builder A ran the same sweep independently with the identical result;
+Builder B ran the pre-change baseline (identical to r172) before the
+implementation landed.
+
+**Corpus totals.** 40 labels over 39 files, 202,141 bytes — no new
+label, no new file; +556 `labels.json` (note extension on
+`uniswap-c1`) + 102 `SOURCES.md` (title, header total, §1 pointer) on
+the r173 base of 201,483 bytes. Verified by direct count (`find corpus
+-type f | xargs wc -c` = 202,141).
 
 ## Unknown is not a false positive
 

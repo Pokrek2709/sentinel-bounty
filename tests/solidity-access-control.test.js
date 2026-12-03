@@ -10,6 +10,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const detect = require('../src/detection/solidity-access-control');
 const { MAX_CONTENT_CHARS } = require('../src/detection/taint-engine');
 
@@ -1026,4 +1028,284 @@ test('access-control: a zero-checked fill storing a caller-chosen address stays 
     }
   }`, '  mapping(bytes32 => address) public configByHash;'));
   assert.equal(f.evidence[0].operation.variable, 'configByHash');
+});
+
+// --- round 174: base-dispatcher bridge (uniswap-c1) ---------------------
+
+test('access-control: pure dispatcher entry bridges through a base call to an override hook that sweeps (round 174)', () => {
+  const f = finding(contract(`
+  function modifyLiquiditiesWithoutUnlock(bytes calldata actions, bytes[] calldata params) external payable {
+    _executeActionsWithoutUnlock(actions, params);
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    _sweep();
+  }
+  function _sweep() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(f.evidence[0].function, 'modifyLiquiditiesWithoutUnlock');
+  assert.equal(f.evidence[0].operation.type, 'fund-call');
+  assert.match(f.evidence[0].operation.sink, /recipient\.transfer/);
+  assert.equal(f.evidence[0].operation.inFunction, '_sweep');
+  assert.deepEqual(
+    f.evidence[0].operation.via.map((hop) => hop.function),
+    ['_handleAction', '_sweep'],
+  );
+  const hop0 = f.evidence[0].operation.via[0];
+  assert.equal(hop0.bridge, true);
+  assert.equal(hop0.bridgeFrom, '_executeActionsWithoutUnlock');
+  assert.equal(typeof hop0.callLine, 'number');
+  assert.ok(hop0.callLine > 0);
+  assert.match(f.proof_of_concept, /calls _executeActionsWithoutUnlock at line \d+/);
+  assert.match(f.proof_of_concept, /base-contract function whose body is not in this file/);
+  assert.match(f.proof_of_concept, /may be reached from it through virtual dispatch/);
+  assert.match(f.proof_of_concept, /_handleAction calls _sweep at line \d+/);
+  assert.match(f.proof_of_concept, /operation sits in _sweep at line \d+/);
+});
+
+test('access-control: uniswap-c1 PositionManager modifyLiquiditiesWithoutUnlock is flagged on the _sweep transfer (round 174)', () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, '..', 'corpus', 'uniswap-c1', 'PositionManager.sol'),
+    'utf8',
+  );
+  const result = detect({ content: source, language: 'solidity', ...IDS });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  const flagged = result.findings.map((entry) => entry.evidence[0].function);
+  assert.ok(flagged.includes('modifyLiquiditiesWithoutUnlock'), JSON.stringify(flagged));
+  const f = result.findings.find((entry) => entry.evidence[0].function === 'modifyLiquiditiesWithoutUnlock');
+  assert.equal(f.evidence[0].operation.type, 'fund-call');
+  assert.equal(f.evidence[0].operation.inFunction, '_sweep');
+  assert.equal(f.evidence[0].line, 501);
+  assert.equal(f.evidence[0].operation.via[0].bridge, true);
+  assert.equal(f.evidence[0].operation.via[0].bridgeFrom, '_executeActionsWithoutUnlock');
+});
+
+test('access-control: a bridged finding names the fund-moving operation, not an earlier state write (round 174)', () => {
+  // Without fund-first ranking this finding would pin
+  // the `_mint` counter write, which sits at an earlier
+  // line than the `_sweep` transfer — the C-1 flaw is
+  // the sweep, so the bridged phase ranks fund-moving
+  // operations first.
+  const f = finding(contract(`
+  function dispatch(bytes calldata actions) external {
+    _execute(actions);
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    _mint();
+    _sweep();
+  }
+  function _mint() internal {
+    totalSupply += 1;
+  }
+  function _sweep() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(f.evidence[0].operation.type, 'fund-call');
+  assert.equal(f.evidence[0].operation.inFunction, '_sweep');
+});
+
+test('access-control: a bridged operation at the maximum depth (4 hops) is still caught (round 174)', () => {
+  // entry -> unseen base call (1) -> _handleAction (2)
+  // -> _a (3) -> _b (4, the operation).
+  const f = finding(contract(`
+  function dispatch(bytes calldata actions) external {
+    _execute(actions);
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    _a();
+  }
+  function _a() internal { _b(); }
+  function _b() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(f.evidence[0].operation.inFunction, '_b');
+  assert.equal(f.evidence[0].operation.via.length, 3);
+  assert.equal(f.evidence[0].operation.via[0].bridge, true);
+});
+
+test('access-control: a bridged operation one hop past the maximum depth is NOT caught (round 174)', () => {
+  const result = run(contract(`
+  function dispatch(bytes calldata actions) external {
+    _execute(actions);
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    _a();
+  }
+  function _a() internal { _b(); }
+  function _b() internal { _c(); }
+  function _c() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a guarded pure-dispatcher entry is NOT flagged (round 174)', () => {
+  const result = run(contract(`
+  function dispatch(bytes calldata actions) external onlyOwner {
+    _execute(actions);
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    _sweep();
+  }
+  function _sweep() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a dispatcher entry that does anything besides the single forward never bridges (round 174)', () => {
+  const result = run(contract(`
+  function dispatch(bytes calldata actions) external {
+    require(actions.length > 0);
+    _execute(actions);
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    _sweep();
+  }
+  function _sweep() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a view getter returning an unseen base call is NOT flagged (round 174)', () => {
+  // The PositionManager.msgSender shape: `return
+  // _getLocker();` forwards a value, not control, and
+  // the entry is view — both exclusions apply.
+  const result = run(contract(`
+  function msgSender() public view override returns (address) {
+    return _getLocker();
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    _sweep();
+  }
+  function _sweep() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a view entry forwarding to an unseen call is NOT flagged (round 174)', () => {
+  const result = run(contract(`
+  function peek(bytes calldata actions) external view {
+    _fetch(actions);
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    _sweep();
+  }
+  function _sweep() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a pure dispatcher with no override hook in the contract is NOT flagged (round 174)', () => {
+  // `_sweep` is internal but NOT an override, so the
+  // bridge has no seed: the unseen base call cannot be
+  // shown to dispatch back into this contract.
+  const result = run(contract(`
+  function dispatch(bytes calldata actions) external {
+    _execute(actions);
+  }
+  function _sweep() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a public override is not a bridge seed, but is flagged on its own direct operation (round 174)', () => {
+  const result = run(contract(`
+  function dispatch(bytes calldata actions) external {
+    _execute(actions);
+  }
+  function drain() public override {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].evidence[0].function, 'drain');
+  assert.deepEqual(result.findings[0].evidence[0].operation.via, []);
+});
+
+test('access-control: an entry with a direct operation keeps it and never bridges (round 174)', () => {
+  // The bridge runs only when the direct +
+  // same-contract phase found nothing, so an existing
+  // finding's operation never changes — even though
+  // this contract also defines an override hook with a
+  // fund call the bridge could have reached.
+  const f = finding(contract(`
+  function setOwner(address next) external {
+    owner = next;
+    _execute(next);
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(f.evidence[0].operation.type, 'state-write');
+  assert.equal(f.evidence[0].operation.variable, 'owner');
+  assert.deepEqual(f.evidence[0].operation.via, []);
+});
+
+test('access-control: a pure dispatcher forwarding only to a builtin never bridges (round 174)', () => {
+  const result = run(contract(`
+  function dispatch(bytes32 x) external {
+    keccak256(abi.encodePacked(x));
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    _sweep();
+  }
+  function _sweep() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a pure dispatcher forwarding only to a type conversion never bridges (round 174)', () => {
+  const result = run(contract(`
+  function dispatch(uint256 x) external {
+    uint256(x);
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    _sweep();
+  }
+  function _sweep() internal {
+    recipient.transfer(1);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a pure dispatcher forwarding to a file-level free function never bridges (round 174)', () => {
+  const result = run(`
+contract C {
+  mapping(address => uint256) public balances;
+  uint256 public totalSupply;
+  address public owner;
+  address payable public recipient;
+  function dispatch(uint256 x) external {
+    helper(x);
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    _sweep();
+  }
+  function _sweep() internal {
+    recipient.transfer(1);
+  }
+}
+function helper(uint256 x) {
+}`);
+  assert.equal(result.findings.length, 0);
+});
+
+test('access-control: a call cycle reached through the bridge does not hang and is not flagged (round 174)', () => {
+  const result = run(contract(`
+  function dispatch(bytes calldata actions) external {
+    _execute(actions);
+  }
+  function _handleAction(uint256 action) internal virtual override {
+    _a();
+  }
+  function _a() internal {
+    _handleAction(0);
+  }`, '  address payable public recipient;'));
+  assert.equal(result.findings.length, 0);
 });

@@ -557,11 +557,61 @@ function collectSensitiveCalls(fn) {
 
 // --- cross-function tracking (round 158, G-07) ---------------------------
 
+// BASE-DISPATCHER BRIDGE (round 174, uniswap-c1):
+// the cross-function tracking above stops at the file
+// boundary: a callee defined in a base contract in
+// ANOTHER file has no body here, so an entry that only
+// forwards to it looks effect-free. But Solidity's
+// virtual dispatch means that unseen base function MAY
+// call back into this contract's `override` functions —
+// the template-method pattern (a base dispatcher
+// routing action codes to a derived `_handleAction`).
+// The bridge covers exactly that shape, and only as a
+// last resort: it runs ONLY when the entry has no
+// reachable sensitive operation through its own body
+// plus same-contract callees, ONLY when the entry body
+// is a single statement forwarding to one unknown
+// internal function (a pure dispatcher entry —
+// `_executeActionsWithoutUnlock(actions, params);`),
+// and ONLY through same-contract internal functions
+// declared `override` (seeded at depth 2: entry -> the
+// unseen base call -> the override), with the normal
+// same-contract BFS continuing from each seed up to
+// MAX_CALL_DEPTH. A `return _getLocker();` is not a
+// dispatcher (it forwards a value, not control —
+// PositionManager.msgSender would otherwise bridge to
+// the sweep), and a view/pure entry never bridges (it
+// cannot reach a state-changing override through the
+// unseen call in compiling code). Known builtins and type conversions
+// (`keccak256`, `uint256(x)`, ...) and file-level free
+// functions never seed a bridge: they cannot dispatch
+// into the contract. A bridge hop carries
+// `bridge: true` and `bridgeFrom` (the unseen callee
+// name) instead of a fabricated call site, and the
+// finding text says the base body is unseen. A bridged
+// finding names the earliest FUND-moving operation when
+// one is reachable, else the earliest state write: the
+// bridge is an over-approximation, so the finding
+// leads with the drain shape (on PositionManager the
+// earliest op by line is a `_mint` counter write, not
+// the `_sweep` transfer the C-1 flaw is about). The
+// guard check still runs on the entry alone. Limits,
+// pinned: an entry that does anything besides the
+// single forward (a require, a second call) never
+// bridges; a callee in a base contract in the SAME
+// file is a known callee, not a bridge (effectiveStateVars
+// already resolves same-file bases for state, but
+// function bodies are per-contract, so a same-file
+// base function is still unseen); sender-binding does
+// not flow through the unseen call, so a bridged
+// callee's parameters are never sender-bound.
 // Maximum internal-call hops followed from an entry
 // function. Depth 1 is a direct callee of the entry;
 // the Uniswap-c1 chain (entry -> dispatcher ->
 // _handleAction -> _sweep) is 3 hops, so 4 leaves one
 // hop of headroom while keeping the search bounded.
+// A bridged seed sits at depth 2 (entry -> unseen base
+// call -> override), so its callees still fit.
 const MAX_CALL_DEPTH = 4;
 
 // Collect the bare-identifier calls in a function body
@@ -681,6 +731,175 @@ function collectReachableOps(entryFn, functionsByName, stateVars) {
   return ops;
 }
 
+// --- base-dispatcher bridge (round 174, uniswap-c1) ----------------------
+
+// Bare-identifier calls that can never be a
+// base-contract dispatcher: Solidity builtins
+// (`keccak256`, `require`, ...) and elementary type
+// conversions (`uint256(x)`, `address(x)`). A pure
+// dispatcher entry that only forwards to one of these
+// has no unseen contract code behind it, so it never
+// bridges. Member calls (`abi.decode`, `Lib.f`) never
+// reach here — the dispatcher check only looks at bare
+// identifiers.
+const BRIDGE_IGNORED_CALLS = new Set([
+  'require', 'assert', 'revert', 'keccak256', 'sha256',
+  'ripemd160', 'ecrecover', 'addmod', 'mulmod', 'blockhash',
+  'gasleft', 'selfdestruct',
+]);
+
+function isBridgeIgnoredCall(name) {
+  if (BRIDGE_IGNORED_CALLS.has(name)) return true;
+  return /^(u?int\d*|bytes\d*|address|bool|string|bytes)$/.test(name);
+}
+
+// Is this entry a pure dispatcher into an unseen base
+// contract — a body of exactly one expression statement
+// that is a bare-identifier call to a function NOT
+// defined in this contract? Returns the unseen callee
+// { name, line, column }, or null. A `return
+// _getLocker();` is NOT a dispatcher: it forwards a
+// VALUE, and the unknown callee is a value producer,
+// not the action router (PositionManager.msgSender
+// would otherwise bridge to the sweep — a false
+// positive by construction). A view/pure entry never
+// bridges either: it cannot call a state-changing
+// override through the unseen base call in compiling
+// code. A callee defined as a file-level free function
+// is not a dispatcher: free functions cannot call back
+// into the contract, so they are excluded via
+// freeFunctionNames. Any other shape — a require, a
+// second statement, a direct operation — is not a pure
+// dispatcher and never bridges.
+function pureDispatcherCall(fn, functionsByName, freeFunctionNames) {
+  if (!fn.body) return null;
+  if (fn.mutability === 'view' || fn.mutability === 'pure') return null;
+  const statements = fn.body.body || [];
+  if (statements.length !== 1) return null;
+  const statement = statements[0];
+  if (statement.type !== 'ExpressionStatement') return null;
+  const expr = statement.expression;
+  if (!expr || expr.type !== 'CallExpression') return null;
+  const callee = expr.callee;
+  if (!callee || callee.type !== 'Identifier') return null;
+  if (functionsByName.has(callee.name)) return null;
+  if (freeFunctionNames.has(callee.name)) return null;
+  if (isBridgeIgnoredCall(callee.name)) return null;
+  return { name: callee.name, line: expr.line, column: expr.column };
+}
+
+// Collect the sensitive operations reachable from an
+// entry ONLY through the base-dispatcher bridge: the
+// entry is a pure dispatcher (see pureDispatcherCall),
+// so every same-contract internal function declared
+// `override` is seeded as reachable through the unseen
+// base call at depth 2, and the normal same-contract
+// BFS continues from each seed up to MAX_CALL_DEPTH.
+// The bridge hop is marked `{ bridge: true,
+// bridgeFrom }` — it records the unseen call's site,
+// never a fabricated call site inside the unseen base
+// function. Seeds are internal / private overrides
+// with a body; a public override is an entry in its
+// own right, not a dispatch hook, and the entry itself
+// is never a seed (the visited set holds it from the
+// start). Sender-binding does not flow through the
+// unseen call: every seed starts with an empty
+// senderBound set. Returns [] when the entry is not a
+// pure dispatcher or the contract defines no override
+// hook — never an error, never a finding on its own.
+function collectBridgedOps(entryFn, functionsByName, stateVars, freeFunctionNames) {
+  const dispatch = pureDispatcherCall(entryFn, functionsByName, freeFunctionNames);
+  if (!dispatch) return [];
+  const seeds = [];
+  for (const fn of functionsByName.values()) {
+    if (!fn.override || !fn.body) continue;
+    if (fn.visibility !== 'internal' && fn.visibility !== 'private' && fn.visibility !== null) continue;
+    seeds.push(fn);
+  }
+  if (seeds.length === 0) return [];
+
+  const ops = [];
+  const tag = (list, via, inFunction) => {
+    for (const op of list) ops.push({ ...op, via, inFunction });
+  };
+  const tagFnOps = (fn, via, senderBound) => {
+    tag(
+      collectStateWrites(fn, stateVars, senderBound).map((w) => ({
+        type: 'state-write', variable: w.variable, line: w.line, column: w.column,
+        selfKeyed: w.selfKeyed, selfKeyedPlain: w.selfKeyedPlain,
+      })),
+      via,
+      fn.name,
+    );
+    tag(
+      collectSensitiveCalls(fn).map((c) => ({
+        type: c.kind, sink: c.sink, line: c.line, column: c.column,
+        selfKeyed: false,
+      })),
+      via,
+      fn.name,
+    );
+  };
+
+  const visited = new Set([entryFn.name]);
+  const queue = [];
+  for (const seed of seeds) {
+    if (visited.has(seed.name)) continue;
+    visited.add(seed.name);
+    // Depth 2: entry -> unseen base call -> override.
+    // The hop records the unseen call's site and the
+    // override it may dispatch to; there is no call
+    // site inside the unseen function to record.
+    const via = [{
+      function: seed.name, callLine: dispatch.line, callColumn: dispatch.column,
+      bridge: true, bridgeFrom: dispatch.name,
+    }];
+    tagFnOps(seed, via, new Set());
+    queue.push({ fn: seed, depth: 2, via, senderBound: new Set() });
+  }
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current.depth >= MAX_CALL_DEPTH) continue;
+    for (const call of collectInternalCalls(current.fn, functionsByName)) {
+      if (visited.has(call.name)) continue;
+      visited.add(call.name);
+      const callee = functionsByName.get(call.name);
+      const via = [...current.via, {
+        function: call.name, callLine: call.line, callColumn: call.column,
+      }];
+      const senderBound = new Set();
+      (callee.params || []).forEach((param, index) => {
+        if (!param.name) return;
+        const arg = call.args[index];
+        if (!arg) return;
+        if (isMsgSender(arg) || (arg.type === 'Identifier' && current.senderBound.has(arg.name))) {
+          senderBound.add(param.name);
+        }
+      });
+      tagFnOps(callee, via, senderBound);
+      queue.push({ fn: callee, depth: current.depth + 1, via, senderBound });
+    }
+  }
+  return ops;
+}
+
+// Rank for bridged operations only (round 174): a
+// fund-moving operation outranks a state write — the
+// bridge is an over-approximation, so a bridged
+// finding leads with the drain shape when one is
+// reachable. Within one rank, source order decides,
+// exactly as in the direct phase.
+const BRIDGED_OP_RANK = {
+  'fund-call': 0, selfdestruct: 0, delegatecall: 0, 'state-write': 1,
+};
+
+function sortBridgedOps(ops) {
+  return [...ops].sort((a, b) => (
+    (BRIDGED_OP_RANK[a.type] ?? 1) - (BRIDGED_OP_RANK[b.type] ?? 1)
+    || a.line - b.line || a.column - b.column
+  ));
+}
+
 // --- findings ------------------------------------------------------------
 
 const IMPACT = 'An unauthenticated caller can invoke this function and perform the sensitive operation it guards nothing against — changing state, moving funds, or destroying the contract — with no authorization check in the way. The impact depends on the operation: an unprotected ownership write hands the contract over, an unprotected withdrawal drains it, an unprotected selfdestruct ends it.';
@@ -704,13 +923,23 @@ function describeOperation(op) {
 // Render the hop chain of an indirect operation as one
 // plain sentence: `entry calls _a at line 10, _a calls
 // _b at line 20; the operation sits in _b at line 30`.
-// A direct operation renders as an empty string.
+// A direct operation renders as an empty string. A
+// bridge hop (round 174) renders the unseen base call
+// honestly instead of inventing a call site inside it:
+// `entry calls _base at line 10 (a base-contract
+// function whose body is not in this file); _hook
+// overrides a base-contract function and may be
+// reached from it through virtual dispatch`.
 function describeHopChain(op, entryName) {
   if (!op.via || op.via.length === 0) return '';
   const hops = [];
   let caller = entryName;
   for (const hop of op.via) {
-    hops.push(`${caller} calls ${hop.function} at line ${hop.callLine}, column ${hop.callColumn}`);
+    if (hop.bridge) {
+      hops.push(`${caller} calls ${hop.bridgeFrom} at line ${hop.callLine}, column ${hop.callColumn} (a base-contract function whose body is not in this file); ${hop.function} overrides a base-contract function and may be reached from it through virtual dispatch`);
+    } else {
+      hops.push(`${caller} calls ${hop.function} at line ${hop.callLine}, column ${hop.callColumn}`);
+    }
     caller = hop.function;
   }
   return `${hops.join('; ')}; the operation sits in ${op.inFunction} at line ${op.line}, column ${op.column}`;
@@ -958,6 +1187,14 @@ function analyzeSolidity(source) {
   const program = parseSolidity(source);
   const contracts = program.body.filter((node) => node.type === 'ContractDefinition');
   const byName = new Map(contracts.map((contract) => [contract.name, contract]));
+  // File-level free functions (round 174): a pure
+  // dispatcher entry never bridges through one — a free
+  // function cannot call back into the contract.
+  const freeFunctionNames = new Set(
+    program.body
+      .filter((node) => node.type === 'FunctionDefinition')
+      .map((node) => node.name),
+  );
   const findings = [];
   for (const contract of contracts) {
     const stateVars = effectiveStateVars(contract, byName);
@@ -996,23 +1233,37 @@ function analyzeSolidity(source) {
       // earliest REMAINING operation, if any.
       const selfFunded = hasUnconditionalSelfPayment(fn);
       const slotFills = emptySlotDeploymentFills(fn);
-      const ops = collectReachableOps(fn, functionsByName, stateVars)
-        .filter((op) => {
-          if (op.type !== 'state-write') return true;
-          // R2 suppresses a self-keyed write only in its
-          // plain shape (plain `=` of a simple value,
-          // `delete`, or an accumulation of a paid-only
-          // value): an accumulation of a caller-chosen
-          // quantity is the mint shape and stays flagged
-          // (coordinator second pass).
-          if (op.selfKeyed && op.selfKeyedPlain) return false;
-          if (op.via.length === 0 && selfFunded) return false;
-          if (slotFills.has(`${op.variable}:${op.line}:${op.column}`)) return false;
-          return true;
-        })
+      const keepOp = (op) => {
+        if (op.type !== 'state-write') return true;
+        // R2 suppresses a self-keyed write only in its
+        // plain shape (plain `=` of a simple value,
+        // `delete`, or an accumulation of a paid-only
+        // value): an accumulation of a caller-chosen
+        // quantity is the mint shape and stays flagged
+        // (coordinator second pass).
+        if (op.selfKeyed && op.selfKeyedPlain) return false;
+        if (op.via.length === 0 && selfFunded) return false;
+        if (slotFills.has(`${op.variable}:${op.line}:${op.column}`)) return false;
+        return true;
+      };
+      let ops = collectReachableOps(fn, functionsByName, stateVars)
+        .filter(keepOp)
         .sort((a, b) => (
           a.line - b.line || a.column - b.column
         ));
+      // Base-dispatcher bridge (round 174): ONLY when
+      // the direct + same-contract phase found nothing
+      // — the bridge is a last resort, so it can only
+      // ADD a finding for a previously silent entry,
+      // never change an existing finding's operation.
+      // Bridged ops rank fund-moving operations first
+      // (see sortBridgedOps).
+      if (ops.length === 0) {
+        ops = sortBridgedOps(
+          collectBridgedOps(fn, functionsByName, stateVars, freeFunctionNames)
+            .filter(keepOp),
+        );
+      }
       if (ops.length === 0) continue;
       findings.push(makeFinding({
         op: ops[0],

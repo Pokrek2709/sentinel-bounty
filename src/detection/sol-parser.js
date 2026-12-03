@@ -780,6 +780,22 @@ class Parser {
     const params = this.parseParams();
     const modifiers = [];
     let visibility = null;
+    // State mutability (`view` / `pure` / `payable`),
+    // recorded on the node (round 174): the
+    // access-control detector's base-dispatcher bridge
+    // never fires on a view/pure entry — a view/pure
+    // function cannot call a state-changing override
+    // through the unseen base call in compiling code.
+    let mutability = null;
+    // `virtual` / `override` are recorded on the node
+    // (round 174): the access-control detector's
+    // base-dispatcher bridge seeds from same-contract
+    // internal functions declared `override` — a base
+    // contract's dispatcher can reach them through
+    // virtual dispatch. Before this round both keywords
+    // were consumed and dropped.
+    let virtual = false;
+    let override = false;
     // Header tokens until `{` (body) or `;` (no body).
     for (;;) {
       if (this.at('{') || this.at(';') || this.atEof()) break;
@@ -790,6 +806,7 @@ class Parser {
       }
       if (this.at('override')) {
         this.next();
+        override = true;
         if (this.at('(')) this.skipParens();
         continue;
       }
@@ -797,6 +814,10 @@ class Parser {
         && (TYPE_QUALIFIERS.has(this.peek().value) || this.peek().value === 'override')) {
         const qualifier = this.next();
         if (VISIBILITY.has(qualifier.value)) visibility = qualifier.value;
+        if (qualifier.value === 'virtual') virtual = true;
+        if (qualifier.value === 'override') override = true;
+        if (qualifier.value === 'view' || qualifier.value === 'pure'
+          || qualifier.value === 'payable') mutability = qualifier.value;
         continue;
       }
       if (this.peek().type === 'name' && !RESERVED.has(this.peek().value)) {
@@ -815,7 +836,7 @@ class Parser {
     }
     return {
       type: 'FunctionDefinition', name: name.name, kind, params,
-      modifiers, visibility, body, line: start.line, column: start.column,
+      modifiers, visibility, virtual, override, mutability, body, line: start.line, column: start.column,
     };
   }
 
