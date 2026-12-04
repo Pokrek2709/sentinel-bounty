@@ -843,3 +843,22 @@ test('sol-value-flow: unrecognized assembly stays opaque, and a copy of a tainte
   assert.equal(valueOf(ctx, 'f', 'c'), TAINTED);
   assert.equal(valueOf(ctx, 'f', 'd'), TAINTED);
 });
+
+test('sol-value-flow: a slice inherits its object taint; bounds join in (round 192)', () => {
+  const ctx = unit(`contract C {
+    uint256 public stored;
+    function f(bytes calldata input, uint256 a, uint256 b) external {
+      bytes memory s1 = input[4:];
+      bytes memory s2 = input[:b];
+      bytes memory s3 = input[a:b];
+      uint256 c = stored;
+      bytes memory s4 = abi.encode(c)[0:32];
+    }
+  }`);
+  // Slices of a parameter (tainted) stay tainted, whatever the bounds.
+  assert.equal(valueOf(ctx, 'f', 's1'), TAINTED);
+  assert.equal(valueOf(ctx, 'f', 's2'), TAINTED);
+  assert.equal(valueOf(ctx, 'f', 's3'), TAINTED);
+  // A slice of a state-derived value stays state-derived, not tainted.
+  assert.equal(valueOf(ctx, 'f', 's4'), STATE);
+});

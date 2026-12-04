@@ -228,3 +228,17 @@ variable shapes. Parser suite: 46/0 (was 44).
   reentrancy detector (which analyzes contract functions).
 - No `abi.encode*` / `abi.decode` special-casing: they parse as
   ordinary calls, which is all the current detector needs.
+
+## Slice expressions (round 192)
+
+Solidity slices (`x[start:end]`, `x[start:]`, `x[:end]`, `x[:]`)
+parse to a `SliceExpression` node (`object`, `start`, `end` — either
+bound may be null). A slice is a copy, not an element access, so it
+is deliberately NOT a `MemberExpression`: detectors that look for
+computed index access do not match it. Chained forms
+(`x[4:][0]`) parse as a `MemberExpression` over a `SliceExpression`.
+Found while auditing Chainlink VRF v2.5: `abi.decode(extraArgs[4:], ...)`
+in `VRFCoordinatorV2_5.sol:232` previously failed every detector with
+`expected ']' after computed member but found ":"`. Tests in
+`tests/sol-parser.test.js` (all four forms, slice in `abi.decode`,
+chained slice-then-index, plain index unchanged).

@@ -865,3 +865,67 @@ test('parser: function type with external, mutability, and returns parses (round
   assert.deepEqual(ast.body[0].stateVars.map((v) => v.name), ['_cb']);
   assert.equal(ast.body[0].stateVars[0].typeText, 'function');
 });
+
+test('parser: Solidity slices parse to SliceExpression — all four forms (round 192)', () => {
+  const ast = parse(`
+    contract C {
+      bytes public data;
+      function f(bytes calldata extraArgs, uint256 a, uint256 b) external returns (bytes memory) {
+        bytes memory s1 = extraArgs[4:];
+        bytes memory s2 = extraArgs[:b];
+        bytes memory s3 = extraArgs[a:b];
+        bytes memory s4 = extraArgs[:];
+        return s1;
+      }
+    }
+  `);
+  const body = ast.body[0].functions[0].body.body;
+  assert.equal(body.length, 5);
+  const [s1, s2, s3, s4] = body.slice(0, 4).map((st) => st.declarations[0].initialValue);
+  for (const s of [s1, s2, s3, s4]) assert.equal(s.type, 'SliceExpression');
+  assert.equal(s1.object.name, 'extraArgs');
+  assert.equal(s1.start.value, '4');
+  assert.equal(s1.end, null);
+  assert.equal(s2.start, null);
+  assert.equal(s2.end.name, 'b');
+  assert.equal(s3.start.name, 'a');
+  assert.equal(s3.end.name, 'b');
+  assert.equal(s4.start, null);
+  assert.equal(s4.end, null);
+});
+
+test('parser: slice inside abi.decode call and chained slice-then-index parse (round 192)', () => {
+  const ast = parse(`
+    contract C {
+      function g(bytes calldata extraArgs) external returns (uint256) {
+        uint256 v = abi.decode(extraArgs[4:], (uint256));
+        uint8 b = extraArgs[4:][0];
+        return v + b;
+      }
+    }
+  `);
+  const body = ast.body[0].functions[0].body.body;
+  const decodeCall = body[0].declarations[0].initialValue;
+  assert.equal(decodeCall.type, 'CallExpression');
+  assert.equal(decodeCall.arguments[0].type, 'SliceExpression');
+  assert.equal(decodeCall.arguments[0].start.value, '4');
+  assert.equal(decodeCall.arguments[0].end, null);
+  const chained = body[1].declarations[0].initialValue;
+  assert.equal(chained.type, 'MemberExpression');
+  assert.equal(chained.computed, true);
+  assert.equal(chained.object.type, 'SliceExpression');
+});
+
+test('parser: plain index access still parses to MemberExpression, not a slice (round 192)', () => {
+  const ast = parse(`
+    contract C {
+      function f(uint256[] memory arr, uint256 i) external returns (uint256) {
+        return arr[i];
+      }
+    }
+  `);
+  const ret = ast.body[0].functions[0].body.body[0].argument;
+  assert.equal(ret.type, 'MemberExpression');
+  assert.equal(ret.computed, true);
+  assert.equal(ret.property.name, 'i');
+});

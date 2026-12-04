@@ -341,6 +341,17 @@ function exprTaint(node, ctx) {
       }
       return taint;
     }
+    case 'SliceExpression': {
+      // A slice copies part of its object: its taint is
+      // the object's taint joined with the bounds'
+      // (round 192 — parser slice support). Without this
+      // case the default below would call every slice
+      // TAINTED, including a slice of a constant.
+      let taint = exprTaint(node.object, ctx);
+      if (node.start) taint = joinTaint(taint, exprTaint(node.start, ctx));
+      if (node.end) taint = joinTaint(taint, exprTaint(node.end, ctx));
+      return taint;
+    }
     case 'BinaryExpression':
       return joinTaint(exprTaint(node.left, ctx), exprTaint(node.right, ctx));
     case 'UnaryExpression':

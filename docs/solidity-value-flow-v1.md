@@ -432,3 +432,12 @@ file's imports, symbol resolution precedence (same-file →
 named imports → side-effect imports), super / bare /
 library / qualified call resolution, and an unparsable
 file recorded in `errors` and skipped.
+
+## Slice expressions (round 192)
+
+`exprTaint` handles `SliceExpression` (new parser node, round 192):
+a slice inherits its object's taint joined with its bounds' taint.
+Without the case, the default would call every slice TAINTED,
+including a slice of a constant. Test in
+`tests/sol-value-flow.test.js`: slices of a parameter stay TAINTED;
+a slice of a state-derived value stays STATE.

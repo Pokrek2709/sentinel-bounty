@@ -1372,10 +1372,36 @@ class Parser {
       }
       if (token.type === 'punct' && token.value === '[') {
         this.next();
-        const property = this.parseExpression();
+        // Solidity slices: `x[start:end]`, `x[start:]`,
+        // `x[:end]`, `x[:]` — start/end are optional
+        // expressions separated by `:`. (Round 192:
+        // VRFCoordinatorV2_5 `extraArgs[4:]`.) A slice is
+        // a copy, not an element access, so it gets its
+        // own node type instead of MemberExpression.
+        if (this.at(':')) {
+          this.next();
+          const end = this.at(']') ? null : this.parseExpression();
+          this.expect(']', "']' after computed member");
+          expr = {
+            type: 'SliceExpression', object: expr, start: null, end,
+            line: expr.line, column: expr.column,
+          };
+          continue;
+        }
+        const first = this.parseExpression();
+        if (this.at(':')) {
+          this.next();
+          const end = this.at(']') ? null : this.parseExpression();
+          this.expect(']', "']' after computed member");
+          expr = {
+            type: 'SliceExpression', object: expr, start: first, end,
+            line: expr.line, column: expr.column,
+          };
+          continue;
+        }
         this.expect(']', "']' after computed member");
         expr = {
-          type: 'MemberExpression', object: expr, property,
+          type: 'MemberExpression', object: expr, property: first,
           computed: true, line: expr.line, column: expr.column,
         };
         continue;
