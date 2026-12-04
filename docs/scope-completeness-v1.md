@@ -518,3 +518,48 @@ local build of fetched code and the FP re-run). Full report:
   source while deployed code is the anchor for 3 of 5
   implementations (the anchor→v9.0.0 diff is the open follow-up);
   the Agglayer audit stands as a verdict on deployed code.
+
+## 9. Round-185 results (anchor→v9.0.0 diff for the bridge core, and its impact on the round-177 verdict)
+
+Status: **done, round 185** (user approval 4 Dec ~10:41 WIB,
+"Lanjut dulu saja sampai fix" — Sentinel continues round to round
+until there is a fix; r185 runs the anchor→v9.0.0 bridge-core
+diff). Full report: `docs/scope-completeness-r185.md`. Work files:
+`~/workspace/sentinel-bounty/r185-work/` (diff report, class-(c)
+analysis, 11 diff files, detector sweep, forge PoCs).
+
+- **Diff** (anchor `e50f654641` → v9.0.0 `ba6fcadbc5`; Portal2 pin
+  `ee51245cd1`, SystemConfig pin `727890b1d4`): **41 hunks** across
+  9 bridge-core files + inheritance closure + `SafeCall.sol` —
+  class (a) 29 items, (b) 1 item (`setGasConfig` removal, covered
+  by the r177 blanket "every setter except `setFeature` is
+  `onlyOwner`"), (c) 8 items (C1–C8). Portal2, L1SB, L1ERC721: zero
+  class-(c) items. Structural finding: at `ee51245cd1` the four
+  non-Portal files are already byte-identical to v9.0.0 — all
+  their changes happened Jan→Oct 2026.
+- **Class-(c) analysis** (detector sweep 18 Solidity detectors ×
+  5 files × 2 versions = 180 invocations, 22 findings, 0 errors,
+  0 delta; all 22 already false positives from r177/r178): **0
+  confirmed vulnerabilities**. Two forge PoCs (EVM Cancun +
+  Amsterdam): C1 (L1 relay gas reserve 45,000 → 150,000) proves
+  the anchor reserve sufficient under live rules (target receives
+  minGas + 41,298 at the boundary; 5/5 PASS); C2
+  (`callWithMinGas` EIP-8037 reserve 183,600) proves fail-safe
+  behavior even under Amsterdam (whole-tx revert, retryable).
+  Three observations recorded, not findings: C1
+  Amsterdam-conditional + the 238-gas window (same root cause as
+  published U22 #24233); C2 pre-Amsterdam hardening; C8 transient
+  state (flag active + lockbox unconfigured → identifier falls to
+  global pause). C6/C8 duplicate already-published Spearbit u16
+  Low 5.1.3, fixed by v9 (#22760/#22805).
+- **Verdict: the diff does not change the honestly-empty verdict
+  of round 177.** Limits: the diff is source-vs-source; the r184
+  bytecode mismatch still applies to Portal2/SystemConfig/DGF/DW/
+  ASR; the three bridges (L1SB/L1CDM/L1ERC721) are deployed→v9
+  and carry no class-(c) item that became a vulnerability.
+- **Baseline regression** (stage 1, HEAD `df594be`): suite 3,085
+  (3,080/0/5), recall 35/35 (100%), detectors 55, FP re-run 24
+  (0.37/100, delta 0 vs r184), detector errors 3,068 (all
+  language-gate), verify-install 11/11. No detector or skill
+  change in this round.
+
