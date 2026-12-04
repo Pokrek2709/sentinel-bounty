@@ -664,3 +664,72 @@ risk assessment, census scripts, verified sources, rebuild tree).
   language-gate), verify-install 11/11. No detector change in this
   round; docs only.
 
+## 11. Round-187 results (source comparison for the 4 deployed Base L2 implementations)
+
+Status: **done, round 187** (user approval 4 Dec ~10:41 WIB,
+"Lanjut dulu saja sampai fix" — Sentinel continues round to round
+until there is a fix; r187 runs the last open follow-up from round
+184). Full report: `docs/scope-completeness-r187.md`. Work files:
+`~/workspace/sentinel-bounty/r187-work/` (worker reports, fetch,
+builds, disassembly diffs, Sourcify sources, PoC project `poc/`).
+
+- **Deployed versions read live** (Base blocks 65905461–65905475,
+  cross-checked at 65914891; keccaks identical to round 184):
+  L2StandardBridge **1.13.0** (10,931 B,
+  `0xf1fb600e…e7297c`), L2CrossDomainMessenger **2.2.0** (7,723 B,
+  `0x76cd7dfa…90f5a`), L2ToL1MessagePasser **1.2.0** (1,737 B,
+  `0xb5fb5d38…69f0`), L2ERC721Bridge **1.10.0** (5,690 B,
+  `0xbfdae78c…de01`). Shared predeploy proxy runtime 2,055 B.
+- **Pins**: L2StandardBridge + L2CrossDomainMessenger +
+  L2ToL1MessagePasser @ monorepo anchor **`e50f654641`**;
+  L2ERC721Bridge on the **`base/contracts`** line (Sourcify full
+  match, chain 8453, verified 2026-11-13 — exact commit hash
+  undetermined: Sourcify carries no commit hash, GitHub API
+  rate-limited). Bytecode: L2CDM byte-identical; L2ToL1
+  byte-identical; L2ERC721 byte-identical (Base line); L2SB
+  mismatch by 26 B, proven codegen-only (opcode trace of the
+  `EOA.isSenderEOA()` inlining layout; identical predicate) —
+  the exact 10,931 B build recipe was not reproduced (optimizer
+  runs 200–2,000,000 + via-IR tried). Selector sets: 17/17,
+  24/24, 6/6, 10/10 — delta 0 vs pinned source in every case.
+- **Classification** (round-185 pattern): all differences
+  classified (a)/(b)/(c). Class-(c) items: L2SB/L2CDM
+  `initialize()` without the v9 ProxyAdmin guard, the missing
+  `proxyAdmin()`/`proxyAdminOwner()` view getters, the L2SB 26 B
+  build difference, and the L2CDM `baseGas`/remote-leg values
+  (105,000 below v9 — measured `baseGas(0x,0)` = 310,160,
+  exact for the deployed L1 pair at 40,000/5,000); L2ERC721
+  `initialize()` without the guard and the `EOA.isSenderEOA()`
+  refactor. Every class-(c) item is an observation, not a
+  finding: the init guard is covered by the one-shot
+  `initializer` plus on-chain `_initialized = 1` (PoC: second
+  init reverts, 3/3 tests); the EOA refactor is behaviour-identical
+  (equivalence PoC over 5 caller cases, 5/5 tests). **0 confirmed
+  vulnerabilities, 0 exploit PoCs.**
+- **Detector sweeps**: stage 1 over v9.0.0 L2 files and stage 2
+  over the pinned sources — 72 invocations each, 1 finding each
+  (the same ID, `initiateWithdrawal` access-control, FP by
+  design, identical to round-177 finding #10); **delta 0**.
+  Worker A sweep (13 detectors × 4 anchor files): 3 findings,
+  all the same round-178 FPs on `CrossDomainMessenger`.
+- **Verdict**: the round-177/178 "honestly empty" verdicts apply
+  to all four deployed L2 implementations — L2CDM and L2ToL1 in
+  full; L2ERC721 with two recorded limits (Sourcify pin without
+  a named commit; verdict covers the deployed initialized state);
+  L2SB with one caveat (equivalence rests on the opcode trace,
+  not a byte-identical rebuild). The round-184 open item "L2
+  implementation source comparison" is **CLOSED**.
+- **Procedural notes**: two of the four deployed L2
+  implementations are Base-line code, not monorepo code (same
+  lesson as round 186 — the repository line is part of the pin);
+  the fresh `base/contracts` clone failed the runtime
+  execution-risk check twice and was not used (Sourcify + public
+  raw-file reads instead); round 177, not round 178, is the
+  audit that covers L2ToL1MessagePasser in full (brief premise
+  corrected by evidence).
+- **Baseline regression** (HEAD `23ac7a7`): suite 3,085 (3,080/0/5),
+  recall 35/35 (100%), detectors 55, FP re-run 24 (0.37/100, delta
+  0 vs r186, 2x identical), detector errors 3,068 (all
+  language-gate), verify-install 11/11. No detector change in this
+  round; docs only.
+
