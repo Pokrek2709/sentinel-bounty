@@ -827,3 +827,53 @@ outputs).
   3,068 (all language-gate), verify-install 11/11. No detector
   change in this round; docs only.
 
+## 13. Round-191 results (live `delayedWETH()` zero traced to init v4)
+
+- **Question** (round-189 §11(a) follow-up): `delayedWETH()`
+  reads `0x000…0` live — from the version-4 initialization or from a
+  later setter? Traced to init: word 18 of the re-extracted init
+  calldata is the sixth `Addresses` field, `delayedWETH`, encoded 0.
+- **Calldata** (tx `0xa2dc9387…`, block 24578433, receipt status 1):
+  Safe `execTransaction` → ProxyAdmin `upgradeAndCall(proxy,
+  implementation, data)` → inner `data` is the `initialize` call,
+  selector `0x1edd5098`, 676 bytes = 4-byte selector + 21 words,
+  standard inline tuple encoding. Re-encoding with the init-time
+  values reproduces the on-chain bytes byte-identically. Word map:
+  0 owner, 1 basefeeScalar 2269, 2 blobbasefeeScalar 1055762,
+  3 batcherHash, 4 gasLimit 375,000,000, 5 unsafeBlockSigner,
+  6–11 `ResourceConfig` (20,000,000 / 10 / 8 / 1,000,000,000 /
+  1,000,000 / 2^128−1), 12 batchInbox, 13–18 `Addresses`
+  (`0x866E82a6…`, `0x608d9494…`, `0x3154cf16…`, `0x49048044…`,
+  `0x05cc379e…`, `0x000…0`), 19 l2ChainId 8453, 20 superchainConfig.
+  Live `getAddresses()` returns exactly words 13–18.
+- **Correction to this round's first attempt**: its 740-byte init
+  calldata (two spurious words, wrong gas-limit word) was sliced
+  from the surrounding `upgradeAndCall` framing instead of parsed
+  through it; the corrected 676-byte extraction is proven by
+  byte-identical re-encoding, and a control contract shows the
+  740-byte offset-encoded form reverts. Never slice init calldata
+  by selector search — parse the nesting and verify by re-encoding.
+- **Setter search**: `DELAYED_WETH_SLOT` is written only by
+  `initialize()` in both implementations (Base v8.2.1 "3.13.2" and
+  verified source = Base v8.3.0/v8.4.0); no `setDelayedWETH`, no
+  `setAddresses`. Complete log history on the proxy, block 24578433
+  to latest: 11 logs in 3 transactions — init (3 `ConfigUpdate`:
+  BATCHER, FEE_SCALARS, GAS_LIMIT), one setter transaction
+  `0xa0e2f62a…` at block 24737043 (3 `ConfigUpdate`: EIP_1559_PARAMS,
+  GAS_LIMIT, DA_FOOTPRINT_GAS_SCALAR; selectors `setEIP1559Params`,
+  `setGasLimit`, `setDAFootprintGasScalar` present, `setDelayedWETH`
+  / `setAddresses` / `initialize` absent), upgrade (no re-init).
+  The `setGasLimit` there explains live gasLimit 400,000,000 vs
+  init 375,000,000. `Upgraded` logs total 2; `Initialized` logs
+  total 5, v4 init last.
+- **Storage over time**: live slot is 0; historical reads refused
+  by the public RPC (403, archive token required) — recorded as a
+  limit, settled by the other three proofs.
+- **Verdict**: the live zero is the init value, not a later change;
+  no finding, no PoC, no submission; round-177/178 verdicts
+  unchanged. The round-189 follow-up item is **CLOSED**; no explicit
+  follow-up from round 189 remains open.
+- **Baseline regression** (HEAD `4a59b96`): suite green (counts in
+  the capability report), recall 35/35 (100%, 2x identical), FP
+  re-run 21 (delta 0 vs r190, 2x identical), verify-install 11/11.
+  No detector change in this round; docs only.
