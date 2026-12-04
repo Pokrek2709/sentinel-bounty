@@ -912,7 +912,118 @@ hole. A fund call paying a sender-bound PARAMETER (not
 bare `msg.sender`) — the recipient is not recognized as
 the caller. A pull in the ENTRY with the op in the
 callee — R7-cross only covers a pull in the op's own
-function.
+function. Round 188 closes the second and third items
+(V8 and R7-entry, below). The first item stays open:
+`_accrueInterest`'s value reaches the borrow rate
+through a caller-chosen market id AND a caller-chosen
+IRM address, so the strict proof fails. The
+hash-commitment chain that would close it —
+`MarketParamsLib.id()` is `keccak256` over all five
+market fields including the IRM, `_createMarket` binds
+`idToMarketParams[id]` under `onlyOwner` and requires
+`lastUpdate == 0`, and every entry requires
+`market[id].lastUpdate != 0` before `_accrueInterest` —
+needs cross-file `id()` resolution the detector does
+not do (pattern 39 in `docs/fp-regression-corpus-v1.md`).
+
+## Narrowing (round 188, F-01: loop invariant + bound reasoning)
+
+The round-181 analysis deliberately did not model loop
+invariants ("a bound that needs one is out of scope and
+the trace reports tainted, which is the honest answer").
+Round 188 proves one, narrowly, for the Lido
+`settle` / `fallbackExit` shape, and closes the two
+deferred r181 items. The loop proof lives in a new
+module, `src/detection/sol-loop-invariant.js`, and
+changes no taint semantics (CONSTANT / STATE / TAINTED
+mean exactly what `sol-value-flow.js` says):
+
+- **V7 — a loop-bounded settlement decrement is not a
+  finding.** A `-=` state write whose subtrahend is
+  `B - R` (or a local assigned exactly once as that
+  difference), proved by seven conjuncts, all of which
+  must hold: (1) the subtrahend shape; (2) the loop
+  invariant `R <= B` — `R` is initialized exactly once
+  as `R = B` before the loop, and every other assignment
+  to `R` is a checked `-=` inside a loop body that ends
+  before the write, so checked arithmetic (pragma
+  implies Solidity >= 0.8.0, no `unchecked` decrement)
+  keeps `0 <= R <= B` and the subtrahend in `[0, B]`;
+  (3) the pragma gate; (4) the budget depends on
+  exactly one entry parameter plus protocol state —
+  proved STRUCTURALLY, not by taint, because the shared
+  fixpoint is flow-insensitive (a later assignment joins
+  into an earlier read, which is what makes the
+  `fallbackExit` budget read tainted: `shares` is
+  reassigned from `sharesBurned`, which is accumulated
+  after the budget call — the structural check follows
+  only definitions that can reach the read: textually
+  before it, or loop-carried); (5) no caller-chosen key
+  in the budget's definition closure (the
+  `balances[victim]` hole, checked by taint); (6) the
+  bounding parameter is bounded by the owner's balance
+  (`P <= balanceOf(owner)` / `maxWithdraw` /
+  `maxRedeem`); (7) the function burns from the same
+  owner (`_burn(owner, ...)` to an inherited function)
+  and spends that owner's allowance. Pinned limits: the
+  burn amount is not shown to equal the settled amount
+  (the same amount-correspondence limitation as R7 /
+  R7-cross); direct ops only; `-=` only; a pure-state
+  budget (no bounding parameter) is out of scope. The
+  proof returns the first failed conjunct as its reason,
+  so a close that does not happen is auditable. Closes
+  2 findings in the FP set: `LidoLendERC4626.settle`
+  and `fallbackExit` (pattern 36).
+- **V8 — a state-derived fund call to a sender-bound
+  parameter is not a finding.** The V6 bar with the
+  recipient extended: a fund call paying an amount that
+  is STATE-derived to a parameter bound to `msg.sender`
+  at the call site that reached the op's function, or to
+  a local assigned exactly once from `msg.sender` /
+  `_msgSender()` in that function. A bare entry parameter
+  is NOT sender-bound (it is caller-chosen), so a payout
+  to one stays flagged, and a caller-chosen amount stays
+  flagged. Closes 0 findings in the FP set (no live
+  instance); pattern 37 pins the rule.
+- **R7-entry — a pull in the entry covering an
+  accumulation in the callee is not a finding.** The
+  missing third combination of the self-funded rules: an
+  unconditional top-level pull in the ENTRY (from
+  `msg.sender` or a caller-denoting local, into
+  `address(this)` or a burn) dominating the call site to
+  the first hop, and the op in the callee is an
+  accumulation (`+=`) of a parameter of the callee — the
+  callee does the crediting. A plain store (`=` of a
+  parameter the entry computed, e.g. the round-175
+  one-hop setter `_setBalance(user, balances[user] +
+  amount)`) is NOT covered: a store can destroy the
+  slot's previous value, and that shape is R7b's
+  territory, gated on a role-exempt payment. The amount
+  correspondence is NOT verified (the same limitation as
+  R7 / R7-cross). Closes 0 findings in the FP set (no
+  live instance); pattern 38 pins the rule.
+
+- **Measured effect:** recall unchanged at 35/35 (100%);
+  the 118-file FP sweep drops 24 → 22 (access-control
+  10 → 8, FP rate 0.37 → 0.34 per 100 invocations),
+  with ZERO new findings. The eight remaining
+  access-control findings are the three Merkl
+  `createCampaign` entries (deliberately open), the four
+  LidoLend `_accrueInterest` re-pins (pattern 39, known
+  limitation — see above), and `placeExitRequest`
+  (cross-file freshness, Worker A).
+
+Deliberately NOT narrowed (round 188): the
+`_accrueInterest` hash-commitment proof (see above) —
+it needs cross-file resolution of
+`MarketParamsLib.id()`, and the detector does not do
+cross-file value reasoning. A `=` store in a callee
+after an entry pull — R7-entry covers `+=` only (the
+round-175 setter pin). A pure-state budget with no
+bounding parameter — V7 needs a parameter to tie to a
+balance bound. A loop decrement inside `unchecked`, or
+a remainder reassigned outside the loop — the invariant
+is not provable, so the finding stands.
 
 ## Examples
 

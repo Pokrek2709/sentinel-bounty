@@ -1967,3 +1967,159 @@ test('access-control: R7-cross — a top-level pull before the write covers it (
   }`, '  mapping(address => uint256) public deposits;'));
   assert.equal(result.findings.length, 0);
 });
+
+// --- round 188 (F-01): V7 loop-bounded settlement, V8 sender-bound payout, R7-entry ---
+
+// V7 needs the pragma in the source (conjunct 3: checked
+// arithmetic), so these tests build a full source instead
+// of using the contract() helper, which has no pragma.
+function vaultContract(body) {
+  return `pragma solidity 0.8.36;
+contract Vault {
+  uint256 internal _managedSupplyShares;
+  mapping(address => uint256) public balances;
+  uint256 public totalSupply;
+  function balanceOf(address a) public view returns (uint256) { return balances[a]; }
+  function _toShares(uint256 s) internal view returns (uint256) { return s * 2; }
+  function _nextCut(uint256 r) internal pure returns (uint256) { return r / 2; }
+${body}
+}`;
+}
+
+const VAULT_SETTLE = `
+  function settle(uint256 shares, address owner) external {
+    if (shares > balanceOf(owner)) revert();
+    uint256 budget = _toShares(shares);
+    uint256 remaining = budget;
+    for (uint256 i = 0; i < 10 && remaining != 0; ++i) {
+      uint256 cut = _nextCut(remaining);
+      if (cut == 0) break;
+      remaining -= cut;
+    }
+    uint256 settled = budget - remaining;
+    _managedSupplyShares -= settled;
+    address caller = _msgSender();
+    if (caller != owner) _spendAllowance(owner, caller, settled);
+    _burn(owner, settled);
+  }
+`;
+
+test('access-control: V7 — a loop-bounded settlement decrement is not flagged (round 188)', () => {
+  const result = run(vaultContract(VAULT_SETTLE));
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});
+
+test('access-control: V7 — the direct-difference shape (fallbackExit) is not flagged (round 188)', () => {
+  const result = run(vaultContract(`
+  function exit(uint256 shares, address owner) external {
+    if (shares > balanceOf(owner)) revert();
+    uint256 burned = 0;
+    uint256 sharesBurned = burned;
+    shares = shares - sharesBurned;
+    uint256 budget = _toShares(shares);
+    uint256 remaining = budget;
+    for (uint256 i = 0; i < 10 && remaining != 0; ++i) {
+      uint256 cut = _nextCut(remaining);
+      if (cut == 0) break;
+      remaining -= cut;
+    }
+    _managedSupplyShares -= budget - remaining;
+    sharesBurned += shares;
+    address caller = _msgSender();
+    if (caller != owner) _spendAllowance(owner, caller, shares);
+    _burn(owner, shares);
+  }
+`));
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});
+
+test('access-control: V7 — the same decrement without a balance bound stays flagged (round 188)', () => {
+  const f = finding(vaultContract(VAULT_SETTLE.replace(
+    '    if (shares > balanceOf(owner)) revert();\n', '',
+  )));
+  assert.equal(f.evidence[0].operation.variable, '_managedSupplyShares');
+  assert.equal(f.evidence[0].operation.type, 'state-write');
+});
+
+test('access-control: V8 — paying a sender-bound parameter a state-derived amount is not flagged (round 188)', () => {
+  const result = run(contract(`
+  function pay() external {
+    _pay(msg.sender);
+  }
+  function _pay(address to) internal {
+    token.transfer(to, owed);
+  }`, '  address public token;\n  uint256 public owed;'));
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});
+
+test('access-control: V8 — paying a bare entry parameter a state-derived amount stays flagged (round 188)', () => {
+  const f = finding(contract(`
+  function pay(address to) external {
+    _pay(to);
+  }
+  function _pay(address to) internal {
+    token.transfer(to, owed);
+  }`, '  address public token;\n  uint256 public owed;'));
+  assert.equal(f.evidence[0].operation.type, 'fund-call');
+});
+
+test('access-control: V8 — paying a sender-bound parameter a caller-chosen amount stays flagged (round 188)', () => {
+  const f = finding(contract(`
+  function pay(uint256 amount) external {
+    _pay(msg.sender, amount);
+  }
+  function _pay(address to, uint256 amount) internal {
+    token.transfer(to, amount);
+  }`, '  address public token;'));
+  assert.equal(f.evidence[0].operation.type, 'fund-call');
+});
+
+test('access-control: R7-entry — a pull in the entry covering a write in the callee is not flagged (round 188)', () => {
+  const result = run(contract(`
+  function deposit(address onBehalf, uint256 amount) external {
+    token.safeTransferFrom(msg.sender, address(this), amount);
+    _credit(onBehalf, amount);
+  }
+  function _credit(address who, uint256 amount) internal {
+    shares[who] += amount;
+  }`, '  address public token;\n  mapping(address => uint256) public shares;'));
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});
+
+test('access-control: R7-entry — a pull after the callee call does not cover the write (round 188)', () => {
+  const f = finding(contract(`
+  function deposit(address onBehalf, uint256 amount) external {
+    _credit(onBehalf, amount);
+    token.safeTransferFrom(msg.sender, address(this), amount);
+  }
+  function _credit(address who, uint256 amount) internal {
+    shares[who] += amount;
+  }`, '  address public token;\n  mapping(address => uint256) public shares;'));
+  assert.equal(f.evidence[0].operation.variable, 'shares');
+});
+
+test('access-control: R7-entry — a pull inside a branch does not cover the write (round 188)', () => {
+  const f = finding(contract(`
+  function deposit(address onBehalf, uint256 amount) external {
+    if (amount > 0) {
+      token.safeTransferFrom(msg.sender, address(this), amount);
+    }
+    _credit(onBehalf, amount);
+  }
+  function _credit(address who, uint256 amount) internal {
+    shares[who] += amount;
+  }`, '  address public token;\n  mapping(address => uint256) public shares;'));
+  assert.equal(f.evidence[0].operation.variable, 'shares');
+});
+
+test('access-control: R7-entry — a pull to someone other than address(this) does not cover the write (round 188)', () => {
+  const f = finding(contract(`
+  function deposit(address onBehalf, uint256 amount) external {
+    token.safeTransferFrom(msg.sender, recipient, amount);
+    _credit(onBehalf, amount);
+  }
+  function _credit(address who, uint256 amount) internal {
+    shares[who] += amount;
+  }`, '  address public token;\n  address payable public recipient;\n  mapping(address => uint256) public shares;'));
+  assert.equal(f.evidence[0].operation.variable, 'shares');
+});

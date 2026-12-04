@@ -451,3 +451,123 @@ test('unprotected-initializer: an initialize() with no super call stays flagged 
   }`));
   assert.equal(f.evidence[0].function, 'initialize');
 });
+
+// --- round 188: cross-file super.initialize() delegation (PDG, r179) ------
+//
+// The same delegation as round 181, but the base lives in ANOTHER
+// file — the real PDG/FDG shape (FaultDisputeGame in
+// src/dispute/FaultDisputeGame.sol, PermissionedDisputeGame in
+// src/dispute/PermissionedDisputeGame.sol). The detector resolves
+// it only when the caller supplies a file index in-process
+// (`buildFileIndex` over the repo tree); the record path (CLI /
+// runDetector) JSON round-trips the record and drops the index,
+// so a record without a live index analyzes exactly one file,
+// exactly as before.
+
+const { buildFileIndex } = require('../src/detection/sol-file-index.js');
+
+const FDG = `contract FaultDisputeGame {
+  bool internal initialized;
+  function initialize() public {
+    if (initialized) revert AlreadyInitialized();
+    initialized = true;
+  }
+}`;
+
+const PDG = `import {FaultDisputeGame} from "./FaultDisputeGame.sol";
+contract PermissionedDisputeGame is FaultDisputeGame {
+  function initialize() public {
+    super.initialize();
+  }
+}`;
+
+function pdgIndex() {
+  return buildFileIndex([
+    { file: 'src/dispute/PermissionedDisputeGame.sol', content: PDG },
+    { file: 'src/dispute/FaultDisputeGame.sol', content: FDG },
+  ]);
+}
+
+test('unprotected-initializer: a cross-file delegation to a flag-guarded super.initialize() is not flagged with a file index (round 188)', () => {
+  const result = detect({
+    content: PDG, language: 'solidity',
+    fileIndex: pdgIndex(), filename: 'src/dispute/PermissionedDisputeGame.sol', ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 0);
+});
+
+test('unprotected-initializer: the same cross-file delegation stays flagged without a file index (round 188)', () => {
+  const result = detect({ content: PDG, language: 'solidity', ...IDS });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].evidence[0].contract, 'PermissionedDisputeGame');
+});
+
+test('unprotected-initializer: a cross-file delegation to an unguarded super.initialize() stays flagged with a file index (round 188)', () => {
+  const index = buildFileIndex([
+    { file: 'src/dispute/PermissionedDisputeGame.sol', content: PDG },
+    { file: 'src/dispute/FaultDisputeGame.sol', content: `contract FaultDisputeGame {
+  function initialize() public {
+  }
+}` },
+  ]);
+  const result = detect({
+    content: PDG, language: 'solidity',
+    fileIndex: index, filename: 'src/dispute/PermissionedDisputeGame.sol', ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].evidence[0].contract, 'PermissionedDisputeGame');
+});
+
+test('unprotected-initializer: a cross-file delegation to a modifier-guarded super.initialize() is not flagged with a file index (round 188)', () => {
+  const index = buildFileIndex([
+    { file: 'src/dispute/PermissionedDisputeGame.sol', content: PDG },
+    { file: 'src/dispute/FaultDisputeGame.sol', content: `contract FaultDisputeGame {
+  function initialize() public initializer {
+  }
+}` },
+  ]);
+  const result = detect({
+    content: PDG, language: 'solidity',
+    fileIndex: index, filename: 'src/dispute/PermissionedDisputeGame.sol', ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 0);
+});
+
+test('unprotected-initializer: an ambiguous cross-file base stays flagged with a file index (round 188)', () => {
+  const index = buildFileIndex([
+    { file: 'src/dispute/PermissionedDisputeGame.sol', content: PDG },
+    { file: 'src/dispute/FaultDisputeGame.sol', content: FDG },
+    { file: 'src/dispute/anchor/FaultDisputeGame.sol', content: FDG },
+  ]);
+  const result = detect({
+    content: PDG, language: 'solidity',
+    fileIndex: index, ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  // No filename is given, so the import graph cannot select
+  // between the two FaultDisputeGame copies — the delegation
+  // stays flagged rather than picking a definition.
+  assert.equal(result.findings.length, 1);
+});
+
+test('unprotected-initializer: a fileIndex husk (JSON round-trip) is treated as no index (round 188)', () => {
+  // What `runDetector` does to a record: JSON round-trips it,
+  // dropping the index's methods. The detector must fall back
+  // to single-file analysis, not crash and not suppress.
+  const husk = JSON.parse(JSON.stringify({ fileIndex: pdgIndex() }));
+  const result = detect({
+    content: PDG, language: 'solidity', fileIndex: husk.fileIndex, ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 1);
+});

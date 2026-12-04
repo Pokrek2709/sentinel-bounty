@@ -952,6 +952,47 @@ deliberately open (`createCampaign` ×3, the
 (`~/workspace/sentinel-bounty/capability-report-r181.md`)
 for the per-finding accounting.
 
+**Round 188 — CROSS-FILE MACHINERY BUILT, F-01 STILL OPEN.**
+The cross-file half now exists as machinery, not as a
+verdict. `src/detection/sol-file-index.js` (new) builds a
+file index from the real import graph
+(`buildFileIndex`, `resolveImport`, `getBaseContract`,
+`resolveSymbol`, `resolveSuperFunction`,
+`resolveBareCall`, `resolveLibraryCall`,
+`resolveQualifiedCall`), and `src/detection/sol-value-flow.js`
+traces across files with provenance hops when the index
+is given (no index → round-181 behavior exactly).
+Measured on the real files: the Lido `placeExitRequest`
+request id is proven STATE (`_createRequest` in
+ExitBookBase → `add` in ExitBookLib → `id = ++self.nextId`,
+a monotonic stored counter) — but the FINDING stays
+open, because the written value is the caller-chosen
+`vault` parameter and no fresh-key narrowing exists yet
+(that rule lives in `solidity-access-control.js`, not in
+the value-flow module; pattern 34 pins it as a known
+limitation). The PDG→FDG delegation closes IN-PROCESS
+(the initializer detector wires the index; pattern 35) —
+but the record path (CLI / `runDetector`) JSON round-trips
+the record and drops the live index, so a record-based
+sweep still flags PDG; closing it in a sweep needs a
+record-schema decision. And the canonical F-01 demo
+itself — `_metered`'s divisor through the
+`_resourceConfig()` override in OptimismPortal2 — traces
+to the override and HONESTLY STOPS at the assembly wall:
+the override assigns its named return `config_` only in
+inline assembly, so the divisor is TAINTED with the
+override hop recorded, and the
+`SystemConfig._setResourceConfig` requires
+(`elasticityMultiplier > 0`, exact divisibility) are NOT
+proven by the machinery. The `_metered` division stays a
+manual-review call, now with a provenance chain attached.
+F-01 closes only when a detector consumes the machinery
+on a real sweep AND the `_metered` invariant chain is
+proven end-to-end (or the assembly wall is shown to be
+unavoidable and the item is re-scoped). See
+`docs/solidity-value-flow-v1.md`, "Cross-file value-flow
+(round 188)".
+
 ### F-02 — Guard-set-before-call reentrancy (deferred, round 178)
 
 **Evidence.** `CrossDomainMessenger.relayMessage`

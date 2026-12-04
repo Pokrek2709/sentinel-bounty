@@ -825,12 +825,21 @@ class Parser {
     // were consumed and dropped.
     let virtual = false;
     let override = false;
+    // Named return parameters (`returns (uint256 id)`), recorded
+    // (round 188, F-01): a function that returns through a named
+    // return has no `return` statement, so without the names the
+    // value-flow analysis cannot tell which local is returned and
+    // must report TAINTED. The names are the return-value identity
+    // — `[{ name, type }]`, `name` null for unnamed returns, `[]`
+    // when the function returns nothing. Additive only: no existing
+    // consumer reads this field, and no node shape changes.
+    let returnParams = [];
     // Header tokens until `{` (body) or `;` (no body).
     for (;;) {
       if (this.at('{') || this.at(';') || this.atEof()) break;
       if (this.at('returns')) {
         this.next();
-        this.parseParams();
+        returnParams = this.parseParams();
         continue;
       }
       if (this.at('override')) {
@@ -864,7 +873,7 @@ class Parser {
       this.expect(';', "'{' or ';' after function header");
     }
     return {
-      type: 'FunctionDefinition', name: name.name, kind, params,
+      type: 'FunctionDefinition', name: name.name, kind, params, returnParams,
       modifiers, visibility, virtual, override, mutability, body, line: start.line, column: start.column,
     };
   }

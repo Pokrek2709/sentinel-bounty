@@ -72,10 +72,11 @@ exists so the suppressing bar can be STATE, not merely
   caller-chosen target, or with a caller-chosen argument, is
   TAINTED. A library call with clean arguments is STATE. A
   type conversion (`uint40(x)`, `address(x)`) passes its
-  argument's taint through. `super.foo()` is TAINTED (the
-  base body is unseen). A call with NO arguments cannot
-  compute its return from arguments, so its return is
-  state-derived — a storage load
+  argument's taint through. `super.foo()` is TAINTED when no
+  file index is given (the base body is unseen) and is
+  traced cross-file when one is (round 188). A call with NO
+  arguments cannot compute its return from arguments, so its
+  return is state-derived — a storage load
   (`SSVStorageStaking.load()`), a getter, or `gasleft()` —
   unless the target is caller-chosen (TAINTED). A call WITH
   arguments is a pure computation over them (`keccak256(x)`
@@ -96,11 +97,13 @@ exists so the suppressing bar can be STATE, not merely
 
 ## Deliberately NOT modeled (pinned)
 
-- **Cross-file bases.** A callee in another file has no body
-  here, so a call to it is tainted unless it is an
-  elementary type conversion or a call on a stored contract
-  with clean arguments. A `super.foo()` call is tainted for
-  the same reason.
+- **Cross-file bases (round 188).** Resolved through the file
+  index (see "Cross-file value-flow (round 188)" below).
+  Without an index the round-181 behavior holds: a callee in
+  another file has no body here, so a call to it is tainted
+  unless it is an elementary type conversion or a call on a
+  stored contract with clean arguments, and a `super.foo()`
+  call is tainted for the same reason.
 - **Loop invariants are NOT proved.** A bound that needs a
   loop invariant (e.g. `remaining <= settling` in the
   LidoLend `settle` shape) is out of scope; the trace
@@ -142,6 +145,100 @@ re-derive the design note and re-introduce the same error.
    returning the stored staking struct). A no-arg unknown
    call now returns STATE.
 
+## Cross-file value-flow (round 188)
+
+Round 181 deliberately did not model cross-file bases; round
+188 builds the machinery. The analysis is unchanged when no
+file index is given — every rule above holds exactly as
+written. With an index, `traceValue` / `analyzeFunction`
+take an optional `fileIndex` plus a `context` describing
+where the entry function lives:
+
+- `fileIndex` — built by `buildFileIndex(files)` in
+  `src/detection/sol-file-index.js` over `[{file, content}]`,
+  parsed from the REAL import statements (the tokenizer
+  reads all four import forms; commented-out imports are
+  ignored). It resolves `./` / `../` relative imports,
+  absolute imports, bare project-root-relative paths
+  (`src/...`), and `@scope/` paths only through a caller
+  remapping; an unresolvable import is recorded, not
+  guessed. Its contract: `resolveImport(fromFile,
+  importPath)` → `{ functionsByName, stateVars } | null`,
+  `getBaseContract(contractName, fromFile?)` →
+  `{ functionsByName, stateVars, file } | null` (globally
+  unique without `fromFile`; with it, the importing file's
+  imports select the definition — the same contract name in
+  two fetched refs is ambiguous without it), `resolveSymbol`,
+  `resolveSuperFunction`, `resolveBareCall`,
+  `resolveLibraryCall`, `resolveQualifiedCall`.
+- `context` — `{file, contractName, bases?, stateVarTypes?,
+  rootFile?, rootContractName?}`: `file` / `contractName`
+  name the entry function's contract; `rootFile` /
+  `rootContractName` (defaulting to the entry's) name the
+  MOST-DERIVED contract, which virtual dispatch resolves
+  through. A caller that passes the wrong root gets the
+  wrong override — the root is the caller's responsibility,
+  and the unit tests pin the OptimismPortal2 shape for it.
+
+Resolution rules, in order. A `super.foo()` call resolves
+through the base list (reverse declaration order — Solidity
+linearization). A bare call resolves through the most-derived
+override first, then the bases, then imported free
+functions. A member call resolves a library call through
+`using for` (the receiver's taint flows into the library's
+first parameter) or a qualified `Lib.fn(...)` call.
+Resolution is SOUND-or-absent: an ambiguous base, an
+unresolved import, or an unseen definition leaves the call
+TAINTED, never a guessed body. Every cross-file hop is
+recorded in the provenance (`traceValueWithProvenance`
+returns `{taint, hops}` with each hop's function, contract,
+file, and `via`: `base` / `super` / `override` / `library` /
+`library-qualified` / `free-function`).
+
+Two more rules the cross-file work needed. Named return
+parameters are joined into the function's return taint
+(an unassigned named return is CONSTANT zero — the
+Solidity default — UNLESS the body holds an
+`AssemblyStatement`, in which case the return is TAINTED:
+inline assembly is an opaque wall the parser cannot see
+through). A `++` / `--` keeps the operand's taint.
+
+What the machinery proves, and what it does not. On the
+real files it proves the Lido `placeExitRequest` request id
+is STATE: the trace runs `placeExitRequest` →
+`_createRequest` (ExitBookBase, `base`) → `add`
+(ExitBookLib, `library`) → `id = ++self.nextId`, a
+monotonic stored counter (`tests/sol-value-flow.test.js`,
+round-188 tests). It does NOT close the finding: the
+written VALUE is the caller-chosen `vault` parameter, so
+V3 still flags it, and no fresh-key narrowing exists yet —
+a write under a protocol-fresh key can only create a new
+slot, never overwrite another user's entry, but that rule
+lives in `solidity-access-control.js`, not here. Pattern 34
+in `docs/fp-regression-corpus-v1.md` pins the finding as a
+known limitation. It proves the PDG→FDG delegation chain
+resolves (see `docs/detection-solidity-unprotected-initializer-v1.md`,
+"Narrowing (round 188)"); the initializer detector wires
+it in-process, pattern 35. And it traces the canonical
+F-01 demo — `_metered`'s `targetResourceLimit` through the
+`_resourceConfig()` override in OptimismPortal2 — but the
+trace HONESTLY STOPS at the assembly wall: the override
+assigns its named return `config_` only in inline assembly
+(`config_ := config`), so the divisor is TAINTED with the
+override hop recorded, and the `SystemConfig._setResourceConfig`
+requires (`elasticityMultiplier > 0`, exact divisibility)
+are NOT proven by the machinery. The F-01 origin case is
+therefore still a manual-review call; the machinery gives
+the reviewer the provenance chain instead of a verdict.
+Two honest limits stay pinned: a sender-bound parameter
+passed into a cross-file callee is not recognized as
+own-slot inside the callee (key reads under it report
+TAINTED), and the record path (`runDetector` / the CLI)
+JSON round-trips the record and drops the live index, so
+the cross-file machinery activates only on direct
+in-process calls — through the CLI the detector analyzes
+exactly one file, exactly as before.
+
 ## Consumers
 
 - `solidity-access-control` V3 (a plain `=` write whose
@@ -157,7 +254,7 @@ re-derive the design note and re-introduce the same error.
 
 ## Tests
 
-`tests/sol-value-flow.test.js` — 13 tests, all green:
+`tests/sol-value-flow.test.js` — 21 tests, all green:
 stored state + block clock = STATE; a parameter = TAINTED;
 `msg.sender` / `tx.origin` tainted as a value, clean as an
 own-slot key; a stored-contract call with clean args =
@@ -171,4 +268,24 @@ time); a no-arg library call / `gasleft()` = STATE;
 recursive / depth-exceeded = TAINTED; a loop local from a
 parameter stays TAINTED, from state stays STATE;
 `super` / an unseen base = TAINTED; a literal = CONSTANT,
-not STATE.
+not STATE. Round 188 adds 8 cross-file tests:
+`placeExitRequest`'s id = STATE with the provenance hops
+(`_createRequest`, base; `add`, library) and the written
+`vault` value still TAINTED; the same trace without an
+index = TAINTED; a library negative control (a stateful
+library call with a parameter argument stays TAINTED);
+`_metered`'s divisor traced through the OptimismPortal2
+`_resourceConfig()` override = TAINTED with the override
+hop, and TAINTED with no hops when no root is given; a
+`super.foo()` call resolved cross-file, and TAINTED when
+the base is unseen; named returns joined into the return
+taint, with an assembly body = TAINTED; `++` / `--` keeps
+the operand taint; an ambiguous base = TAINTED.
+`tests/sol-file-index.test.js` (new, round 188) — 9 tests:
+import scanning (all four forms, commented-out imports
+ignored, `{D as E}` records `D`), relative / absolute /
+bare-root resolution, base selection by the importing
+file's imports, symbol resolution precedence (same-file →
+named imports → side-effect imports), super / bare /
+library / qualified call resolution, and an unparsable
+file recorded in `errors` and skipped.

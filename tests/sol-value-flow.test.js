@@ -303,3 +303,334 @@ test('sol-value-flow: analyzeFunction exposes the fixpoint taints and return tai
   assert.equal(result.taints.get('dirty'), TAINTED);
   assert.equal(result.returnTaint, STATE);
 });
+
+// --- round 188 (F-01 cross-file half) -------------------------------------
+//
+// Multi-file helpers: `files` maps a file path to its source; the
+// index is built over them, and `unitAt` returns the contract
+// unit (functionsByName / stateVars) for one contract in one file.
+
+const { buildFileIndex } = require('../src/detection/sol-file-index.js');
+const { traceValueWithProvenance } = require('../src/detection/sol-value-flow.js');
+
+function multiUnit(file, contractName) {
+  const record = multiUnit.index.getContract(file, contractName);
+  assert.ok(record, `contract ${contractName} not indexed in ${file}`);
+  return {
+    functionsByName: record.functionsByName,
+    stateVars: record.stateVars,
+  };
+}
+
+// Trace `target` (the local assigned in `fnName`) from `fnName`
+// with the file index, in the contract named by `context`.
+function crossValueOf(file, contractName, fnName, target, rootContractName, rootFile) {
+  const ctx = multiUnit(file, contractName);
+  const fn = ctx.functionsByName.get(fnName);
+  let valueNode = null;
+  walkValue(fn.body, target, (node) => { valueNode = node; });
+  assert.ok(valueNode, `no assignment to ${target} in ${fnName}`);
+  return traceValue(valueNode, fn, [], ctx.functionsByName, ctx.stateVars,
+    multiUnit.index,
+    {
+      file, contractName,
+      rootFile: rootFile || file,
+      rootContractName: rootContractName || contractName,
+    });
+}
+
+function walkValue(node, target, found) {
+  if (!node || typeof node !== 'object') return;
+  if (node.type === 'AssignmentExpression' && node.operator === '='
+    && node.left && node.left.type === 'Identifier' && node.left.name === target) {
+    found(node.right);
+  }
+  if (node.type === 'VariableDeclarationStatement') {
+    for (const d of node.declarations || []) {
+      if (d && d.name === target && d.initialValue) found(d.initialValue);
+    }
+  }
+  for (const v of Object.values(node)) {
+    if (Array.isArray(v)) v.forEach((child) => walkValue(child, target, found));
+    else if (v && typeof v === 'object' && v.type) walkValue(v, target, found);
+  }
+}
+
+function crossProvenance(file, contractName, fnName, target, rootContractName, rootFile) {
+  const ctx = multiUnit(file, contractName);
+  const fn = ctx.functionsByName.get(fnName);
+  let valueNode = null;
+  walkValue(fn.body, target, (node) => { valueNode = node; });
+  assert.ok(valueNode, `no assignment to ${target} in ${fnName}`);
+  return traceValueWithProvenance(valueNode, fn, [], ctx.functionsByName, ctx.stateVars,
+    multiUnit.index,
+    {
+      file, contractName,
+      rootFile: rootFile || file,
+      rootContractName: rootContractName || contractName,
+    });
+}
+
+test('sol-value-flow: placeExitRequest id is state-derived across files — _createRequest in a base, add in a library (round 188)', () => {
+  multiUnit.index = buildFileIndex([
+    { file: 'book/Book.sol', content: `import {Base} from "./Base.sol";
+    contract Book is Base {
+      mapping(uint256 => address) public vaultOf;
+      mapping(address => bool) public isVaultAllowed;
+      function placeExitRequest(address vault) external returns (uint256 id) {
+        if (!isVaultAllowed[vault]) revert VaultNotAllowed();
+        id = _createRequest(msg.sender);
+        vaultOf[id] = vault;
+      }
+    }` },
+    { file: 'book/Base.sol', content: `import {BookLib} from "./lib/Lib.sol";
+    abstract contract Base {
+      BookLib.State internal _book;
+      function _createRequest(address account) internal returns (uint256 id) {
+        id = _book.add(account);
+      }
+    }` },
+    { file: 'book/lib/Lib.sol', content: `library BookLib {
+      struct State { uint256 nextId; }
+      function add(State storage self, address owner) internal returns (uint256 id) {
+        id = ++self.nextId;
+      }
+    }` },
+  ]);
+  // The book imports the base through the real import
+  // graph (`import {Base} from "./Base.sol"`), and the
+  // base imports the library the same way. The id is a
+  // fresh monotonic stored counter — STATE, not
+  // caller-chosen.
+  assert.equal(crossValueOf('book/Book.sol', 'Book', 'placeExitRequest', 'id'), STATE);
+  // ...while the written VALUE (the caller-chosen vault) stays
+  // TAINTED: V3 cannot close the finding on the value bar, and
+  // the cross-file proof must not be mistaken for one.
+  const ctx = multiUnit('book/Book.sol', 'Book');
+  const fn = ctx.functionsByName.get('placeExitRequest');
+  let writeValue = null;
+  const findWrite = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'AssignmentExpression' && node.operator === '='
+      && node.left && node.left.type === 'MemberExpression') writeValue = node.right;
+    for (const v of Object.values(node)) {
+      if (Array.isArray(v)) v.forEach(findWrite);
+      else if (v && typeof v === 'object' && v.type) findWrite(v);
+    }
+  };
+  findWrite(fn.body);
+  assert.equal(
+    traceValue(writeValue, fn, [], ctx.functionsByName, ctx.stateVars, multiUnit.index,
+      { file: 'book/Book.sol', contractName: 'Book' }),
+    TAINTED,
+  );
+  // The hop chain is the proof, in resolution order.
+  const prov = crossProvenance('book/Book.sol', 'Book', 'placeExitRequest', 'id');
+  assert.equal(prov.taint, STATE);
+  assert.deepEqual(prov.hops, [
+    { function: '_createRequest', contract: 'Base', file: 'book/Base.sol', via: 'base' },
+    { function: 'add', contract: 'BookLib', file: 'book/lib/Lib.sol', via: 'library' },
+  ]);
+});
+
+test('sol-value-flow: the same id is TAINTED without a file index (round 188)', () => {
+  // No index at all: the base body is unseen, so the honest
+  // answer is TAINTED — the round-181 behavior, unchanged.
+  const ctx = unit(`contract Book {
+    mapping(uint256 => address) public vaultOf;
+    function placeExitRequest(address vault) external returns (uint256 id) {
+      id = _createRequest(msg.sender);
+      vaultOf[id] = vault;
+    }
+  }`);
+  assert.equal(valueOf(ctx, 'placeExitRequest', 'id'), TAINTED);
+});
+
+test('sol-value-flow: a library call whose return IS a caller argument stays tainted (round 188)', () => {
+  // Negative control for the library resolution: tracing into
+  // the body must read it, not bless the call by name. Here
+  // `add` returns its (caller-chosen) argument, not the
+  // counter — so the id is TAINTED even with the index.
+  multiUnit.index = buildFileIndex([
+    { file: 'book/Book.sol', content: `contract Book is Base {
+      function placeExitRequest(uint256 chosen) external returns (uint256 id) {
+        id = _createRequest(chosen);
+      }
+    }` },
+    { file: 'book/Base.sol', content: `import {BookLib} from "./lib/Lib.sol";
+    abstract contract Base {
+      BookLib.State internal _book;
+      function _createRequest(uint256 chosen) internal returns (uint256 id) {
+        id = _book.add(chosen);
+      }
+    }` },
+    { file: 'book/lib/Lib.sol', content: `library BookLib {
+      struct State { uint256 nextId; }
+      function add(State storage self, uint256 chosen) internal returns (uint256 id) {
+        id = chosen;
+      }
+    }` },
+  ]);
+  assert.equal(crossValueOf('book/Book.sol', 'Book', 'placeExitRequest', 'id'), TAINTED);
+});
+
+test('sol-value-flow: _metered divisor is state-derived through a virtual override in another file (round 188)', () => {
+  // The F-01 canonical demo, faithful to the real chain
+  // (ResourceMetering._metered -> _resourceConfig() virtual
+  // -> OptimismPortal2 override -> stored-config getter),
+  // with ONE documented simplification: the real override
+  // assigns its named return in inline assembly
+  // (`config_ := config`), which the parser treats as
+  // opaque — so the real-file trace honestly reports
+  // TAINTED at that wall (see the module doc). The fixture
+  // below uses an explicit return of the same value, which
+  // is semantics-preserving for taint: the returned value
+  // IS the stored-config call's result.
+  multiUnit.index = buildFileIndex([
+    { file: 'rm/ResourceMetering.sol', content: `abstract contract ResourceMetering {
+      struct ResourceConfig { uint256 maxResourceLimit; uint256 elasticityMultiplier; }
+      struct ResourceParams { uint256 prevBoughtGas; }
+      ResourceParams internal params;
+      function _metered(uint64 amount) internal {
+        ResourceConfig memory config = _resourceConfig();
+        int256 targetResourceLimit =
+          int256(uint256(config.maxResourceLimit)) / int256(uint256(config.elasticityMultiplier));
+      }
+      function _resourceConfig() internal virtual returns (ResourceConfig memory);
+    }` },
+    { file: 'rm/Portal.sol', content: `import {ResourceMetering} from "./ResourceMetering.sol";
+    contract Portal is ResourceMetering {
+      address public configSource;
+      function _resourceConfig() internal view override returns (ResourceConfig memory) {
+        return IConfig(configSource).resourceConfig();
+      }
+    }` },
+  ]);
+  // Entry in the base contract, most-derived contract Portal
+  // (which lives in its own file): virtual dispatch resolves
+  // the override.
+  assert.equal(
+    crossValueOf('rm/ResourceMetering.sol', 'ResourceMetering', '_metered', 'targetResourceLimit', 'Portal', 'rm/Portal.sol'),
+    STATE,
+  );
+  const prov = crossProvenance('rm/ResourceMetering.sol', 'ResourceMetering', '_metered', 'targetResourceLimit', 'Portal', 'rm/Portal.sol');
+  assert.equal(prov.taint, STATE);
+  assert.deepEqual(prov.hops, [
+    { function: '_resourceConfig', contract: 'Portal', file: 'rm/Portal.sol', via: 'override' },
+  ]);
+  // Without the most-derived contract the virtual stub cannot
+  // resolve to an override: TAINTED, no hops — the honest
+  // fallback for a caller that does not name the deployment.
+  assert.equal(
+    crossValueOf('rm/ResourceMetering.sol', 'ResourceMetering', '_metered', 'targetResourceLimit'),
+    TAINTED,
+  );
+  const prov2 = crossProvenance('rm/ResourceMetering.sol', 'ResourceMetering', '_metered', 'targetResourceLimit');
+  assert.deepEqual(prov2.hops, []);
+});
+
+test('sol-value-flow: super.foo() traces into a base in another file, and stays tainted when the base is unseen (round 188)', () => {
+  multiUnit.index = buildFileIndex([
+    { file: 'c/Child.sol', content: `import {Base} from "./Base.sol";
+    contract Child is Base {
+      function f() external returns (uint256 a) {
+        a = super.getValue();
+      }
+    }` },
+    { file: 'c/Base.sol', content: `contract Base {
+      uint256 public stored;
+      function getValue() internal returns (uint256) {
+        return stored;
+      }
+    }` },
+  ]);
+  assert.equal(crossValueOf('c/Child.sol', 'Child', 'f', 'a'), STATE);
+  // The same call with the base NOT indexed: the base body is
+  // unseen, so TAINTED — never a guess.
+  multiUnit.index = buildFileIndex([
+    { file: 'c/Child.sol', content: `import {Base} from "./Base.sol";
+    contract Child is Base {
+      function f() external returns (uint256 a) {
+        a = super.getValue();
+      }
+    }` },
+  ]);
+  assert.equal(crossValueOf('c/Child.sol', 'Child', 'f', 'a'), TAINTED);
+  // And without any index: the round-181 pin still holds.
+  const ctx = unit(`contract C {
+    uint256 public x;
+    function f() external {
+      uint256 a = super.getValue();
+    }
+  }`);
+  assert.equal(valueOf(ctx, 'f', 'a'), TAINTED);
+});
+
+test('sol-value-flow: named returns carry their assigned taint; an unassigned one is zero unless the body holds assembly (round 188)', () => {
+  const ctx = unit(`contract C {
+    uint256 public stored;
+    function fromState() internal returns (uint256 id) {
+      id = stored;
+    }
+    function fromParam(uint256 p) internal returns (uint256 id) {
+      id = p;
+    }
+    function neverAssigned() internal returns (uint256 id) {
+      uint256 x = 1;
+    }
+    function assemblyAssigned() internal returns (uint256 id) {
+      assembly { id := 1 }
+    }
+    function f(uint256 p) external {
+      uint256 a = fromState();
+      uint256 b = fromParam(p);
+      uint256 c = neverAssigned();
+      uint256 d = assemblyAssigned();
+    }
+  }`);
+  assert.equal(valueOf(ctx, 'f', 'a'), STATE);
+  assert.equal(valueOf(ctx, 'f', 'b'), TAINTED);
+  assert.equal(valueOf(ctx, 'f', 'c'), CONSTANT);
+  assert.equal(valueOf(ctx, 'f', 'd'), TAINTED);
+});
+
+test('sol-value-flow: ++ / -- keep the operand taint (round 188)', () => {
+  const ctx = unit(`contract C {
+    uint256 public stored;
+    uint256 public counter;
+    function f(uint256 p) external {
+      uint256 a = ++counter;
+      uint256 b = stored++;
+      uint256 c = ++p;
+    }
+  }`);
+  assert.equal(valueOf(ctx, 'f', 'a'), STATE);
+  assert.equal(valueOf(ctx, 'f', 'b'), STATE);
+  assert.equal(valueOf(ctx, 'f', 'c'), TAINTED);
+});
+
+test('sol-value-flow: an ambiguous base name resolves to nothing without an importing file to select it (round 188)', () => {
+  // Two files define `Base`; the child imports neither by
+  // a path that resolves — the base is ambiguous, so the
+  // call stays TAINTED rather than picking a definition.
+  // (The call carries an argument, so the no-arg state-
+  // reader rule cannot mask the ambiguity: with no
+  // argument `_helper()` would report STATE by that rule,
+  // which is correct for an unknown no-arg call but says
+  // nothing about the base.)
+  multiUnit.index = buildFileIndex([
+    { file: 'a/Child.sol', content: `contract Child is Base {
+      function f(uint256 p) external returns (uint256 v) {
+        v = _helper(p);
+      }
+    }` },
+    { file: 'a/Base1.sol', content: `contract Base {
+      uint256 public stored;
+      function _helper(uint256 x) internal returns (uint256) { return stored; }
+    }` },
+    { file: 'a/Base2.sol', content: `contract Base {
+      function _helper(uint256 x) internal returns (uint256) { return x; }
+    }` },
+  ]);
+  assert.equal(crossValueOf('a/Child.sol', 'Child', 'f', 'v'), TAINTED);
+});

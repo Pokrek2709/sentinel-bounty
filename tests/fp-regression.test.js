@@ -5,14 +5,19 @@
 // Symbiotic r134: 10, Coinbase r178: 4 of 7 — patterns 23, 24, 25,
 // plus pattern 32 deferred to r181, Coinbase r179: 2 of 15 — patterns
 // 26, 27, plus pattern 33 deferred to r181, Agglayer r180: 4 of 16 —
-// patterns 28, 29, 30, 31;
+// patterns 28, 29, 30, 31, Lido r145: 1 of 10 — pattern 34 deferred
+// to r188, Coinbase r179 cross-file: pattern 35 deferred to r188,
+// Lido r145 / r181 deferred items: patterns 36, 37, 38, 39 —
+// 36 and 39 are Lido findings, 37 and 38 are the two deferred r181
+// items with no live instance in the FP sweep;
 // the other r178 findings, the other 13 r179 findings, and the
 // other 12 r180 findings are
 // permissionless-by-design entries with no detector change, so they
 // have no fixture). One fixture per pattern
 // in tests/fixtures/fp-corpus/ (patterns 14 and 15 share one fixture —
 // the same function flagged by two detectors; pattern 24 covers two
-// tx.origin sites in one fixture). The full table, with the FP reason
+// tx.origin sites in one fixture; pattern 35 spans two files — the
+// child and its cross-file base). The full table, with the FP reason
 // per pattern and the verdict per pattern, lives in
 // docs/fp-regression-corpus-v1.md.
 //
@@ -34,7 +39,10 @@
 //     round-181 narrowings: pattern 13 (V3 state-derived clock
 //     write), patterns 29 and 30 (the branch-chain and
 //     registry-lookup guards), and pattern 31 (the one-shot
-//     initializer writer).
+//     initializer writer), plus the round-188 narrowings:
+//     pattern 36 (V7 loop-bounded settlement), pattern 37
+//     (V8 sender-bound payout), and pattern 38 (R7-entry
+//     pull-in-entry / write-in-callee).
 //   - known limitation: the pattern still flags, because the narrowing
 //     that would suppress it would also suppress true positives (the
 //     pattern is structurally indistinguishable from a real finding),
@@ -111,10 +119,25 @@ const CASES = [
   // Coinbase (r178, deferred to r181) + Coinbase (r179, deferred to r181) — 2 patterns
   ['32', '32-access-control-bridge-erc20-to-cross-call.sol', 'solidity-access-control', 'bridgeERC20To', 'suppressed'],
   ['33', '33-unprotected-initializer-super-delegation.sol', 'solidity-unprotected-initializer', 'initialize', 'suppressed'],
+  // Lido (r145, deferred to r188) — 1 pattern
+  ['34', '34-access-control-place-exit-request-fresh-id.sol', 'solidity-access-control', 'placeExitRequest', 'known limitation'],
+  // Lido (r145 / r181 deferred items, closed in r188) — 4 patterns
+  ['36', '36-access-control-settle-loop-bounded.sol', 'solidity-access-control', 'settle', 'suppressed'],
+  ['37', '37-access-control-pay-sender-bound.sol', 'solidity-access-control', 'pay', 'suppressed'],
+  ['38', '38-access-control-entry-pull-callee-credit.sol', 'solidity-access-control', 'deposit', 'suppressed'],
+  ['39', '39-access-control-accrue-interest-irm.sol', 'solidity-access-control', 'supply', 'known limitation'],
 ];
 
-test('fp-corpus: the fixture directory holds exactly the 32 expected files', () => {
-  const expected = [...new Set(CASES.map((c) => c[1]))].sort();
+// Pattern 35 spans two fixture files (child + cross-file base);
+// it is asserted by its own test below, not the table, because
+// it needs a file index passed to the detector in-process.
+const EXTRA_FIXTURES = [
+  '35-unprotected-initializer-cross-file-delegation.sol',
+  '35b-unprotected-initializer-cross-file-base.sol',
+];
+
+test('fp-corpus: the fixture directory holds exactly the expected files', () => {
+  const expected = [...new Set([...CASES.map((c) => c[1]), ...EXTRA_FIXTURES])].sort();
   const actual = fs.readdirSync(FIXTURE_DIR).filter((f) => f.endsWith('.sol')).sort();
   assert.deepEqual(actual, expected);
 });
@@ -136,3 +159,32 @@ for (const [num, file, detector, fn, verdict] of CASES) {
     assert.equal(finding.evidence[0].function, fn);
   });
 }
+
+// Pattern 35 (round 188): the cross-file super.initialize()
+// delegation needs a file index, so it cannot go through the
+// single-file table above — the detector function is called
+// directly in-process with the index attached to the record
+// (the record path through runDetector / the CLI cannot carry
+// a live index). Both halves are asserted: with the index the
+// delegation is suppressed; without it the finding still exists,
+// exactly once, on initialize.
+test('fp-corpus pattern 35: solidity-unprotected-initializer on the cross-file delegation (suppressed with a file index)', () => {
+  const { buildFileIndex } = require('../src/detection/sol-file-index.js');
+  const childFile = '35-unprotected-initializer-cross-file-delegation.sol';
+  const baseFile = '35b-unprotected-initializer-cross-file-base.sol';
+  const index = buildFileIndex([
+    { file: childFile, content: load(childFile) },
+    { file: baseFile, content: load(baseFile) },
+  ]);
+  assert.deepEqual(index.errors, []);
+  const detect = require('../src/detection/solidity-unprotected-initializer.js');
+  const withIndex = detect({
+    content: load(childFile), language: 'solidity', fileIndex: index, filename: childFile, ...IDS,
+  });
+  assert.equal(withIndex.skipped, 0, JSON.stringify(withIndex.errors));
+  assert.deepEqual(withIndex.errors, []);
+  assert.equal(withIndex.findings.length, 0, 'expected the r188 cross-file delegation to suppress pattern 35 with a file index');
+  const withoutIndex = run('solidity-unprotected-initializer', load(childFile));
+  assert.equal(withoutIndex.findings.length, 1, 'expected pattern 35 to still flag exactly once without a file index');
+  assert.equal(withoutIndex.findings[0].evidence[0].function, 'initialize');
+});

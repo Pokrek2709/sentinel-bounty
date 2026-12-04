@@ -247,6 +247,58 @@ modifier with weaker semantics), the child would be
 missed. Same name-based basis as the round-180 narrowing
 above.
 
+## Narrowing (round 188, cross-file `super.initialize()` delegation)
+
+The round-181 narrowing is extended across files: when the
+caller supplies a file index in-process (`analyzeSolidity`
+now takes optional `fileIndex` and `file` parameters; the
+index is built by `buildFileIndex` in
+`src/detection/sol-file-index.js` over the repo tree and
+resolves the base from the REAL import graph — the PDG
+file's `import {FaultDisputeGame} from
+"src/dispute/FaultDisputeGame.sol";` selects the definition
+— not by filename guessing), a delegation to a base
+`initialize()` in ANOTHER file is excused on exactly the
+same one-shot basis as the same-file case (the `initializer`
+/ `reinitializer` modifier, `onlyInitializing`, or a
+one-shot flag guard, read from the index record's
+`stateVarNodes`). The same sound-or-absent bar applies: an
+ambiguous base (the same contract name in two files with
+no importing file to select between them), an unresolvable
+import, or a base with no one-shot property leaves the
+child flagged.
+
+The real-world shape is the same PDG/FDG pair as round
+181, and the round-188 wiring closes the actual PDG
+finding — in-process. Pattern 35 in
+`docs/fp-regression-corpus-v1.md` pins it: the child's
+`initialize()` is suppressed with a file index over both
+files, and still flagged without one. The record path is
+the honest limit: `scanRecord` duck-types
+`record.fileIndex` (it must carry a `getBaseContract`
+function, else it is treated as absent — a JSON
+round-trip husk, which is what `runDetector` / the CLI
+does to a record, falls back to single-file analysis
+without crashing and without suppressing), and the CLI
+cannot carry a live index at all. So a record-based sweep
+still flags the PDG finding exactly as round 181 did;
+closing it in a sweep needs a record-schema decision
+(the coordinator's) on how an index reaches the
+detector. Six new tests pin the behavior (cross-file
+flag-guarded and modifier-guarded bases suppressed,
+unguarded base still flagged, ambiguous base still
+flagged, no-index still flagged, husk treated as no
+index).
+
+Residual risk, stated plainly: the same name-based basis
+as rounds 180–181, plus one new one — the index is only as
+good as the file set it was built over. If the index was
+built over a stale or wrong copy of the base (the v9.0.0
+vs anchor duplicate the round-184 scope work found), the
+detector excuses a child on a base body that is not the
+deployed one. The caller that builds the index owns that
+pin.
+
 ## Not modeled (pinned by tests)
 
 - Whether the contract is actually upgradeable — the detector does

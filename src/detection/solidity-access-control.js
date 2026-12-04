@@ -236,6 +236,9 @@ const {
   traceValue,
   lvalueKeysAreClean,
 } = require('./sol-value-flow.js');
+const {
+  proveLoopBoundedDecrement,
+} = require('./sol-loop-invariant.js');
 
 const DETECTOR_NAME = 'solidity-access-control';
 const FUND_MEMBERS = new Set(['call', 'transfer', 'send']);
@@ -2304,13 +2307,37 @@ function analyzeSolidity(source) {
         // (`token.transfer(msg.sender, 100)`) is a
         // literal the caller triggers at will — a
         // drain, not a protocol computation — so it
-        // stays flagged. Limit, pinned: the recipient
-        // must be bare `msg.sender` — a recipient that
-        // is a sender-bound parameter is not
-        // recognized, so that call stays flagged.
+        // stays flagged. The recipient must be bare
+        // `msg.sender` here; a sender-bound parameter
+        // recipient is the V8 rule below (round 188).
         if (op.type === 'fund-call' && op.recipientIsMsgSender && op.amountNode) {
           if (isStateDerived(traceValue(op.amountNode, fn, op.via || [], functionsByName, stateVars))) {
             return false;
+          }
+        }
+        // V8 (round 188, F-01 follow-up): the V6 bar
+        // with a sender-bound recipient — a fund call
+        // paying an amount that is STATE-derived to a
+        // parameter bound to `msg.sender` at the call
+        // site that reached the op's function, or to a
+        // local assigned exactly once from
+        // `msg.sender` / `_msgSender()` in that
+        // function. The recipient denotes the caller
+        // by construction, so the caller is paid
+        // exactly what the protocol computed for them,
+        // never a caller-chosen quantity. A bare entry
+        // parameter is NOT sender-bound (it is
+        // caller-chosen), so a payout to one stays
+        // flagged — the same bar as V6, extended to
+        // the binding the detector already tracks.
+        if (op.type === 'fund-call' && op.amountNode
+          && op.recipientNode && op.recipientNode.type === 'Identifier') {
+          const v8ctx = hopContext(op);
+          if (v8ctx && (v8ctx.targetSenderBound.has(op.recipientNode.name)
+            || callerLocals(v8ctx.targetFn).has(op.recipientNode.name))) {
+            if (isStateDerived(traceValue(op.amountNode, fn, op.via || [], functionsByName, stateVars))) {
+              return false;
+            }
           }
         }
         if (op.type !== 'state-write') return true;
@@ -2384,6 +2411,34 @@ function analyzeSolidity(source) {
             }
           }
         }
+        // V7 (round 188, F-01): a loop-bounded
+        // settlement decrement — a `-=` write whose
+        // subtrahend is `B - R`, where `R` is a loop
+        // remainder provably bounded by the budget `B`
+        // (initialized `R = B`, decremented only by
+        // checked `-=` inside a loop, so checked
+        // arithmetic keeps `0 <= R <= B` and the
+        // subtrahend in `[0, B]`), `B` is a conversion
+        // of exactly one entry parameter plus protocol
+        // state, that parameter is bounded by the
+        // owner's balance, and the function burns from
+        // the same owner with an allowance gate. See
+        // src/detection/sol-loop-invariant.js for the
+        // seven conjuncts and the pinned limits (the
+        // burn amount is not shown to equal the settled
+        // amount; direct ops only). The LidoLend
+        // `settle` / `fallbackExit` shape: the caller
+        // can move the managed supply by at most the
+        // conversion of their own balance-limited
+        // shares, and those shares are burned from the
+        // owner.
+        if (op.type === 'state-write' && op.assignOp === '-=' && op.via.length === 0 && op.valueNode) {
+          const proof = proveLoopBoundedDecrement({
+            fn, op, functionsByName, stateVars,
+            bounds: entryBounds, gates: entryGates, source,
+          });
+          if (proof.proved) return false;
+        }
         // R7-cross (round 181, F-03): a state write in
         // a callee, dominated by a pull from a
         // sender-bound parameter in the same callee —
@@ -2402,7 +2457,9 @@ function analyzeSolidity(source) {
         // amount while crediting an unrelated party
         // would be missed. Also pinned: a pull in the
         // ENTRY with the op in a callee is not covered
-        // — only a pull in the op's own function.
+        // — only a pull in the op's own function (the
+        // R7-entry rule below, round 188, covers the
+        // entry-pull half).
         if (op.via.length > 0) {
           const ctx = hopContext(op);
           if (ctx) {
@@ -2412,6 +2469,53 @@ function analyzeSolidity(source) {
                 ctx.targetFn.body ? ctx.targetFn.body.body : [],
                 pull.line, pull.column, op.line, op.column, false,
               ) === 'dominated') return false;
+            }
+          }
+        }
+        // R7-entry (round 188, F-01 follow-up): the
+        // missing third combination of the self-funded
+        // rules — the pull is an unconditional top-level
+        // statement in the ENTRY (from `msg.sender` or
+        // a caller-denoting local, into `address(this)`
+        // or a burn), and the op is in a callee the
+        // entry calls after the pull. The pull must
+        // dominate the call site to the first hop (the
+        // same structural dominance as R7-cross, run
+        // over the entry body against the call site
+        // instead of the op): a pull after the call, or
+        // inside a branch, does not cover the op. The
+        // op itself must be an accumulation (`+=`) of
+        // a parameter of the callee — the callee does
+        // the crediting. A plain store (`=` of a
+        // parameter the entry computed, e.g. the
+        // round-175 one-hop setter
+        // `_setBalance(user, balances[user] + amount)`)
+        // is NOT covered: a store can destroy the
+        // slot's previous value, and that shape is
+        // R7b's territory, gated on a role-exempt
+        // payment — so it stays flagged here. The
+        // amount correspondence is NOT verified (the
+        // same limitation as R7 / R7-cross), and the
+        // first-call-site approximation applies (an
+        // entry calling the same callee twice is judged
+        // on its first call site, like the rest of the
+        // detector).
+        if (op.via.length > 0 && op.assignOp === '+=' && op.rhsIdent) {
+          const firstHop = collectInternalCalls(fn, functionsByName)
+            .find((c) => c.name === op.via[0].function);
+          if (firstHop) {
+            const entryPulls = findPullCalls(fn, entryLocals);
+            for (const pull of entryPulls) {
+              if (!pullIsUnconditionalIn(fn.body ? fn.body.body : [], pull.line, pull.column)) continue;
+              if (pullDominates(
+                fn.body ? fn.body.body : [],
+                pull.line, pull.column, firstHop.line, firstHop.column, false,
+              ) !== 'dominated') continue;
+              const ctx = hopContext(op);
+              const targetParams = new Set(
+                (ctx && ctx.targetFn && ctx.targetFn.params || []).map((p) => p.name).filter(Boolean),
+              );
+              if (targetParams.has(op.rhsIdent)) return false;
             }
           }
         }

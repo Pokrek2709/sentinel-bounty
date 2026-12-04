@@ -88,7 +88,25 @@
 //     runs once at deployment, not through the proxy).
 //   - cross-file bases (pin round 108): an initialize()
 //     inherited from a base in another file is not
-//     analyzed.
+//     analyzed — UNLESS the caller supplies a fileIndex
+//     (round 188, F-01 cross-file half): `analyzeSolidity`
+//     takes an optional second argument, a file index
+//     built by `sol-file-index.js` (`buildFileIndex`)
+//     over the repo tree, and a `super.initialize()`
+//     delegation then resolves the base through the real
+//     import graph. The RECORD path (`scanRecord`, the
+//     CLI, `runDetector`) cannot carry a live index —
+//     the detector envelope JSON round-trips the record,
+//     which drops the index's methods — so a record with
+//     a `fileIndex` field is honored only when the
+//     detector function is called directly in-process
+//     (as the FP-corpus test does for pattern 35); through
+//     `runDetector` / the CLI the field does not survive
+//     and the detector analyzes exactly one file, exactly
+//     as before. A future record-schema change (embedding
+//     the sibling files in the record) could activate it
+//     on the CLI path; that is a coordinator decision,
+//     not this round's change.
 // A finding here is a candidate for manual review —
 // the same posture as every detector in this repo: a
 // precise, evidence-backed signal, not a verdict.
@@ -259,7 +277,17 @@ function hasOneShotFlagGuard(fn, contract) {
 // is checked directly, not recursively: a delegation
 // chain (A -> B -> C) is not followed — pinned as a
 // known limitation.
-function delegatesToOneShotInitializer(fn, contract, byName) {
+//
+// Round 188: with a `fileIndex` (and the record's
+// `filename` when present, so the import graph selects
+// the right copy of a base that exists in several
+// files), a base from ANOTHER file resolves the same
+// way — the base's initialize() is checked with the
+// same one-shot tests, reading the base's state
+// variables from the index record. Without an index
+// the cross-file delegation stays flagged, exactly as
+// before.
+function delegatesToOneShotInitializer(fn, contract, byName, fileIndex, file) {
   if (!fn.body) return false;
   let callsSuperInitialize = false;
   walkExpression(fn.body, (node) => {
@@ -274,19 +302,36 @@ function delegatesToOneShotInitializer(fn, contract, byName) {
     }
   });
   if (!callsSuperInitialize) return false;
+  const isOneShot = (baseInit, baseContract) => {
+    if ((baseInit.modifiers || []).some((m) => INITIALIZER_MODIFIERS.has(m))) return true;
+    if ((baseInit.modifiers || []).includes(ONLY_INITIALIZING)) return true;
+    if (hasOneShotFlagGuard(baseInit, baseContract)) return true;
+    return false;
+  };
   for (const baseName of contract.bases || []) {
     const base = byName.get(baseName);
     if (!base) continue;
     const baseInit = (base.functions || []).find((f) => f.name === 'initialize' && f.body);
     if (!baseInit) continue;
-    if ((baseInit.modifiers || []).some((m) => INITIALIZER_MODIFIERS.has(m))) return true;
-    if ((baseInit.modifiers || []).includes(ONLY_INITIALIZING)) return true;
-    if (hasOneShotFlagGuard(baseInit, base)) return true;
+    if (isOneShot(baseInit, base)) return true;
+  }
+  if (fileIndex && typeof fileIndex.getBaseContract === 'function') {
+    for (const baseName of contract.bases || []) {
+      if (byName.has(baseName)) continue;
+      const record = fileIndex.getBaseContract(baseName, file);
+      if (!record || !record.functionsByName) continue;
+      const baseInit = record.functionsByName.get('initialize');
+      if (!baseInit || !baseInit.body) continue;
+      // The index record carries the base's state-variable
+      // nodes (`stateVarNodes`, with `typeText`), which is
+      // what the flag guard reads.
+      if (isOneShot(baseInit, { stateVars: record.stateVarNodes || [] })) return true;
+    }
   }
   return false;
 }
 
-function analyzeSolidity(source) {
+function analyzeSolidity(source, fileIndex, file) {
   const program = parseSolidity(source);
   const contracts = program.body.filter((node) => node.type === 'ContractDefinition');
   const byName = new Map(contracts.map((contract) => [contract.name, contract]));
@@ -321,8 +366,11 @@ function analyzeSolidity(source) {
       // delegates to `super.initialize()` is protected
       // when the base's initialize() is itself one-shot
       // (modifier, onlyInitializing, or a one-shot flag
-      // guard in the same-file base).
-      if (delegatesToOneShotInitializer(fn, contract, byName)) continue;
+      // guard in the same-file base). Round 188: the
+      // same delegation through a base in ANOTHER file
+      // resolves when a fileIndex is supplied (in
+      // process — the record path cannot carry one).
+      if (delegatesToOneShotInitializer(fn, contract, byName, fileIndex, file)) continue;
       findings.push(makeFinding({
         functionName: fn.name,
         contractName: contract.name,
@@ -360,7 +408,18 @@ function scanRecord(record) {
   }
   let rawFindings;
   try {
-    rawFindings = analyzeSolidity(record.content);
+    // A file index is honored only when it arrives intact
+    // (a direct in-process call): it holds Maps and
+    // methods, so it does not survive the JSON round-trip
+    // in `runDetector` / the CLI — a husk without the
+    // resolver methods is treated as no index, and the
+    // detector analyzes exactly one file, as before.
+    const fileIndex = (record.fileIndex
+      && typeof record.fileIndex.getBaseContract === 'function')
+      ? record.fileIndex : undefined;
+    const file = typeof record.filename === 'string' && record.filename !== ''
+      ? record.filename : undefined;
+    rawFindings = analyzeSolidity(record.content, fileIndex, file);
   } catch (error) {
     if (error instanceof SolParseError) {
       throw new Error(`${DETECTOR_NAME}: failed to parse content as Solidity: ${error.message}`);

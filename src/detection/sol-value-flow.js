@@ -39,16 +39,25 @@
 //     conversion. A call WITH arguments is a pure
 //     computation over them (`keccak256(x)` over a
 //     caller-chosen `x` is tainted).
-//   - cross-file bases: a callee in another file has no body
-//     here, so a call to it is tainted unless it is an
-//     elementary type conversion or a call on a stored
-//     contract with clean arguments. A `super.foo()` call is
-//     tainted for the same reason (the base body is unseen).
-//   - loops are handled by fixpoint, not by unrolling: a local
-//     assigned inside a loop from clean values stays clean; a
-//     loop invariant (e.g. `remaining <= settling`) is NOT
-//     proved — a bound that needs one is out of scope and the
-//     trace reports tainted, which is the honest answer.
+//   - cross-file bases WITHOUT a fileIndex: a callee in
+//     another file has no body here, so a call to it is
+//     tainted unless it is an elementary type conversion
+//     or a call on a stored contract with clean arguments.
+//     WITH a fileIndex (round 188, F-01 cross-file half —
+//     see `sol-file-index.js`), a `super.foo()` call, a
+//     bare call to a base-contract function, a virtual
+//     override, and a library `using for` call ARE traced
+//     into the other file's body, through the real import
+//     graph. A sender-bound parameter passed into a
+//     cross-file callee is NOT recognized as own-slot
+//     inside the callee (a key read under it reports
+//     TAINTED) — conservative, pinned.
+//   - loops are handled by fixpoint, not by unrolling: a
+//     local assigned inside a loop from clean values stays
+//     clean; a loop invariant (e.g. `remaining <= settling`)
+//     is NOT proved — a bound that needs one is out of
+//     scope and the trace reports tainted, which is the
+//     honest answer.
 //   - the analysis is intra-record: state written by OTHER
 //     functions (or other transactions) is just "stored state"
 //     — clean. That is correct for the question asked: stored
@@ -336,6 +345,12 @@ function exprTaint(node, ctx) {
       return joinTaint(exprTaint(node.left, ctx), exprTaint(node.right, ctx));
     case 'UnaryExpression':
       return exprTaint(node.argument, ctx);
+    case 'UpdateExpression':
+      // `++x` / `x++` / `--x` / `x--` keep the operand's
+      // taint: the update rewrites the operand's own value
+      // (round 188 — the `id = ++self.nextId` shape, where
+      // the incremented stored counter is the fresh id).
+      return exprTaint(node.argument, ctx);
     case 'ConditionalExpression':
       return joinTaint(
         exprTaint(node.test, ctx),
@@ -374,6 +389,111 @@ function keyIsOwnSlot(node, ctx) {
   return false;
 }
 
+// The stack key for a function on the current call stack:
+// bare name without a fileIndex (unchanged behavior), the
+// qualified file::contract::name with one — a same-file
+// function and a cross-file function of the same name are
+// different functions and must not share a cycle guard.
+function stackKey(ctx, name) {
+  return ctx.fileIndex
+    ? `${ctx.file || ''}::${ctx.contractName || ''}::${name}`
+    : name;
+}
+
+// Trace the return of a resolved cross-file callee (round
+// 188, F-01): `shape` is the uniform callee shape from the
+// fileIndex resolvers (`resolveBareCall`, `resolveSuperFunction`,
+// `resolveLibraryCall`, `resolveQualifiedCall`), and
+// `argTaints` maps the callee's parameter names to the
+// call-site taints (already computed by the caller — for a
+// `using for` library call the receiver's taint is bound to
+// the first parameter, the struct reference, and the
+// arguments to the rest). Depth-bounded and cycle-guarded
+// exactly like the same-file path; the cache key is qualified
+// by file and contract so a cross-file function never
+// collides with a same-file function of the same name.
+// Records the hop in the shared provenance (resolution
+// order) so a caller can show the chain that was followed.
+function crossFileCalleeReturnTaint(shape, argTaints, ctx) {
+  const fn = shape.fn;
+  if (!fn || ctx.depth <= 0) return TAINTED;
+  const key = stackKey({ fileIndex: true, file: shape.file, contractName: shape.contractName }, fn.name);
+  if (ctx.stack.includes(key)) return TAINTED;
+  const argSig = (fn.params || []).map((param) => argTaints.get(param.name) || TAINTED).join(',');
+  const cacheKey = `${key}|${argSig}`;
+  if (ctx.cache.has(cacheKey)) return ctx.cache.get(cacheKey);
+  if (ctx.shared) {
+    ctx.shared.provenance.push({
+      function: fn.name, contract: shape.contractName, file: shape.file, via: shape.via,
+    });
+  }
+  const result = analyzeFunction(fn, shape.functionsByName, shape.stateVars,
+    argTaints, ctx.depth - 1, ctx.cache, [...ctx.stack, key],
+    ctx.fileIndex,
+    {
+      file: shape.file, contractName: shape.contractName,
+      rootFile: ctx.rootFile, rootContractName: ctx.rootContractName,
+    },
+    ctx.shared);
+  ctx.cache.set(cacheKey, result.returnTaint);
+  return result.returnTaint;
+}
+
+// Resolve a member call `recv.method(...)` as a library call
+// (round 188): a `using for` call on a receiver of known
+// struct type, or a qualified `Lib.fn(...)` call. Returns
+// { shape, argTaints } for tracing, or null when the call is
+// not a resolvable library call (the caller then falls back
+// to the existing member-call rule).
+function resolveMemberLibraryCall(node, ctx) {
+  if (!ctx.fileIndex) return null;
+  const callee = node.callee;
+  const method = callee.property && callee.property.type === 'Identifier'
+    ? callee.property.name : null;
+  if (!method) return null;
+  const args = node.arguments || [];
+  // A receiver that is a state variable of known struct type:
+  // `using for` — the receiver binds to the first parameter.
+  if (callee.object && callee.object.type === 'Identifier'
+    && ctx.stateVars.has(callee.object.name)) {
+    const typeText = ctx.stateVarTypes && ctx.stateVarTypes.get(callee.object.name);
+    if (typeof typeText === 'string' && typeText !== '') {
+      const shape = ctx.fileIndex.resolveLibraryCall(ctx.file, typeText, method);
+      if (shape) {
+        const params = shape.fn.params || [];
+        if (!params[0] || !params[0].name) return null;
+        const argTaints = new Map();
+        argTaints.set(params[0].name, exprTaint(callee.object, ctx));
+        params.slice(1).forEach((param, i) => {
+          if (param.name) {
+            argTaints.set(param.name, args[i] ? exprTaint(args[i], ctx) : TAINTED);
+          }
+        });
+        return { shape, argTaints };
+      }
+    }
+    return null;
+  }
+  // A receiver that is a bare identifier naming a library:
+  // a qualified call `Lib.fn(...)` — every argument maps
+  // positionally, the receiver is not an argument.
+  if (callee.object && callee.object.type === 'Identifier'
+    && !ctx.taints.has(callee.object.name)
+    && !ctx.stateVars.has(callee.object.name)) {
+    const shape = ctx.fileIndex.resolveQualifiedCall(ctx.file, callee.object.name, method);
+    if (shape) {
+      const argTaints = new Map();
+      (shape.fn.params || []).forEach((param, i) => {
+        if (param.name) {
+          argTaints.set(param.name, args[i] ? exprTaint(args[i], ctx) : TAINTED);
+        }
+      });
+      return { shape, argTaints };
+    }
+  }
+  return null;
+}
+
 // The taint of a call's return value.
 function callTaint(node, ctx) {
   const callee = node.callee;
@@ -390,7 +510,38 @@ function callTaint(node, ctx) {
     if (TYPE_CONVERSION.test(callee.name)) {
       return args.length === 1 ? exprTaint(args[0], ctx) : argsTaint();
     }
-    if (ctx.functionsByName.has(callee.name)) {
+    const same = ctx.functionsByName.get(callee.name);
+    if (same && same.body) {
+      return calleeReturnTaint(callee.name, args, ctx);
+    }
+    if (ctx.fileIndex) {
+      // A same-file function WITHOUT a body is a virtual /
+      // interface stub (`_resourceConfig()` declared in
+      // ResourceMetering, implemented in OptimismPortal2):
+      // resolve it cross-file through the most-derived
+      // contract first (virtual dispatch), then the bases,
+      // then an imported free function. A call to a function
+      // the current file does not define at all resolves the
+      // same way (an inherited helper such as
+      // `_createRequest` in a base contract).
+      const shape = ctx.fileIndex.resolveBareCall(
+        ctx.file, ctx.contractName, callee.name,
+        { file: ctx.rootFile, contractName: ctx.rootContractName },
+        ctx.bases,
+      );
+      if (shape) {
+        const argTaints = new Map();
+        (shape.fn.params || []).forEach((param, i) => {
+          if (param.name) {
+            argTaints.set(param.name, args[i] ? exprTaint(args[i], ctx) : TAINTED);
+          }
+        });
+        return crossFileCalleeReturnTaint(shape, argTaints, ctx);
+      }
+      // Unresolvable cross-file: a body-less stub keeps
+      // today's answer (TAINTED — the body is unseen).
+      if (same) return TAINTED;
+    } else if (same) {
       return calleeReturnTaint(callee.name, args, ctx);
     }
     // Unknown bare call (`keccak256`, `abi.encode`,
@@ -408,12 +559,42 @@ function callTaint(node, ctx) {
     if (args.length === 0) return STATE;
     return argsTaint();
   }
-  // `super.foo(...)`: the base body is unseen (another
-  // file, or a same-file base the detector does not
-  // resolve for calls) — tainted, conservative.
+  // `super.foo(...)`: without a fileIndex the base body is
+  // unseen — tainted, conservative (unchanged). With one,
+  // the base is resolved through the real import graph and
+  // traced like any internal call.
   if (callee.type === 'MemberExpression' && callee.object
     && callee.object.type === 'Identifier' && callee.object.name === 'super') {
+    if (ctx.fileIndex) {
+      const method = callee.property && callee.property.type === 'Identifier'
+        ? callee.property.name : null;
+      if (method) {
+        const shape = ctx.fileIndex.resolveSuperFunction(
+          ctx.file, ctx.contractName, method, ctx.bases,
+        );
+        if (shape) {
+          const argTaints = new Map();
+          (shape.fn.params || []).forEach((param, i) => {
+            if (param.name) {
+              argTaints.set(param.name, args[i] ? exprTaint(args[i], ctx) : TAINTED);
+            }
+          });
+          return crossFileCalleeReturnTaint(shape, argTaints, ctx);
+        }
+      }
+    }
     return TAINTED;
+  }
+  // Member call: first try a library call (a `using for`
+  // call on a struct-typed receiver, or a qualified
+  // `Lib.fn(...)`) when a fileIndex is present; on any
+  // resolution failure the existing rule below applies
+  // unchanged.
+  if (callee.type === 'MemberExpression' && ctx.fileIndex) {
+    const resolved = resolveMemberLibraryCall(node, ctx);
+    if (resolved) {
+      return crossFileCalleeReturnTaint(resolved.shape, resolved.argTaints, ctx);
+    }
   }
   // Member call: the receiver decides. A receiver whose
   // root is a state variable is a stored contract — its
@@ -446,23 +627,46 @@ function callTaint(node, ctx) {
 // clean" rather than guessing).
 function calleeReturnTaint(name, args, ctx) {
   if (ctx.depth <= 0) return TAINTED;
-  if (ctx.stack.includes(name)) return TAINTED;
+  if (ctx.stack.includes(stackKey(ctx, name))) return TAINTED;
   const callee = ctx.functionsByName.get(name);
   if (!callee) return TAINTED;
   const argSig = (callee.params || []).map((param, i) => {
     const arg = args[i];
     return arg ? exprTaint(arg, ctx) : TAINTED;
   }).join(',');
-  const cacheKey = `${name}|${argSig}`;
+  const cacheKey = `${stackKey(ctx, name)}|${argSig}`;
   if (ctx.cache.has(cacheKey)) return ctx.cache.get(cacheKey);
   const argTaints = new Map();
   (callee.params || []).forEach((param, i) => {
     if (param.name) argTaints.set(param.name, argSig.split(',')[i] || TAINTED);
   });
   const result = analyzeFunction(callee, ctx.functionsByName, ctx.stateVars,
-    argTaints, ctx.depth - 1, ctx.cache, [...ctx.stack, name]);
+    argTaints, ctx.depth - 1, ctx.cache, [...ctx.stack, stackKey(ctx, name)],
+    ctx.fileIndex,
+    {
+      file: ctx.file, contractName: ctx.contractName, bases: ctx.bases,
+      stateVarTypes: ctx.stateVarTypes,
+      rootFile: ctx.rootFile, rootContractName: ctx.rootContractName,
+    },
+    ctx.shared);
   ctx.cache.set(cacheKey, result.returnTaint);
   return result.returnTaint;
+}
+
+// Does this function body contain opaque code — an inline
+// assembly block the analysis cannot read? An unassigned
+// named return in such a body may have been assigned by
+// the assembly (`config_ := config` in the OptimismPortal2
+// `_resourceConfig` override), so its taint is unknown
+// (TAINTED), not zero (CONSTANT). Without opaque code a
+// never-assigned named return is provably the zero value.
+function bodyHasOpaqueCode(fn) {
+  if (!fn.body) return false;
+  let opaque = false;
+  walkExpression(fn.body, (node) => {
+    if (node.type === 'AssemblyStatement') opaque = true;
+  });
+  return opaque;
 }
 
 // Analyze one function body to fixpoint: the taint of
@@ -475,7 +679,20 @@ function calleeReturnTaint(name, args, ctx) {
 // unrolling — a local assigned in a loop from clean
 // values stays clean, and any tainted assignment
 // taints it for all later reads.
-function analyzeFunction(fn, functionsByName, stateVars, argTaints, depth, cache, stack) {
+//
+// `fileIndex` (optional, round 188) enables cross-file
+// tracing; `context` (optional) names the current
+// contract — { file, contractName, bases?, stateVarTypes?,
+// rootFile?, rootContractName? } — where `rootFile` /
+// `rootContractName` are the most-derived contract for
+// virtual dispatch (fixed for the whole trace; they equal
+// `file` / `contractName` unless the caller says
+// otherwise). `shared` (optional, internal) carries the
+// cross-file provenance across the nested calls of one
+// trace. Without a fileIndex the analysis is exactly the
+// round-181 same-file analysis.
+function analyzeFunction(fn, functionsByName, stateVars, argTaints, depth, cache, stack,
+  fileIndex, context, shared) {
   const taints = new Map(argTaints);
   const params = new Set((fn.params || []).map((p) => p.name).filter(Boolean));
   for (const name of params) {
@@ -489,9 +706,21 @@ function analyzeFunction(fn, functionsByName, stateVars, argTaints, depth, cache
   for (const a of assignments) {
     if (!taints.has(a.name)) taints.set(a.name, CONSTANT);
   }
+  const stateVarTypes = (context && context.stateVarTypes)
+    || (fileIndex && context && context.file && context.contractName
+      ? (fileIndex.getContract(context.file, context.contractName) || {}).stateVarTypes
+      : undefined);
   const ctx = {
     taints, senderLocals, stateVars, functionsByName,
     depth, cache: cache || new Map(), stack: stack || [],
+    fileIndex,
+    file: context && context.file,
+    contractName: context && context.contractName,
+    bases: context && context.bases,
+    stateVarTypes,
+    rootFile: (context && context.rootFile) || (context && context.file),
+    rootContractName: (context && context.rootContractName) || (context && context.contractName),
+    shared: shared || { provenance: [] },
   };
   let changed = true;
   let passes = 0;
@@ -510,12 +739,38 @@ function analyzeFunction(fn, functionsByName, stateVars, argTaints, depth, cache
       }
     }
   }
-  let returnTaint = TAINTED;
+  // The return taint: the join of every explicit `return`
+  // expression and every NAMED return parameter's final
+  // taint (round 188 — a function that returns through a
+  // named return, `id = ++self.nextId;` with no `return`
+  // statement, returns that local's taint; before this
+  // round it reported TAINTED because there was no
+  // `return` statement to read). A named return that was
+  // never assigned in the visible body is the zero value
+  // (CONSTANT) — unless the body holds opaque code, in
+  // which case it is unknown (TAINTED, see
+  // bodyHasOpaqueCode). A function with neither an
+  // explicit return nor a named return keeps TAINTED
+  // (a void function returns nothing; the taint is
+  // irrelevant, and TAINTED is the conservative default).
+  let returnTaint = null;
   const returns = collectReturns(fn);
-  if (returns.length > 0) {
-    returnTaint = CONSTANT;
-    for (const ret of returns) returnTaint = joinTaint(returnTaint, exprTaint(ret, ctx));
+  for (const ret of returns) {
+    const taint = exprTaint(ret, ctx);
+    returnTaint = returnTaint === null ? taint : joinTaint(returnTaint, taint);
   }
+  const returnParams = fn.returnParams || [];
+  if (returnParams.length > 0) {
+    const opaque = bodyHasOpaqueCode(fn);
+    for (const rp of returnParams) {
+      if (!rp.name) continue;
+      let taint;
+      if (taints.has(rp.name)) taint = taints.get(rp.name);
+      else taint = opaque ? TAINTED : CONSTANT;
+      returnTaint = returnTaint === null ? taint : joinTaint(returnTaint, taint);
+    }
+  }
+  if (returnTaint === null) returnTaint = TAINTED;
   return { taints, senderLocals, returnTaint };
 }
 
@@ -530,14 +785,16 @@ function analyzeFunction(fn, functionsByName, stateVars, argTaints, depth, cache
 // sender-bound parameter, so the gap is only a local
 // assigned from `msg.sender` used as a key, which no
 // corpus finding carries.
-function lvalueKeysAreClean(lvalueNode, entryFn, via, functionsByName, stateVars) {
+function lvalueKeysAreClean(lvalueNode, entryFn, via, functionsByName, stateVars,
+  fileIndex, context) {
   if (!lvalueNode) return false;
   let clean = true;
   walkExpression(lvalueNode, (node) => {
     if (!clean) return;
     if (node.type === 'MemberExpression' && node.computed) {
       if (isSenderNode(node.property)) return;
-      if (!isClean(traceValue(node.property, entryFn, via, functionsByName, stateVars))) {
+      if (!isClean(traceValue(node.property, entryFn, via, functionsByName, stateVars,
+        fileIndex, context))) {
         clean = false;
       }
     }
@@ -557,15 +814,57 @@ function lvalueKeysAreClean(lvalueNode, entryFn, via, functionsByName, stateVars
 // `node` is evaluated in the LAST function of the chain
 // (the op's own function); for an empty chain that is
 // the entry itself.
-function traceValue(node, entryFn, via, functionsByName, stateVars) {
+//
+// `fileIndex` (optional, round 188) enables cross-file
+// tracing: calls into base contracts, virtual overrides,
+// and library `using for` functions in other files are
+// followed through the real import graph. `context`
+// (optional) names the entry's file and contract —
+// { file, contractName, bases?, stateVarTypes?,
+// rootFile?, rootContractName? } — where `contractName`
+// is the contract the entry function is defined in and
+// `rootFile` / `rootContractName` (defaulting to the
+// entry's own file and contract) name the most-derived
+// contract for virtual dispatch. Without a fileIndex the
+// trace is exactly the round-181 same-file trace:
+// `fileIndex` and `context` are ignored, and a call
+// whose body is not in this file reports TAINTED.
+function traceValue(node, entryFn, via, functionsByName, stateVars,
+  fileIndex, context, shared) {
   if (!node || !entryFn) return TAINTED;
   if ((via || []).some((hop) => hop && hop.bridge)) return TAINTED;
+  const provenance = shared || { provenance: [] };
   const cache = new Map();
   let currentFn = entryFn;
   let currentTaints = new Map(
     (entryFn.params || []).map((p) => [p.name, TAINTED]).filter(([name]) => name),
   );
   let currentSender = new Set();
+  // `file` / `contractName` name the contract the ENTRY
+  // function is defined in (a base contract, for an
+  // inherited entry such as `_metered` in
+  // ResourceMetering); `rootFile` / `rootContractName`
+  // name the most-derived contract for virtual dispatch
+  // (OptimismPortal2, which overrides `_resourceConfig`)
+  // and default to the entry's own contract — the two
+  // coincide for every detector call, which analyzes one
+  // contract's own functions.
+  const rootFile = (context && context.rootFile) || (context && context.file) || undefined;
+  const rootContractName = (context && context.rootContractName)
+    || (context && context.contractName) || undefined;
+  const baseCtx = {
+    file: context && context.file, contractName: context && context.contractName,
+    bases: context && context.bases,
+    stateVarTypes: context && context.stateVarTypes,
+    rootFile, rootContractName,
+  };
+  // The cycle-guard key of the function currently being
+  // analyzed (qualified with a fileIndex, bare without).
+  // These frames all live in the ENTRY contract, so the
+  // key qualifies with the entry's file and contract.
+  const keyFor = (fn) => (fileIndex
+    ? `${baseCtx.file || ''}::${baseCtx.contractName || ''}::${fn.name}`
+    : fn.name);
   for (const hop of via || []) {
     const callee = functionsByName.get(hop.function);
     if (!callee) return TAINTED;
@@ -575,12 +874,18 @@ function traceValue(node, entryFn, via, functionsByName, stateVars) {
     // fixpoint — evaluating it against the parameter-only
     // map would wrongly report CLEAN for an unbound name.
     const current = analyzeFunction(currentFn, functionsByName, stateVars,
-      currentTaints, MAX_TRACE_DEPTH, cache, [currentFn.name]);
+      currentTaints, MAX_TRACE_DEPTH, cache, [keyFor(currentFn)],
+      fileIndex, baseCtx, provenance);
     const ctx = {
       taints: current.taints,
       senderLocals: new Set([...current.senderLocals, ...currentSender]),
       stateVars, functionsByName,
-      depth: MAX_TRACE_DEPTH, cache, stack: [currentFn.name],
+      depth: MAX_TRACE_DEPTH, cache, stack: [keyFor(currentFn)],
+      fileIndex,
+      file: baseCtx.file, contractName: baseCtx.contractName,
+      bases: baseCtx.bases, stateVarTypes: baseCtx.stateVarTypes,
+      rootFile, rootContractName,
+      shared: provenance,
     };
     const call = collectInternalCalls(currentFn, functionsByName)
       .find((c) => c.name === hop.function);
@@ -598,7 +903,8 @@ function traceValue(node, entryFn, via, functionsByName, stateVars) {
     currentSender = argSender;
   }
   const result = analyzeFunction(currentFn, functionsByName, stateVars,
-    currentTaints, MAX_TRACE_DEPTH, cache, [currentFn.name]);
+    currentTaints, MAX_TRACE_DEPTH, cache, [keyFor(currentFn)],
+    fileIndex, baseCtx, provenance);
   // The callee's sender-denoting parameters (bound to
   // msg.sender at the call site) join its sender locals
   // for the key question inside this function.
@@ -606,9 +912,30 @@ function traceValue(node, entryFn, via, functionsByName, stateVars) {
     taints: result.taints,
     senderLocals: new Set([...result.senderLocals, ...currentSender]),
     stateVars, functionsByName,
-    depth: MAX_TRACE_DEPTH, cache, stack: [currentFn.name],
+    depth: MAX_TRACE_DEPTH, cache, stack: [keyFor(currentFn)],
+    fileIndex,
+    file: baseCtx.file, contractName: baseCtx.contractName,
+    bases: baseCtx.bases, stateVarTypes: baseCtx.stateVarTypes,
+    rootFile, rootContractName,
+    shared: provenance,
   };
   return exprTaint(node, ctx);
+}
+
+// Like traceValue, but also returns the cross-file hop
+// chain that was followed: { taint, hops } where each hop
+// is { function, contract, file, via } in resolution
+// order (`via`: 'base' | 'super' | 'override' |
+// 'library' | 'library-qualified' | 'free-function').
+// Same-file hops are not recorded — the chain shows only
+// the file boundaries the trace crossed. With no
+// fileIndex, `hops` is always [].
+function traceValueWithProvenance(node, entryFn, via, functionsByName, stateVars,
+  fileIndex, context) {
+  const shared = { provenance: [] };
+  const taint = traceValue(node, entryFn, via, functionsByName, stateVars,
+    fileIndex, context, shared);
+  return { taint, hops: shared.provenance };
 }
 
 module.exports = {
@@ -622,5 +949,6 @@ module.exports = {
   exprTaint,
   keyIsOwnSlot,
   traceValue,
+  traceValueWithProvenance,
   lvalueKeysAreClean,
 };
