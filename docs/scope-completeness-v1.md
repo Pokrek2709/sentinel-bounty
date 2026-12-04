@@ -563,3 +563,104 @@ analysis, 11 diff files, detector sweep, forge PoCs).
   language-gate), verify-install 11/11. No detector or skill
   change in this round.
 
+## 10. Round-186 results (extra DGF selector 0x1011f377, identified and risk-assessed)
+
+Status: **done, round 186** (user approval 4 Dec ~10:41 WIB,
+"Lanjut dulu saja sampai fix" — Sentinel continues round to round
+until there is a fix; r186 identifies the extra DGF selector). Full
+report: `docs/scope-completeness-r186.md`. Work files:
+`~/workspace/sentinel-bounty/r186-work/` (decompile, origin scan,
+risk assessment, census scripts, verified sources, rebuild tree).
+
+- **Identification**: `0x1011f377` is
+  `createWithInitData(uint32,bytes32,bytes,bytes)` — a `create()`
+  variant that calls `initializeWithInitData(_initData)` on the
+  clone instead of `initialize()`. Exact source:
+  `src/L1/proofs/DisputeGameFactory.sol` in **`base/contracts`**,
+  commit **`cfa6229d7ecd`** (2026-09-15, PR #438, 1.4.0→1.5.0),
+  first release tag **v8.4.0**; the file is diff-identical (0 lines)
+  to the deployed verified source. Rebuild proof: `forge build`
+  (solc 0.8.15, 5000 runs, london, `bytecode_hash='none'`) gives a
+  7,700-byte runtime differing from deployed at exactly two bytes
+  (offsets 631 and 3311, the `INIT_VERSION` immutable `PUSH32`
+  value bytes, `0x00` vs `0x01`); after filling both slots the
+  build is byte-identical, keccak `0x910d7bf9…` = deployed.
+  Monorepo ruled out (direct `git show` scan, 68 commits → 60
+  unique blobs + all tags → 31 unique blobs, zero hits; v9.0.0 /
+  v10.0.0 DGF 1.6.1 lacks the function). The deployed DGF is the
+  Base line, not a monorepo build.
+- **Correction to the round-184 premise**: the anchor carries **20**
+  selectors (public getters + inherited functions included), deployed
+  **21** — only **one** selector is truly extra. The three other
+  raw-scan candidates are `initVersion()` / `proxyAdmin()` /
+  `proxyAdminOwner()`.
+- **Decoded behavior** (disassembly, `cast disassemble`): entry
+  `0x016f` → 4-argument decoder → body `0x04d0` → return proxy
+  address. Same validation as `create` (shared internal `0x0f65`:
+  `gameImpls` lookup, `initBonds == msg.value`,
+  `GameAlreadyExists` pre-clone, `blockhash(n-1)`, CWIA,
+  deterministic `CREATE2` clone), then `initializeWithInitData`
+  (0x4224b1e7) on the clone with the full `msg.value`, then
+  recording (`_disputeGames` slot `0x67`, `_disputeGameList` slot
+  `0x68`, `DisputeGameCreated`). No `onlyOwner` / `msg.sender` /
+  proxy-admin guard; no validation of `_initData` contents in the
+  factory. All slots map to known anchor variables and were
+  verified live via RPC. Correction: `initBonds[0]` = **0.08 ETH**,
+  not 0.032 ETH as drafted by Worker A.
+- **Risk**: `initializeWithInitData` does **not** exist in
+  FaultDisputeGame / PermissionedDisputeGame (v2.2.0) — confirmed
+  four ways (fresh bytecode keccak matches round 184, `grep
+  4224b1e7` zero occurrences in both, dispatcher lists of 52/54
+  selectors lack it, no fallback) and proven empirically
+  (`eth_call` `createWithInitData` for types 1/8 → empty revert;
+  control `create(1,…)` → `BadAuth`, proving the `create()` path
+  is live). For types 1/8 the function is **dead code that fails
+  safe**. It **is live** in game type 621, `AggregateVerifier`
+  v0.3.0 (`0xc08b8fFA…`, 40,758 bytes, `initBonds` 0.05 ETH),
+  the only way to create type-621 games: its
+  `initializeWithInitData` validates extensively (once-only flag,
+  exact calldata-size binding, last root == rootClaim, parent-game
+  validation via ASR, block-number continuity, genesis + timestamp,
+  L1-origin hash vs `blockhash`/EIP-2935, cryptographic TEE/ZK
+  proof verification over a journal binding the whole game state).
+  The missing `msg.sender == factory` check is safe: creation +
+  init are atomic in one transaction and the `initialized` flag is
+  one-time. Differential proof: correctly formatted garbage data →
+  `UnexpectedBlockNumber(46303560, 200000000)` (passed checks 1–4,
+  failed only at 5); wrong-length `extraData` → `BadExtraData`.
+- **On-chain census** (Blockscout `txlist`, all 27,860 transactions
+  to the factory proxy): `create` 13,710 (all type 0);
+  `createWithInitData` **14,141 (all type 621; 14,138 success + 3
+  failed)**; other 9. First 2026-05-27 (block 25,182,734); latest
+  2026-12-04 12:47:47 WIB (block 26,554,799). One real transaction
+  verified end-to-end (receipt status 1, `DisputeGameCreated` log,
+  0.05 ETH DelayedWETH deposit; input decoded: 692-byte
+  `extraData`, 130-byte TEE `initData`). The 3 failed transactions
+  are consistent with validation rejecting bad proofs; their
+  specific revert reasons could not be determined (receipt fetches
+  timed out — the archive-RPC limit).
+- **Implementation registration** is `onlyOwner`; the live owner is
+  a Gnosis Safe multisig (`0x7bB41C3008B3f03FE483B28b8DB90e19Cf07595c`).
+  An attacker cannot register an implementation. A hypothetical
+  unvalidated implementation would need the owner Safe, which sits
+  outside the factory threat model — recorded as a design
+  observation: the factory delegates all `_initData` validation to
+  the game implementation, so every new implementation registration
+  must review its `initializeWithInitData`.
+- **No PoC** — no exploit path was identified. **Verdict: the
+  round-179 "honestly empty" verdict does NOT change.** The
+  round-184 open item "extra DGF selector 0x1011f377" is **CLOSED**.
+- **Method corrections for future scope-completeness work**: (1)
+  count the full dispatcher selector set (public getters +
+  inherited functions) when comparing deployed code against source;
+  (2) a version pin must name the repository line, not just the
+  version number (DGF 1.5.0 exists in both the monorepo line and
+  the Base line, with different code); (3) `git log -S` is
+  untrustworthy in a blob:none clone (round-184 lesson, re-applied
+  here through direct `git show` scans).
+- **Baseline regression** (HEAD `6f4b782`): suite 3,085 (3,080/0/5),
+  recall 35/35 (100%), detectors 55, FP re-run 24 (0.37/100, delta
+  0 vs r185, 2x identical), detector errors 3,068 (all
+  language-gate), verify-install 11/11. No detector change in this
+  round; docs only.
+
