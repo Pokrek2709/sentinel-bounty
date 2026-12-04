@@ -733,3 +733,97 @@ builds, disassembly diffs, Sourcify sources, PoC project `poc/`).
   language-gate), verify-install 11/11. No detector change in this
   round; docs only.
 
+## 12. Round-189 results (extra SystemConfig selector 0x1edd5098, identified and risk-assessed)
+
+Status: **done, round 189** (user approval 4 Dec ~10:41 WIB,
+"Lanjut dulu saja sampai fix" — Sentinel continues round by round
+until the follow-up is closed). Full report:
+`docs/scope-completeness-r189.md`. Work files:
+`~/workspace/sentinel-bounty/r189-work/` (fresh bytecode fetch,
+disassembly, selector maps, Base-line raw files, Blockscout
+verified source + ABI, live reads, init-tx decodes, regression
+outputs).
+
+- **Identification**: `0x1edd5098` is the pre-OPCM SystemConfig
+  `initialize` — 11 params, six-field `Addresses` (no `opcm`),
+  `reinitializer(initVersion())`. Proven by `cast keccak` over a
+  24-candidate brute force (exactly one match) and by following
+  the dispatcher jumpdest (`0x0486`) through the ABI decoder
+  (`0x270b`), the reinitializer guard (`0x0af5`, literal version
+  4), and the body (`0x0bac`: sets `_initialized` to 4,
+  ProxyAdmin-only check, ownership transfer, batcher/gas/limit
+  setters, address stores incl. `BATCH_INBOX_SLOT`).
+- **Source pin**: `base/contracts` `src/L1/SystemConfig.sol` at
+  tags **v8.3.0** / **v8.4.0** (same file). The Blockscout-verified
+  source of the deployed implementation
+  (`0x56ca4f4f5ba9b42d360b48429e8c4a60c5a0795d`, 11,080 B, keccak
+  `0x8f2f3085…`, fresh fetch byte-identical to round 184) is
+  **byte-identical** to that file (0 lines diff). Markers: version
+  "3.14.0", `ReinitializableBase(4)`, six-field `Addresses`, 0
+  occurrences of `OPCM`. The monorepo line is ruled out: the
+  parent of OPCM commit `727890b1d4` has the same signature but
+  version "3.13.1" + `ReinitializableBase(3)`; `727890b1d4`
+  itself has version "3.14.0" but seven-field `Addresses` + OPCM
+  code + `ReinitializableBase(3)`. No monorepo commit combines
+  version "3.14.0" with six-field `Addresses` and
+  `ReinitializableBase(4)`.
+- **Selector-set identity**: deployed 61 selectors; verified-source
+  ABI 61 functions — selectors identical, 0 diff. Against the
+  anchor-compiled build (64): only-in-deployed `0x1edd5098`;
+  only-in-anchor `0x2b598b8a` (11-param init, seven-field
+  `Addresses`), `0x2efe2c63` (`OPCM_SLOT()`), `0x8ed95502`
+  (`lastUsedOPCM()`), `0x9fabcc84` (`lastUsedOPCMVersion()`).
+  The same function exists in v9.0.0 under a different selector
+  (`0x4843108d…`, 10-param, no `_batchInbox`).
+- **Live proof the function is spent**: `_initialized` slot 0 =
+  `0x04`; `eth_call` of `initialize` (encoder-built calldata,
+  current live values) from the ProxyAdminOwner Safe and from a
+  random address both revert `Initializable: contract is already
+  initialized`. Live reads: `version()` "3.14.0",
+  `initVersion()` 4, `isCustomGasToken()` false, OPCM getters
+  revert empty, OPCM slot zero, `BATCH_INBOX_SLOT` storage equals
+  the getter (`0xFf00…8453`), `l2ChainId()` 8453.
+- **Execution history** (`Initialized` / `Upgraded` log topics;
+  Blockscout `txlist` returns only the creation tx for this
+  proxy and cannot be used): version 4 set 3 Mar 2026, block
+  24578433, tx `0xa2dc9387…` — Safe `execTransaction` →
+  ProxyAdmin `upgradeAndCall` installing impl `0x0507aaa2…`
+  (Base v3.13.2, `initVersion()` 4, `initialize` `0x1edd5098`)
+  with the `initialize` call. Current impl `0x56ca4f4f…`
+  installed 28 Sep 2026, block 26078391, tx `0x356e1dd9…`,
+  with no re-initialization — the current implementation's own
+  copy of `initialize` has never run on this proxy and never can.
+- **Verdict**: not a vulnerability, no PoC — the function can
+  never execute again; the missing OPCM surface is absent, not
+  broken; `initVersion` 4 vs 3 only raises the re-initialization
+  bar. The round-177/178 honestly-empty verdicts stand, and the
+  round-185 class-(c) items C3–C6/C8 keep their verdicts, now
+  grounded in the actual deployed Base-line source. The round-184
+  open item is **CLOSED**.
+- **Corrections to prior rounds**: round 184 misidentified
+  `0x1edd5098` as a `CUSTOM_GAS_TOKEN` flag reader returning
+  bool — that behavior is `isCustomGasToken()` `0x21326849`;
+  round 184/185 mislabeled `0x2b598b8a` as
+  "`initialize(address,address,address)`" — it is the anchor
+  11-param `initialize`; the three-address OPCM `initialize`
+  is `0xc0c53b8b`, belongs to Portal2/OPCM, and is in neither
+  SystemConfig build. A version number alone does not pin code:
+  "3.14.0" exists on two lines with different code.
+- **Method corrections for future rounds**: follow the dispatcher
+  jumpdest through decoder + guard + body (never attribute from
+  a neighboring function); verify every selector label with
+  `cast keccak` on the exact canonical signature; a live
+  `version()` string is not a pin on its own; use `getLogs`
+  (`Initialized`/`Upgraded` topics) for upgrade history, not
+  `txlist`; build `initialize` calldata with the encoder
+  (static tuples encode inline — hand-built calldata with
+  offsets reverts empty in the decoder); no fresh third-party
+  clone was used (verified source + raw files + live reads;
+  no forge rebuild of the full dependency tree, recorded as a
+  method limit).
+- **Baseline regression** (HEAD `cdb9a35`): suite 3,144
+  (3,139/0/5), recall 35/35 (100%), detectors 55, FP re-run 22
+  (0.34/100, delta 0 vs r188, 2x identical), detector errors
+  3,068 (all language-gate), verify-install 11/11. No detector
+  change in this round; docs only.
+
