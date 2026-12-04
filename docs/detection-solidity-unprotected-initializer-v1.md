@@ -299,6 +299,42 @@ detector excuses a child on a base body that is not the
 deployed one. The caller that builds the index owns that
 pin.
 
+## Narrowing (round 190, record path)
+
+The round-188 section above ended on the honest limit:
+the record path could not carry a live index, so a
+record-based sweep still flagged the PDG delegation.
+Round 190 closes it with the record-schema decision
+(shared with the access-control detector's V9 rule —
+see `docs/detection-solidity-access-control-v1.md`):
+a record carries its project files SERIALIZABLY as
+`record.files: [{ filename, content }]`, and
+`scanRecord` rebuilds the live index from them on every
+scan (`fileIndexForRecord` in
+`src/detection/sol-file-index.js`, built on
+`fileIndexFromRecord`). A live in-process
+`record.fileIndex` still wins when it arrives intact. A
+record without `files` falls back to a single-file index
+built from the record's OWN content, which cannot add a
+cross-file base — so a bare record still analyzes
+exactly one file. Caps are fail-closed, never fatal: at
+most 200 files, each at most 1,000,000 characters,
+8,000,000 in total; a malformed entry is skipped, an
+over-cap set yields no index. The record's `filename`
+must match its entry in `files` for import resolution
+to find it (a siblings-only set cannot resolve the
+child's own import — pinned by test). The detector
+never mutates the caller's record (`runDetector`
+defensive-copies it first, and index construction only
+reads). No deferred cross-file execution is introduced:
+the index is built synchronously inside the scan, from
+data, and the detector analyzes exactly the file set it
+was given. Pattern 35 pins it: the PDG delegation
+suppresses through `record.files` via `runDetector`
+(the real JSON round-trip), stays flagged without
+`files`, and hostile `files` values fall back to
+single-file analysis without crashing.
+
 ## Not modeled (pinned by tests)
 
 - Whether the contract is actually upgradeable — the detector does

@@ -55,6 +55,31 @@
 // src/detection/detector.js. The language field is left unset,
 // exactly as in the recall harness.
 //
+// Record bundling (round 190, F-01): the two detectors that
+// consume a live file index (solidity-access-control and
+// solidity-unprotected-initializer — the V9 fresh-key and V10
+// hash-commitment rules need sibling files to resolve base
+// contracts and library calls) receive the target's whole
+// file set as a serializable `files: [{ filename, content }]`
+// bundle on the record, with filenames in the same
+// '<target>/<relpath>' display form so relative imports
+// resolve. Every other detector gets the single-file record
+// exactly as before, so their counts stay comparable across
+// rounds. Bundling can only SUPPRESS findings (the index
+// lets a rule prove a write safe); a bundled run that adds
+// a finding is a harness bug, and the comparison step in
+// the round report checks the after-set is a subset of the
+// before-set. Known gap, pinned: the Lido bundle is the 53
+// scope files only — `r145-fetched/lend/src/interfaces/` is
+// not in the set, so the cross-file `MarketParamsLib.id()`
+// resolution fails closed there and the four LidoLend
+// `_accrueInterest` findings stay open in the sweep even
+// though the same rule closes them on the complete clones
+// tree (see capability-report-r190.md). The r188/r189
+// sweeps were single-file; their counts are NOT directly
+// comparable to a bundled run — the report states both
+// numbers (single-file 22, bundled 21) with the reason.
+//
 // HONESTY: the numbers this script reports are FINDINGS, not
 // false positives. A finding on clean code is unjudged until a
 // human reads it against the file — only a manual verdict can
@@ -87,6 +112,15 @@ const { getDetector, runDetector } = require('../src/detection/detector');
 
 const SESSION_ID = 'measure-fp';
 const EXPECTED_TOTAL = 118;
+
+// Detectors that consume a live file index and therefore
+// receive the target's `files` bundle on the record
+// (round 190, F-01 — see the header). Every other
+// detector gets the single-file record as before.
+const INDEX_CONSUMING_DETECTORS = new Set([
+  'solidity-access-control',
+  'solidity-unprotected-initializer',
+]);
 
 // Per-target expected counts. The reconstruction for each target
 // must yield exactly this many files, or the run refuses.
@@ -287,17 +321,32 @@ function measureFp(fileSet, detectors) {
   }
 
   for (const [targetName, target] of Object.entries(fileSet.targets)) {
+    // The target's whole file set, read once, as the
+    // serializable `files` bundle for the index-consuming
+    // detectors. Filenames use the display form
+    // '<target>/<relpath>' so relative imports resolve
+    // inside the bundle exactly as they do on disk.
+    const bundle = target.files.map((file) => ({
+      filename: `${targetName}/${file.rel}`,
+      content: fs.readFileSync(file.abs, 'utf8'),
+    }));
+    const contentByRel = new Map(
+      target.files.map((file, index) => [file.rel, bundle[index].content]),
+    );
     for (const file of target.files) {
-      const content = fs.readFileSync(file.abs, 'utf8');
+      const content = contentByRel.get(file.rel);
       const displayFile = `${targetName}/${file.rel}`;
       let fileFindings = 0;
       let fileSkipped = 0;
       let fileErrors = 0;
       for (const [detectorName, detectorFn] of detectors) {
         const ids = { session_id: SESSION_ID, target_id: targetName, asset_id: file.rel };
+        const bundled = INDEX_CONSUMING_DETECTORS.has(detectorName);
+        const record = { content, filename: displayFile, ...ids };
+        if (bundled) record.files = bundle;
         let result;
         try {
-          result = runDetector(detectorFn, { content, filename: displayFile, ...ids }, ids);
+          result = runDetector(detectorFn, record, ids);
         } catch (error) {
           // runDetector already converts detector throws into an
           // errors[] entry; reaching here means the harness call
@@ -336,6 +385,7 @@ function measureFp(fileSet, detectors) {
             lines: findingLines(finding),
             finding_id: finding && typeof finding.finding_id === 'string' ? finding.finding_id : null,
             title: finding && typeof finding.title === 'string' ? finding.title : null,
+            bundled,
             finding,
           });
         }
@@ -363,6 +413,16 @@ function measureFp(fileSet, detectors) {
       ]),
     ),
     detectors: [...detectors.keys()].sort(),
+    // Methodology note (round 190): the two detectors in
+    // INDEX_CONSUMING_DETECTORS received the target's
+    // `files` bundle; the rest ran single-file. A bundled
+    // run is comparable to a single-file run only through
+    // the finding-id subset check (bundling suppresses,
+    // never adds).
+    record_bundling: {
+      bundled_detectors: [...INDEX_CONSUMING_DETECTORS].sort(),
+      note: 'solidity-access-control and solidity-unprotected-initializer received record.files (the target file set); all other detectors ran single-file as before.',
+    },
     totals: {
       files: fileSet.total,
       detectors: detectors.size,
@@ -388,6 +448,9 @@ function renderTable(result) {
   lines.push('FP sweep (unjudged findings on the 118-file clean-code set)');
   lines.push(`files ${result.totals.files} | detectors ${result.totals.detectors} | invocations ${result.totals.invocations} | skipped ${result.totals.skipped}`);
   lines.push(`findings ${result.totals.findings} | findings per 100 invocations ${result.findings_per_100_invocations === null ? 'n/a' : result.findings_per_100_invocations.toFixed(2)} (UNJUDGED — not an FP rate) | detector errors ${result.totals.detector_errors}`);
+  if (result.record_bundling) {
+    lines.push(`record bundling: ${result.record_bundling.bundled_detectors.join(', ')} received record.files; all other detectors single-file.`);
+  }
   lines.push('');
   lines.push('per target:');
   for (const row of result.by_target) {

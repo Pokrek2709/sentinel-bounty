@@ -459,10 +459,9 @@ test('unprotected-initializer: an initialize() with no super call stays flagged 
 // src/dispute/FaultDisputeGame.sol, PermissionedDisputeGame in
 // src/dispute/PermissionedDisputeGame.sol). The detector resolves
 // it only when the caller supplies a file index in-process
-// (`buildFileIndex` over the repo tree); the record path (CLI /
-// runDetector) JSON round-trips the record and drops the index,
-// so a record without a live index analyzes exactly one file,
-// exactly as before.
+// (`buildFileIndex` over the repo tree); round 190 adds the
+// record path (`record.files`, see the round-190 section below),
+// so a record-based sweep can carry the index too.
 
 const { buildFileIndex } = require('../src/detection/sol-file-index.js');
 
@@ -570,4 +569,96 @@ test('unprotected-initializer: a fileIndex husk (JSON round-trip) is treated as 
   assert.equal(result.skipped, 0, JSON.stringify(result.errors));
   assert.deepEqual(result.errors, []);
   assert.equal(result.findings.length, 1);
+});
+
+// --- round 190: the record path (record.files) ---------------------------
+//
+// Round 188 left the record path open: `runDetector` JSON
+// round-trips the record and drops a live index, so a
+// record-based sweep still flagged the PDG delegation. Round
+// 190 closes it — the record carries its project files
+// serializably as `record.files: [{ filename, content }]`
+// and the detector rebuilds the live index from them on every
+// scan (`fileIndexForRecord`). The tests below go through
+// `runDetector` (the real JSON round-trip), not a direct
+// in-process call.
+
+const { runDetector } = require('../src/detection/detector.js');
+
+test('unprotected-initializer: a cross-file delegation suppresses through record.files via runDetector (round 190)', () => {
+  const result = runDetector(detect, {
+    content: PDG, language: 'solidity',
+    filename: 'src/dispute/PermissionedDisputeGame.sol',
+    files: [
+      { filename: 'src/dispute/PermissionedDisputeGame.sol', content: PDG },
+      { filename: 'src/dispute/FaultDisputeGame.sol', content: FDG },
+    ],
+    ...IDS,
+  }, IDS);
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 0);
+});
+
+test('unprotected-initializer: record.files without the primary file still flags (round 190)', () => {
+  // The primary file itself must be listed among `files`
+  // for import resolution to find it — a siblings-only set
+  // cannot resolve the child's own import.
+  const result = runDetector(detect, {
+    content: PDG, language: 'solidity',
+    filename: 'src/dispute/PermissionedDisputeGame.sol',
+    files: [{ filename: 'src/dispute/FaultDisputeGame.sol', content: FDG }],
+    ...IDS,
+  }, IDS);
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 1);
+});
+
+test('unprotected-initializer: a record without files still flags through runDetector (round 190)', () => {
+  const result = runDetector(detect, {
+    content: PDG, language: 'solidity',
+    filename: 'src/dispute/PermissionedDisputeGame.sol', ...IDS,
+  }, IDS);
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 1);
+});
+
+test('unprotected-initializer: hostile record.files values fall back to single-file analysis without crashing (round 190)', () => {
+  const cases = [
+    { files: 'not-an-array' },
+    { files: [null, 'not-an-entry', { filename: 'x.sol' }, { filename: 'x.sol', content: 42 }] },
+    { files: [{ filename: 'src/dispute/FaultDisputeGame.sol', content: 'this is not solidity {{{' }] },
+    // Wrong key (`file` instead of `filename`) is malformed.
+    { files: [{ file: 'src/dispute/FaultDisputeGame.sol', content: FDG }] },
+    // Over the 200-file cap: the whole set is refused, never
+    // partially indexed.
+    { files: Array.from({ length: 201 }, (_, i) => ({ filename: `f${i}.sol`, content: FDG })) },
+  ];
+  for (const extra of cases) {
+    const result = runDetector(detect, {
+      content: PDG, language: 'solidity',
+      filename: 'src/dispute/PermissionedDisputeGame.sol', ...extra, ...IDS,
+    }, IDS);
+    assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.findings.length, 1, JSON.stringify(extra).slice(0, 80));
+  }
+});
+
+test('unprotected-initializer: the detector never mutates the caller record (round 190)', () => {
+  const record = {
+    content: PDG, language: 'solidity',
+    filename: 'src/dispute/PermissionedDisputeGame.sol',
+    files: [
+      { filename: 'src/dispute/PermissionedDisputeGame.sol', content: PDG },
+      { filename: 'src/dispute/FaultDisputeGame.sol', content: FDG },
+    ],
+    ...IDS,
+  };
+  const before = JSON.parse(JSON.stringify(record));
+  const result = runDetector(detect, record, IDS);
+  assert.equal(result.findings.length, 0);
+  assert.deepEqual(record, before);
 });

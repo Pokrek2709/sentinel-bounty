@@ -2123,3 +2123,463 @@ test('access-control: R7-entry — a pull to someone other than address(this) do
   }`, '  address public token;\n  address payable public recipient;\n  mapping(address => uint256) public shares;'));
   assert.equal(f.evidence[0].operation.variable, 'shares');
 });
+
+// --- fresh-key rule (round 190, F-01: V9) --------------------------------
+
+const FRESH_KEY_SOURCE = `
+contract Erc4626ExitBook is ExitBookBase {
+    mapping(uint256 => address) public vaultOf;
+    mapping(address => bool) public isVaultAllowed;
+
+    function placeExitRequest(address vault) external returns (uint256 id) {
+        if (!isVaultAllowed[vault]) revert VaultNotAllowed();
+        id = _createRequest(msg.sender);
+        vaultOf[id] = vault;
+    }
+}
+
+abstract contract ExitBookBase {
+    ExitBookLib.State internal _book;
+
+    function _createRequest(address account) internal returns (uint256 id) {
+        id = _book.add(account);
+    }
+}
+
+library ExitBookLib {
+    struct State {
+        uint256 nextId;
+    }
+
+    function add(State storage self, address owner) internal returns (uint256 id) {
+        id = ++self.nextId;
+    }
+}`;
+
+test('access-control: V9 — a write under a protocol-fresh key is not flagged (round 190)', () => {
+  const result = run(FRESH_KEY_SOURCE);
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});
+
+test('access-control: V9 — a direct ++state-counter key suppresses the write, not the mint (round 190)', () => {
+  // The `vaultOf[id]` write is suppressed, but the `++nextId`
+  // mint in the entry is itself a state-write op and stays
+  // flagged — V9 covers the keyed write, never the mint.
+  const f = finding(`
+contract C {
+    mapping(uint256 => address) public vaultOf;
+    uint256 public nextId;
+
+    function place(address vault) external returns (uint256 id) {
+        id = ++nextId;
+        vaultOf[id] = vault;
+    }
+}`);
+  assert.equal(f.evidence[0].operation.variable, 'nextId');
+});
+
+test('access-control: V9 — a fresh key minted in the callee suppresses the write, not the mint (round 190)', () => {
+  // Same boundary as the direct case: the callee's `++nextId`
+  // is itself a collected op and stays flagged; the
+  // `vaultOf[id]` write under the fresh key is suppressed.
+  const f = finding(`
+contract C {
+    mapping(uint256 => address) public vaultOf;
+    uint256 public nextId;
+
+    function place(address vault) external {
+        _store(vault);
+    }
+
+    function _store(address vault) internal {
+        uint256 id = ++nextId;
+        vaultOf[id] = vault;
+    }
+}`);
+  assert.equal(f.evidence[0].operation.variable, 'nextId');
+});
+
+test('access-control: V9 — a qualified library call minting the key is not flagged (round 190)', () => {
+  const result = run(`
+contract Book {
+    mapping(uint256 => address) public vaultOf;
+    Lib.State internal _book;
+
+    function place(address vault) external returns (uint256 id) {
+        id = Lib.next(_book);
+        vaultOf[id] = vault;
+    }
+}
+
+library Lib {
+    struct State {
+        uint256 nextId;
+    }
+
+    function next(State storage self) internal returns (uint256 id) {
+        id = ++self.nextId;
+    }
+}`);
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});
+
+test('access-control: V9 — a caller-chosen key stays flagged (round 190)', () => {
+  const f = finding(`
+contract C {
+    mapping(uint256 => address) public vaultOf;
+
+    function place(uint256 id, address vault) external {
+        vaultOf[id] = vault;
+    }
+}`);
+  assert.equal(f.evidence[0].operation.variable, 'vaultOf');
+});
+
+test('access-control: V9 — a counter the caller can set stays flagged (round 190)', () => {
+  const source = FRESH_KEY_SOURCE.replace(
+    `    function add(State storage self, address owner) internal returns (uint256 id) {
+        id = ++self.nextId;
+    }`,
+    `    function add(State storage self, address owner) internal returns (uint256 id) {
+        id = ++self.nextId;
+    }
+
+    function setNextId(State storage self, uint256 n) internal {
+        self.nextId = n;
+    }`,
+  );
+  const f = finding(source);
+  assert.equal(f.evidence[0].function, 'placeExitRequest');
+});
+
+test('access-control: V9 — a counter decremented elsewhere stays flagged (round 190)', () => {
+  const source = FRESH_KEY_SOURCE.replace(
+    `    function add(State storage self, address owner) internal returns (uint256 id) {
+        id = ++self.nextId;
+    }`,
+    `    function add(State storage self, address owner) internal returns (uint256 id) {
+        id = ++self.nextId;
+    }
+
+    function rewind(State storage self) internal {
+        self.nextId--;
+    }`,
+  );
+  const f = finding(source);
+  assert.equal(f.evidence[0].function, 'placeExitRequest');
+});
+
+test('access-control: V9 — reading the slot under the same key before the write stays flagged (round 190)', () => {
+  const f = finding(`
+contract Erc4626ExitBook is ExitBookBase {
+    mapping(uint256 => address) public vaultOf;
+    mapping(address => bool) public isVaultAllowed;
+
+    function placeExitRequest(address vault) external returns (uint256 id) {
+        if (!isVaultAllowed[vault]) revert VaultNotAllowed();
+        id = _createRequest(msg.sender);
+        address old = vaultOf[id];
+        vaultOf[id] = vault;
+    }
+}
+
+abstract contract ExitBookBase {
+    ExitBookLib.State internal _book;
+
+    function _createRequest(address account) internal returns (uint256 id) {
+        id = _book.add(account);
+    }
+}
+
+library ExitBookLib {
+    struct State {
+        uint256 nextId;
+    }
+
+    function add(State storage self, address owner) internal returns (uint256 id) {
+        id = ++self.nextId;
+    }
+}`);
+  assert.equal(f.evidence[0].function, 'placeExitRequest');
+});
+
+test('access-control: V9 — without a file index the fresh-key shape stays flagged (round 190)', () => {
+  // Direct analyzeSolidity call with no index: the rule needs
+  // the index to resolve the base / library chain, so the
+  // finding stands exactly as before the rule existed.
+  const raw = detect.analyzeSolidity(FRESH_KEY_SOURCE);
+  assert.equal(raw.length, 1, JSON.stringify(raw.map((r) => r.evidence[0].function)));
+  assert.equal(raw[0].evidence[0].function, 'placeExitRequest');
+});
+
+test('access-control: V9 — a fresh key into an array root stays flagged (round 190)', () => {
+  // A fresh index into a pre-populated array can overwrite an
+  // existing element, so the mapping-only bar applies. The mint
+  // lives in the base contract (not a collected op), so the
+  // finding is on the array write itself.
+  const f = finding(`
+contract C is Base {
+    address[] public vaults;
+
+    function place(address vault) external returns (uint256 id) {
+        id = _mint();
+        vaults[id] = vault;
+    }
+}
+
+abstract contract Base {
+    uint256 public nextId;
+
+    function _mint() internal returns (uint256 id) {
+        id = ++nextId;
+    }
+}`);
+  assert.equal(f.evidence[0].operation.variable, 'vaults');
+});
+
+// --- hash-commitment rule (round 190, F-01: V10) -------------------------
+// The accrual writes under a hash-bound id: the entry hashes
+// the whole struct parameter, requires the slot non-empty,
+// and a single onlyOwner creation function binds the id.
+
+const V10_SOURCE = `
+contract Lend {
+    struct Params { address irm; address oracle; }
+    struct Market { uint256 totalBorrowAssets; uint256 lastUpdate; }
+    mapping(bytes32 => Market) public markets;
+    mapping(bytes32 => Params) public idToParams;
+    address public owner;
+    modifier onlyOwner() { require(msg.sender == owner); _; }
+    function id(Params memory p) internal pure returns (bytes32) {
+        return keccak256(abi.encode(p));
+    }
+    function createMarket(Params memory p) external onlyOwner {
+        bytes32 mid = id(p);
+        require(markets[mid].lastUpdate == 0);
+        markets[mid].lastUpdate = uint128(block.timestamp);
+        idToParams[mid] = p;
+    }
+    function supply(Params memory p) external {
+        bytes32 mid = id(p);
+        require(markets[mid].lastUpdate != 0);
+        _accrueInterest(p, mid);
+    }
+    function _accrueInterest(Params memory p, bytes32 mid) internal {
+        uint256 rate = markets[mid].totalBorrowAssets;
+        markets[mid].totalBorrowAssets += rate;
+        markets[mid].lastUpdate = uint128(block.timestamp);
+    }
+}`;
+
+test('access-control: V10 — an accrual under a hash-bound id is not flagged (round 190)', () => {
+  const result = run(V10_SOURCE);
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});
+
+test('access-control: V10 — a nested key under an owner-set state variable is not flagged (round 190)', () => {
+  // The LidoLend `position[id][feeRecipient]` shape: the
+  // inner key is protocol-owned state, not caller input.
+  const source = V10_SOURCE
+    .replace(
+      '    mapping(bytes32 => Params) public idToParams;',
+      '    mapping(bytes32 => Params) public idToParams;\n    mapping(bytes32 => mapping(address => Position)) public position;\n    struct Position { uint256 supplyShares; }\n    address public feeRecipient;',
+    )
+    .replace(
+      '        markets[mid].totalBorrowAssets += rate;',
+      '        markets[mid].totalBorrowAssets += rate;\n        position[mid][feeRecipient].supplyShares += rate;',
+    );
+  const result = run(source);
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});
+
+test('access-control: V10 — a caller-chosen inner key stays flagged (round 190)', () => {
+  const source = V10_SOURCE
+    .replace(
+      '    mapping(bytes32 => Params) public idToParams;',
+      '    mapping(bytes32 => Params) public idToParams;\n    mapping(bytes32 => mapping(address => Position)) public position;\n    struct Position { uint256 supplyShares; }',
+    )
+    .replace(
+      '    function supply(Params memory p) external {',
+      '    function supply(Params memory p, address recipient) external {',
+    )
+    .replace(
+      '        _accrueInterest(p, mid);',
+      '        _accrueInterest(p, mid, recipient);',
+    )
+    .replace(
+      '    function _accrueInterest(Params memory p, bytes32 mid) internal {',
+      '    function _accrueInterest(Params memory p, bytes32 mid, address recipient) internal {',
+    )
+    .replace(
+      '        markets[mid].totalBorrowAssets += rate;',
+      '        markets[mid].totalBorrowAssets += rate;\n        position[mid][recipient].supplyShares += rate;',
+    );
+  const f = finding(source);
+  assert.equal(f.evidence[0].function, 'supply');
+  assert.equal(f.evidence[0].operation.variable, 'position');
+});
+
+test('access-control: V10 — no entry guard stays flagged (round 190)', () => {
+  const source = V10_SOURCE.replace('        require(markets[mid].lastUpdate != 0);\n', '');
+  const f = finding(source);
+  assert.equal(f.evidence[0].function, 'supply');
+});
+
+test('access-control: V10 — an unguarded creation stays flagged (round 190)', () => {
+  const source = V10_SOURCE.replace(
+    '    function createMarket(Params memory p) external onlyOwner {',
+    '    function createMarket(Params memory p) external {',
+  );
+  const result = run(source);
+  const fns = result.findings.map((f) => f.evidence[0].function);
+  assert.ok(fns.includes('supply'), JSON.stringify(fns));
+});
+
+test('access-control: V10 — a value from an unbound parameter stays flagged (round 190)', () => {
+  const source = V10_SOURCE
+    .replace(
+      '    function supply(Params memory p) external {',
+      '    function supply(Params memory p, uint256 bonus) external {',
+    )
+    .replace(
+      '        _accrueInterest(p, mid);',
+      '        _accrueInterest(p, mid, bonus);',
+    )
+    .replace(
+      '    function _accrueInterest(Params memory p, bytes32 mid) internal {',
+      '    function _accrueInterest(Params memory p, bytes32 mid, uint256 bonus) internal {',
+    )
+    .replace(
+      '        markets[mid].totalBorrowAssets += rate;',
+      '        markets[mid].totalBorrowAssets += bonus;',
+    );
+  const f = finding(source);
+  assert.equal(f.evidence[0].function, 'supply');
+  assert.equal(f.evidence[0].operation.variable, 'markets');
+});
+
+test('access-control: V10 — passing a caller-chosen id instead of the bound id stays flagged (round 190)', () => {
+  const source = V10_SOURCE
+    .replace(
+      '    function supply(Params memory p) external {',
+      '    function supply(Params memory p, bytes32 otherId) external {',
+    )
+    .replace(
+      '        _accrueInterest(p, mid);',
+      '        _accrueInterest(p, otherId);',
+    );
+  const f = finding(source);
+  assert.equal(f.evidence[0].function, 'supply');
+});
+
+test('access-control: V10 — without a file index the hash-bound shape stays flagged (round 190)', () => {
+  const raw = detect.analyzeSolidity(V10_SOURCE);
+  assert.equal(raw.length, 1, JSON.stringify(raw.map((r) => r.evidence[0].function)));
+  assert.equal(raw[0].evidence[0].function, 'supply');
+});
+
+// The cross-file shape, faithful to the real LidoLend code:
+// the hash lives in a library file (assembly keccak over the
+// whole 5-field struct), the struct in an interface file,
+// the entry calls `marketParams.id()` through `using for`.
+const V10_IMORPHO = `
+struct MarketParams {
+    address loanToken;
+    address collateralToken;
+    address oracle;
+    address irm;
+    uint256 lltv;
+}
+type Id is bytes32;
+`;
+
+const V10_MARKET_PARAMS_LIB = `
+import { MarketParams } from "./IMorpho.sol";
+library MarketParamsLib {
+    uint256 internal constant MARKET_PARAMS_BYTES_LENGTH = 5 * 32;
+    function id(MarketParams memory marketParams) internal pure returns (bytes32 marketParamsId) {
+        assembly {
+            marketParamsId := keccak256(marketParams, MARKET_PARAMS_BYTES_LENGTH)
+        }
+    }
+}
+`;
+
+const V10_LEND_CROSS_FILE = `
+import { MarketParamsLib } from "./MarketParamsLib.sol";
+import { MarketParams } from "./IMorpho.sol";
+contract Lend {
+    using MarketParamsLib for MarketParams;
+    struct Market { uint256 totalBorrowAssets; uint256 lastUpdate; }
+    mapping(bytes32 => Market) public market;
+    mapping(bytes32 => MarketParams) public idToMarketParams;
+    address public owner;
+    modifier onlyOwner() { require(msg.sender == owner); _; }
+    function _createMarket(MarketParams memory marketParams) internal {
+        bytes32 id = marketParams.id();
+        require(market[id].lastUpdate == 0);
+        market[id].lastUpdate = uint128(block.timestamp);
+        idToMarketParams[id] = marketParams;
+    }
+    function createMarket(MarketParams memory marketParams) external onlyOwner {
+        _createMarket(marketParams);
+    }
+    function supply(MarketParams memory marketParams) external {
+        bytes32 id = marketParams.id();
+        require(market[id].lastUpdate != 0);
+        _accrueInterest(marketParams, id);
+    }
+    function _accrueInterest(MarketParams memory marketParams, bytes32 id) internal {
+        uint256 rate = market[id].totalBorrowAssets;
+        market[id].totalBorrowAssets += rate;
+        market[id].lastUpdate = uint128(block.timestamp);
+    }
+}
+`;
+
+test('access-control: V10 — the cross-file assembly-keccak shape is not flagged (round 190)', () => {
+  const result = detect({
+    content: V10_LEND_CROSS_FILE,
+    filename: 'Lend.sol',
+    files: [
+      { filename: 'IMorpho.sol', content: V10_IMORPHO },
+      { filename: 'MarketParamsLib.sol', content: V10_MARKET_PARAMS_LIB },
+      { filename: 'Lend.sol', content: V10_LEND_CROSS_FILE },
+    ],
+    language: 'solidity',
+    ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});
+
+test('access-control: V9 — a holder library call over an inherited state variable is not flagged (round 190)', () => {
+  // The `effectiveStateVarTypes` wiring: without the
+  // inherited `_book` type the holder cannot resolve
+  // `Lib.next(_book)` and the write stays flagged.
+  const result = run(`
+contract Book is BookBase {
+    mapping(uint256 => address) public vaultOf;
+
+    function place(address vault) external returns (uint256 id) {
+        id = Lib.next(_book);
+        vaultOf[id] = vault;
+    }
+}
+
+abstract contract BookBase {
+    Lib.State internal _book;
+}
+
+library Lib {
+    struct State {
+        uint256 nextId;
+    }
+
+    function next(State storage self) internal returns (uint256 id) {
+        id = ++self.nextId;
+    }
+}`);
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});

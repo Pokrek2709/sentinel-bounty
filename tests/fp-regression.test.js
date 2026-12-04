@@ -6,7 +6,8 @@
 // plus pattern 32 deferred to r181, Coinbase r179: 2 of 15 — patterns
 // 26, 27, plus pattern 33 deferred to r181, Agglayer r180: 4 of 16 —
 // patterns 28, 29, 30, 31, Lido r145: 1 of 10 — pattern 34 deferred
-// to r188, Coinbase r179 cross-file: pattern 35 deferred to r188,
+// to r188, suppressed in r190 (V9 fresh-key rule), Coinbase r179
+// cross-file: pattern 35 deferred to r188,
 // Lido r145 / r181 deferred items: patterns 36, 37, 38, 39 —
 // 36 and 39 are Lido findings, 37 and 38 are the two deferred r181
 // items with no live instance in the FP sweep;
@@ -42,7 +43,10 @@
 //     initializer writer), plus the round-188 narrowings:
 //     pattern 36 (V7 loop-bounded settlement), pattern 37
 //     (V8 sender-bound payout), and pattern 38 (R7-entry
-//     pull-in-entry / write-in-callee).
+//     pull-in-entry / write-in-callee), plus the round-190
+//     narrowing: pattern 34 (V9 fresh-key write — the id is
+//     minted by a monotonic stored counter, so the write
+//     creates a new slot).
 //   - known limitation: the pattern still flags, because the narrowing
 //     that would suppress it would also suppress true positives (the
 //     pattern is structurally indistinguishable from a real finding),
@@ -120,7 +124,7 @@ const CASES = [
   ['32', '32-access-control-bridge-erc20-to-cross-call.sol', 'solidity-access-control', 'bridgeERC20To', 'suppressed'],
   ['33', '33-unprotected-initializer-super-delegation.sol', 'solidity-unprotected-initializer', 'initialize', 'suppressed'],
   // Lido (r145, deferred to r188) — 1 pattern
-  ['34', '34-access-control-place-exit-request-fresh-id.sol', 'solidity-access-control', 'placeExitRequest', 'known limitation'],
+  ['34', '34-access-control-place-exit-request-fresh-id.sol', 'solidity-access-control', 'placeExitRequest', 'suppressed'],
   // Lido (r145 / r181 deferred items, closed in r188) — 4 patterns
   ['36', '36-access-control-settle-loop-bounded.sol', 'solidity-access-control', 'settle', 'suppressed'],
   ['37', '37-access-control-pay-sender-bound.sol', 'solidity-access-control', 'pay', 'suppressed'],
@@ -187,4 +191,28 @@ test('fp-corpus pattern 35: solidity-unprotected-initializer on the cross-file d
   const withoutIndex = run('solidity-unprotected-initializer', load(childFile));
   assert.equal(withoutIndex.findings.length, 1, 'expected pattern 35 to still flag exactly once without a file index');
   assert.equal(withoutIndex.findings[0].evidence[0].function, 'initialize');
+  // Round 190 (F-01 record path): the same suppression through
+  // the JSON round-trip — `record.files` carries both files
+  // serializably, so runDetector (which JSON-copies the record)
+  // still suppresses; without `files` the finding stands; a
+  // hostile `files` value is skipped without crashing and falls
+  // back to single-file analysis (still flagged).
+  const { runDetector } = require('../src/detection/detector.js');
+  const viaFiles = runDetector(detect, {
+    content: load(childFile), language: 'solidity', filename: childFile,
+    files: [
+      { filename: childFile, content: load(childFile) },
+      { filename: baseFile, content: load(baseFile) },
+    ],
+    ...IDS,
+  }, IDS);
+  assert.equal(viaFiles.findings.length, 0, 'expected pattern 35 to suppress through the record path (files)');
+  assert.deepEqual(viaFiles.errors, []);
+  const hostile = runDetector(detect, {
+    content: load(childFile), language: 'solidity', filename: childFile,
+    files: [{ filename: baseFile, content: 42 }, 'not-an-entry', null],
+    ...IDS,
+  }, IDS);
+  assert.equal(hostile.findings.length, 1, 'expected a hostile files value to fall back to single-file analysis (still flagged)');
+  assert.equal(hostile.skipped, 0);
 });

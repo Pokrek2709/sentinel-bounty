@@ -993,6 +993,49 @@ unavoidable and the item is re-scoped). See
 `docs/solidity-value-flow-v1.md`, "Cross-file value-flow
 (round 188)".
 
+**Round 190 — F-01 MOSTLY CLOSED (rules wired, sweep
+bundled).** The record-schema decision is made and
+implemented: a record carries its project files
+serializably as `record.files: [{ filename, content }]`
+(caps 200 files / 1M chars per file / 8M total,
+fail-closed), and `scanRecord` rebuilds the live index
+from them on every scan (`fileIndexForRecord`); the
+118-file FP harness bundles the target's files for the
+two index-consuming detectors only
+(`solidity-access-control`,
+`solidity-unprotected-initializer`). Two detector rules
+consume the machinery: V9 (fresh-key — a write under a
+protocol-fresh key can only create a new slot; closes
+pattern 34 `placeExitRequest` in the corpus AND in the
+bundled sweep) and V10 (hash-commitment — a write under
+a keccak-bound id with a bound value; closes the four
+LidoLend `_accrueInterest` findings on the complete
+`r145-clones/lend` tree). The `_metered` chain closes at
+the value-flow level: the assembly interpreter recognizes
+the pure-copy shape (`config_ := config`), so
+`targetResourceLimit` traces STATE through the real
+OptimismPortal2 v9 override, and the `_setResourceConfig`
+requires were verified taint-irrelevant (one-shot
+`initialize` caller, no runtime setter in v9). Measured:
+FP sweep 22 → 21 (bundled; the after-set is a strict
+subset of the before-set — exactly the `placeExitRequest`
+finding removed, zero added), recall 35/35 (100%, 2x),
+suite 3,197 tests green. What stays open: the four
+LidoLend findings still flag in the SWEEP (its Lido
+bundle lacks `src/interfaces/`, so `MarketParamsLib.id()`
+resolution fails closed there — a sweep-set gap, not a
+rule gap); fixture 39 honestly still fails (it has the
+hash but no guard and no creation); V10 does not cover
+`-=` writes or a write directly in the entry (no hop);
+a recognized assembly assignment takes precedence over
+a Solidity assignment to the same named return
+regardless of source order (pinned; no live case mixes
+the two). F-01's remaining work is the sweep-set gap
+(add the missing `interfaces/` files to the Lido bundle
+or accept the 4 as the sweep's known residual) and the
+V10 coverage gaps above — tracked as the round-190
+follow-ups, not as a new gap number.
+
 ### F-02 — Guard-set-before-call reentrancy (deferred, round 178)
 
 **Evidence.** `CrossDomainMessenger.relayMessage`

@@ -634,3 +634,212 @@ test('sol-value-flow: an ambiguous base name resolves to nothing without an impo
   ]);
   assert.equal(crossValueOf('a/Child.sol', 'Child', 'f', 'v'), TAINTED);
 });
+
+test('sol-value-flow: a library call on a PARAMETER receiver resolves cross-file — marketParams.id() (round 190, Worker B)', () => {
+  // The real LidoLend shape: the hashed struct is the
+  // entry's own parameter, not a state variable. The id
+  // stays TAINTED as a value (the caller chooses the
+  // params — the hash-commitment proof is a separate,
+  // guard-based claim), but the trace now reaches the
+  // library body and records both hops, including the
+  // assembly-keccak step with its length evidence.
+  multiUnit.index = buildFileIndex([
+    { file: 'lend/IMorpho.sol', content: `struct MarketParams {
+      address loanToken; address collateralToken; address oracle; address irm; uint256 lltv;
+    }` },
+    { file: 'lend/MarketParamsLib.sol', content: `import { MarketParams } from "./IMorpho.sol";
+    library MarketParamsLib {
+      uint256 internal constant MARKET_PARAMS_BYTES_LENGTH = 5 * 32;
+      function id(MarketParams memory marketParams) internal pure returns (bytes32 marketParamsId) {
+        assembly {
+          marketParamsId := keccak256(marketParams, MARKET_PARAMS_BYTES_LENGTH)
+        }
+      }
+    }` },
+    { file: 'lend/Lend.sol', content: `import { MarketParamsLib } from "./MarketParamsLib.sol";
+    import { MarketParams } from "./IMorpho.sol";
+    contract Lend {
+      using MarketParamsLib for MarketParams;
+      function supply(MarketParams memory marketParams) external {
+        bytes32 mid = marketParams.id();
+      }
+    }` },
+  ]);
+  assert.equal(crossValueOf('lend/Lend.sol', 'Lend', 'supply', 'mid'), TAINTED);
+  const prov = crossProvenance('lend/Lend.sol', 'Lend', 'supply', 'mid');
+  assert.equal(prov.taint, TAINTED);
+  assert.equal(prov.hops.length, 2);
+  assert.deepEqual(
+    { function: prov.hops[0].function, contract: prov.hops[0].contract, file: prov.hops[0].file, via: prov.hops[0].via },
+    { function: 'id', contract: 'MarketParamsLib', file: 'lend/MarketParamsLib.sol', via: 'library' },
+  );
+  assert.equal(prov.hops[1].via, 'assembly-keccak');
+  assert.equal(prov.hops[1].hash.of, 'marketParams');
+  assert.equal(prov.hops[1].hash.ofType, 'MarketParams');
+  assert.equal(prov.hops[1].hash.lengthText, 'MARKET_PARAMS_BYTES_LENGTH');
+});
+
+test('sol-value-flow: a parameter-receiver library call traces its body — a state argument returns STATE (round 190, Worker B)', () => {
+  // The resolution must read the body, not bless the
+  // call by name: `score` returns its second argument,
+  // so a stored value passed in comes back STATE even
+  // though the struct receiver is caller-chosen.
+  multiUnit.index = buildFileIndex([
+    { file: 'lend/IMorpho.sol', content: `struct MarketParams { address irm; }` },
+    { file: 'lend/MarketParamsLib.sol', content: `import { MarketParams } from "./IMorpho.sol";
+    library MarketParamsLib {
+      function score(MarketParams memory p, uint256 s) internal pure returns (uint256) {
+        return s;
+      }
+    }` },
+    { file: 'lend/Lend.sol', content: `import { MarketParamsLib } from "./MarketParamsLib.sol";
+    import { MarketParams } from "./IMorpho.sol";
+    contract Lend {
+      using MarketParamsLib for MarketParams;
+      uint256 public stored;
+      function f(MarketParams memory marketParams) external {
+        uint256 v = marketParams.score(stored);
+      }
+    }` },
+  ]);
+  assert.equal(crossValueOf('lend/Lend.sol', 'Lend', 'f', 'v'), STATE);
+});
+
+test('sol-value-flow: a library call on a LOCAL receiver stays tainted — locals carry no declared type (round 190, Worker B)', () => {
+  // Negative control for the parameter-receiver branch:
+  // `q` is a local copy of the parameter, and the parser
+  // does not record a local's declared type, so the call
+  // cannot resolve and fails closed (TAINTED, no hops).
+  multiUnit.index = buildFileIndex([
+    { file: 'lend/IMorpho.sol', content: `struct MarketParams { address irm; }` },
+    { file: 'lend/MarketParamsLib.sol', content: `import { MarketParams } from "./IMorpho.sol";
+    library MarketParamsLib {
+      function id(MarketParams memory marketParams) internal pure returns (bytes32) {
+        return keccak256(abi.encode(marketParams));
+      }
+    }` },
+    { file: 'lend/Lend.sol', content: `import { MarketParamsLib } from "./MarketParamsLib.sol";
+    import { MarketParams } from "./IMorpho.sol";
+    contract Lend {
+      using MarketParamsLib for MarketParams;
+      function supply(MarketParams memory marketParams) external {
+        MarketParams memory q = marketParams;
+        bytes32 mid = q.id();
+      }
+    }` },
+  ]);
+  assert.equal(crossValueOf('lend/Lend.sol', 'Lend', 'supply', 'mid'), TAINTED);
+  const prov = crossProvenance('lend/Lend.sol', 'Lend', 'supply', 'mid');
+  assert.deepEqual(prov.hops, []);
+});
+
+test('sol-value-flow: an ambiguous parameter-receiver library call stays tainted (round 190, Worker B)', () => {
+  // Two libraries define `id` for the same struct: the
+  // type-directed scan finds two matches and fails
+  // closed, exactly like the r188 base ambiguity.
+  multiUnit.index = buildFileIndex([
+    { file: 'lend/IMorpho.sol', content: `struct MarketParams { address irm; }` },
+    { file: 'lend/LibA.sol', content: `import { MarketParams } from "./IMorpho.sol";
+    library LibA {
+      function id(MarketParams memory p) internal pure returns (bytes32) {
+        return keccak256(abi.encode(p));
+      }
+    }` },
+    { file: 'lend/LibB.sol', content: `import { MarketParams } from "./IMorpho.sol";
+    library LibB {
+      function id(MarketParams memory p) internal pure returns (bytes32) {
+        return bytes32(uint256(1));
+      }
+    }` },
+    { file: 'lend/Lend.sol', content: `import { LibA } from "./LibA.sol";
+    import { LibB } from "./LibB.sol";
+    import { MarketParams } from "./IMorpho.sol";
+    contract Lend {
+      function supply(MarketParams memory marketParams) external {
+        bytes32 mid = marketParams.id();
+      }
+    }` },
+  ]);
+  assert.equal(crossValueOf('lend/Lend.sol', 'Lend', 'supply', 'mid'), TAINTED);
+});
+
+test('sol-value-flow: _metered divisor is STATE through the REAL _resourceConfig override with assembly copy (round 190, Worker B)', () => {
+  // The F-01 canonical demo with the real shape
+  // (OptimismPortal2 v9 :854-858): the override assigns
+  // its named return only via assembly
+  // (`config_ := config`). The r188 test used an explicit
+  // return as a simplification; this one traces the
+  // assembly copy itself. The divisor is protocol state:
+  // `systemConfig` is a stored contract, the config is
+  // set once at initialization (no runtime setter calls
+  // `_setResourceConfig` in v9), and a zero elasticity
+  // would revert the division rather than yield a
+  // caller-chosen value — so the `_setResourceConfig`
+  // requires (elasticity > 0, exact divisibility) are
+  // write-path sanity invariants, not taint-relevant.
+  multiUnit.index = buildFileIndex([
+    { file: 'rm/ResourceMetering.sol', content: `abstract contract ResourceMetering {
+      struct ResourceConfig { uint256 maxResourceLimit; uint256 elasticityMultiplier; }
+      struct ResourceParams { uint256 prevBoughtGas; }
+      ResourceParams internal params;
+      function _metered(uint64 _amount, uint256 _initialGas) internal {
+        ResourceConfig memory config = _resourceConfig();
+        int256 targetResourceLimit =
+          int256(uint256(config.maxResourceLimit)) / int256(uint256(config.elasticityMultiplier));
+      }
+      function _resourceConfig() internal virtual returns (ResourceConfig memory);
+    }` },
+    { file: 'rm/Portal.sol', content: `import {ResourceMetering} from "./ResourceMetering.sol";
+    contract Portal is ResourceMetering {
+      address public systemConfig;
+      function _resourceConfig() internal view override returns (ResourceConfig memory config_) {
+        ResourceConfig memory config = ISystemConfig(systemConfig).resourceConfig();
+        assembly {
+          config_ := config
+        }
+      }
+    }` },
+  ]);
+  assert.equal(
+    crossValueOf('rm/ResourceMetering.sol', 'ResourceMetering', '_metered', 'targetResourceLimit', 'Portal', 'rm/Portal.sol'),
+    STATE,
+  );
+  const prov = crossProvenance('rm/ResourceMetering.sol', 'ResourceMetering', '_metered', 'targetResourceLimit', 'Portal', 'rm/Portal.sol');
+  assert.equal(prov.taint, STATE);
+  assert.deepEqual(prov.hops, [
+    { function: '_resourceConfig', contract: 'Portal', file: 'rm/Portal.sol', via: 'override' },
+  ]);
+});
+
+test('sol-value-flow: unrecognized assembly stays opaque, and a copy of a tainted value stays tainted (round 190, Worker B)', () => {
+  // A copy of a caller-chosen value is tainted, and any
+  // shape beyond the two recognized ones (a pure copy,
+  // a keccak256 hash) leaves the named return unknown.
+  const ctx = unit(`contract C {
+    uint256 public stored;
+    function copyState() internal returns (uint256 id) {
+      uint256 x = stored;
+      assembly { id := x }
+    }
+    function copyParam(uint256 p) internal returns (uint256 id) {
+      assembly { id := p }
+    }
+    function opcode() internal returns (uint256 id) {
+      assembly { id := add(1, 2) }
+    }
+    function mixed(uint256 p) internal returns (uint256 id) {
+      uint256 x = stored;
+      assembly { id := x sstore(0, 1) }
+    }
+    function f(uint256 p) external {
+      uint256 a = copyState();
+      uint256 b = copyParam(p);
+      uint256 c = opcode();
+      uint256 d = mixed(p);
+    }
+  }`);
+  assert.equal(valueOf(ctx, 'f', 'a'), STATE);
+  assert.equal(valueOf(ctx, 'f', 'b'), TAINTED);
+  assert.equal(valueOf(ctx, 'f', 'c'), TAINTED);
+  assert.equal(valueOf(ctx, 'f', 'd'), TAINTED);
+});

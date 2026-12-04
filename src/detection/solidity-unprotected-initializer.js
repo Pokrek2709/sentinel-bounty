@@ -95,18 +95,20 @@
 //     over the repo tree, and a `super.initialize()`
 //     delegation then resolves the base through the real
 //     import graph. The RECORD path (`scanRecord`, the
-//     CLI, `runDetector`) cannot carry a live index —
-//     the detector envelope JSON round-trips the record,
-//     which drops the index's methods — so a record with
-//     a `fileIndex` field is honored only when the
-//     detector function is called directly in-process
-//     (as the FP-corpus test does for pattern 35); through
-//     `runDetector` / the CLI the field does not survive
-//     and the detector analyzes exactly one file, exactly
-//     as before. A future record-schema change (embedding
-//     the sibling files in the record) could activate it
-//     on the CLI path; that is a coordinator decision,
-//     not this round's change.
+//     CLI, `runDetector`) carries the index's raw material
+//     serializably — `record.files: [{ filename, content
+//     }]` (round 190, F-01 record-schema decision) — and
+//     the detector rebuilds the live index from it on
+//     every scan (`fileIndexForRecord` in
+//     `sol-file-index.js`); a live in-process
+//     `record.fileIndex` is still honored when it arrives
+//     intact. A record without `files` falls back to a
+//     single-file index over its own content, which
+//     cannot add a cross-file base — so a bare record
+//     still analyzes exactly one file. The record's
+//     `filename` must match its entry in `files` for
+//     import resolution to find it (the caller that
+//     builds the record owns that).
 // A finding here is a candidate for manual review —
 // the same posture as every detector in this repo: a
 // precise, evidence-backed signal, not a verdict.
@@ -121,6 +123,9 @@ const {
 } = require('./taint-engine.js');
 const { normalizeRawFinding } = require('./normalized-record.js');
 const { hasAccessControl, walkExpression } = require('./sol-guards.js');
+const {
+  fileIndexForRecord,
+} = require('./sol-file-index.js');
 
 const DETECTOR_NAME = 'solidity-unprotected-initializer';
 const EXTERNAL_VISIBILITY = new Set(['external', 'public']);
@@ -408,17 +413,26 @@ function scanRecord(record) {
   }
   let rawFindings;
   try {
-    // A file index is honored only when it arrives intact
-    // (a direct in-process call): it holds Maps and
-    // methods, so it does not survive the JSON round-trip
-    // in `runDetector` / the CLI — a husk without the
-    // resolver methods is treated as no index, and the
-    // detector analyzes exactly one file, as before.
-    const fileIndex = (record.fileIndex
-      && typeof record.fileIndex.getBaseContract === 'function')
-      ? record.fileIndex : undefined;
+    // Round 190 (F-01, record path): the file index is
+    // rebuilt from the record on every scan — a live
+    // in-process `record.fileIndex` wins when it arrives
+    // intact, else the serializable `record.files`
+    // (`fileIndexForRecord`; a record without `files`
+    // falls back to a single-file index over its own
+    // content, which cannot add a cross-file base — so a
+    // bare record still analyzes exactly one file). The
+    // index is built from data the record already carries
+    // and is never written back into it. If index
+    // construction itself throws, the scan proceeds
+    // without one (fail closed, finding kept).
     const file = typeof record.filename === 'string' && record.filename !== ''
-      ? record.filename : undefined;
+      ? record.filename : 'record.sol';
+    let fileIndex;
+    try {
+      fileIndex = fileIndexForRecord(record);
+    } catch {
+      fileIndex = undefined;
+    }
     rawFindings = analyzeSolidity(record.content, fileIndex, file);
   } catch (error) {
     if (error instanceof SolParseError) {

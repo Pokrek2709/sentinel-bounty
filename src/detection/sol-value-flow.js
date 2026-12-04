@@ -439,6 +439,22 @@ function crossFileCalleeReturnTaint(shape, argTaints, ctx) {
   return result.returnTaint;
 }
 
+// The declared types of a function's parameters:
+// Map(name -> type text), for resolving `using for`
+// library calls on a parameter receiver (`marketParams.id()`).
+// (Round 190, F-01, Worker B: the receiver of a library
+// call is the entry's own struct parameter in the real
+// LidoLend shape, not a state variable.)
+function paramTypesOf(fn) {
+  const types = new Map();
+  for (const param of (fn && fn.params) || []) {
+    if (param && param.name && typeof param.type === 'string' && param.type !== '') {
+      types.set(param.name, param.type);
+    }
+  }
+  return types;
+}
+
 // Resolve a member call `recv.method(...)` as a library call
 // (round 188): a `using for` call on a receiver of known
 // struct type, or a qualified `Lib.fn(...)` call. Returns
@@ -452,6 +468,37 @@ function resolveMemberLibraryCall(node, ctx) {
     ? callee.property.name : null;
   if (!method) return null;
   const args = node.arguments || [];
+  // A receiver that is a PARAMETER of known type:
+  // `using for` — the receiver binds to the first
+  // parameter (round 190, F-01, Worker B: the
+  // `marketParams.id()` shape, where the hashed struct
+  // is the entry's own parameter). A parameter shadows
+  // a state variable of the same name, so this branch
+  // runs before the state-variable branch below. A
+  // LOCAL of struct type is NOT resolved: the parser
+  // does not record a local's declared type, so a local
+  // receiver fails closed here (the member-call rule
+  // below reports TAINTED).
+  if (callee.object && callee.object.type === 'Identifier'
+    && ctx.paramTypes && ctx.paramTypes.has(callee.object.name)) {
+    const typeText = ctx.paramTypes.get(callee.object.name);
+    if (typeof typeText === 'string' && typeText !== '') {
+      const shape = ctx.fileIndex.resolveLibraryCall(ctx.file, typeText, method);
+      if (shape) {
+        const params = shape.fn.params || [];
+        if (!params[0] || !params[0].name) return null;
+        const argTaints = new Map();
+        argTaints.set(params[0].name, exprTaint(callee.object, ctx));
+        params.slice(1).forEach((param, i) => {
+          if (param.name) {
+            argTaints.set(param.name, args[i] ? exprTaint(args[i], ctx) : TAINTED);
+          }
+        });
+        return { shape, argTaints };
+      }
+    }
+    return null;
+  }
   // A receiver that is a state variable of known struct type:
   // `using for` — the receiver binds to the first parameter.
   if (callee.object && callee.object.type === 'Identifier'
@@ -653,20 +700,149 @@ function calleeReturnTaint(name, args, ctx) {
   return result.returnTaint;
 }
 
-// Does this function body contain opaque code — an inline
-// assembly block the analysis cannot read? An unassigned
-// named return in such a body may have been assigned by
-// the assembly (`config_ := config` in the OptimismPortal2
-// `_resourceConfig` override), so its taint is unknown
-// (TAINTED), not zero (CONSTANT). Without opaque code a
-// never-assigned named return is provably the zero value.
-function bodyHasOpaqueCode(fn) {
-  if (!fn.body) return false;
-  let opaque = false;
-  walkExpression(fn.body, (node) => {
-    if (node.type === 'AssemblyStatement') opaque = true;
-  });
-  return opaque;
+// --- assembly interpretation (round 190, F-01) -------------------------
+//
+// The parser keeps an assembly block's tokens on the
+// AssemblyStatement node (`tokens`, [{ type, value }]).
+// Two strict Yul shapes are reasoned about; everything
+// else stays opaque (null), exactly as before:
+//
+//   - pure copy: `x := y` (one or more, `:=` tokenizes
+//     as `:` then `=`) — the named return `x` takes
+//     exactly the value of the local `y`, so its taint
+//     is `y`'s taint. A memory-struct copy assigns the
+//     pointer, so the fields keep `y`'s values.
+//   - keccak hash: `x := keccak256(y, len)` — the named
+//     return is the hash of `y`'s encoding, `len` bytes.
+//     The value stays TAINTED (the caller influences
+//     `y`), but the step is recorded in the provenance
+//     so a consumer can verify the hash commitment
+//     (which value, how many bytes) — the hash rule in
+//     the access-control detector consumes it.
+//
+// A shape must cover the WHOLE token list: any other
+// token (an opcode, a nested block, a second statement
+// of another kind) makes the block unrecognized. A
+// statement that mixes a copy and a hash is likewise
+// unrecognized. The shapes never read memory or
+// storage and never call anything, so a recognized
+// block provably cannot assign a variable it does not
+// name — a named return it does not assign keeps its
+// Solidity taint (or zero, when never assigned).
+function interpretAssembly(tokens) {
+  if (!Array.isArray(tokens) || tokens.length === 0) return null;
+  const isName = (t) => t && t.type === 'name';
+  // keccak shape: `x := keccak256(y, len...)` — exactly
+  // one statement, the whole token list (nine tokens at
+  // minimum: `x`, `:`, `=`, `keccak256`, `(`, `y`, `,`,
+  // one length token, `)`).
+  if (tokens.length >= 9
+    && isName(tokens[0]) && tokens[1].value === ':' && tokens[2].value === '='
+    && tokens[3].value === 'keccak256' && tokens[4].value === '('
+    && isName(tokens[5]) && tokens[6].value === ','
+    && tokens[tokens.length - 1].value === ')') {
+    const lengthTokens = tokens.slice(7, tokens.length - 1);
+    if (lengthTokens.length > 0) {
+      return {
+        kind: 'keccak',
+        to: tokens[0].value,
+        from: tokens[5].value,
+        lengthTokens,
+        lengthText: lengthTokens.map((t) => t.value).join(' '),
+      };
+    }
+    return null;
+  }
+  // Copy shape: one or more `x := y` triples, the whole
+  // token list, distinct targets.
+  if (tokens.length % 4 !== 0) return null;
+  const copies = new Map();
+  for (let i = 0; i < tokens.length; i += 4) {
+    if (!isName(tokens[i]) || tokens[i + 1].value !== ':' || tokens[i + 2].value !== '='
+      || !isName(tokens[i + 3])) return null;
+    if (copies.has(tokens[i].value)) return null;
+    copies.set(tokens[i].value, tokens[i + 3].value);
+  }
+  if (copies.size === 0) return null;
+  return { kind: 'copy', copies };
+}
+
+// Merge the assembly statements of one function body
+// into a single assignment map. Returns null when any
+// statement is unrecognized (the whole body stays
+// opaque), else { copies: Map(to -> from),
+// keccaks: Map(to -> { from, lengthTokens, lengthText }) }
+// in source order — a later assignment of the same
+// target wins, as at runtime.
+function interpretAssemblyStatements(stmts) {
+  const copies = new Map();
+  const keccaks = new Map();
+  for (const stmt of stmts || []) {
+    const shape = interpretAssembly(stmt.tokens || []);
+    if (shape === null) return null;
+    if (shape.kind === 'copy') {
+      for (const [to, from] of shape.copies) {
+        copies.set(to, from);
+        keccaks.delete(to);
+      }
+    } else {
+      keccaks.set(shape.to, {
+        from: shape.from,
+        lengthTokens: shape.lengthTokens,
+        lengthText: shape.lengthText,
+      });
+      copies.delete(shape.to);
+    }
+  }
+  return { copies, keccaks };
+}
+
+// The taint of one named return parameter, given the
+// merged assembly shape of its function and the fixpoint
+// taints. `shape` is null exactly when the body holds
+// an assembly block no recognized shape covers
+// (opaque); when the body holds no assembly at all the
+// caller passes an empty shape ({ copies: empty Map,
+// keccaks: empty Map }), so null never means "no
+// assembly". Returns { taint, hash } where `hash` is set
+// when the value comes from an assembly keccak256 step:
+// { of, ofType, lengthTokens, lengthText } — `ofType`
+// is the hashed local's declared parameter type (''
+// when it is not a parameter; the consumer fails
+// closed on an unknown type).
+//
+// Precedence (source order is runtime order):
+// a recognized assembly assignment of THIS return wins
+// over any Solidity assignment (the assembly runs after
+// it and overwrites the value); a recognized shape that
+// does not assign this return leaves the Solidity
+// assignment (or zero) standing, because the shape
+// enumerates every assignment the assembly performs;
+// an unrecognized assembly block may assign anything,
+// so a never-Solidity-assigned return is unknown.
+function namedReturnTaint(rp, taints, shape, fn) {
+  if (shape !== null) {
+    if (shape.keccaks.has(rp.name)) {
+      const step = shape.keccaks.get(rp.name);
+      const param = (fn.params || []).find((p) => p.name === step.from);
+      return {
+        taint: TAINTED,
+        hash: {
+          of: step.from,
+          ofType: (param && typeof param.type === 'string') ? param.type : '',
+          lengthTokens: step.lengthTokens,
+          lengthText: step.lengthText,
+        },
+      };
+    }
+    if (shape.copies.has(rp.name)) {
+      const from = shape.copies.get(rp.name);
+      return { taint: taints.has(from) ? taints.get(from) : TAINTED, hash: null };
+    }
+  }
+  if (taints.has(rp.name)) return { taint: taints.get(rp.name), hash: null };
+  if (shape === null) return { taint: TAINTED, hash: null };
+  return { taint: CONSTANT, hash: null };
 }
 
 // Analyze one function body to fixpoint: the taint of
@@ -718,6 +894,11 @@ function analyzeFunction(fn, functionsByName, stateVars, argTaints, depth, cache
     contractName: context && context.contractName,
     bases: context && context.bases,
     stateVarTypes,
+    // Round 190 (F-01, Worker B): the declared types of
+    // this function's parameters, so a `using for` library
+    // call on a parameter receiver (`marketParams.id()`)
+    // resolves through the file index.
+    paramTypes: paramTypesOf(fn),
     rootFile: (context && context.rootFile) || (context && context.file),
     rootContractName: (context && context.rootContractName) || (context && context.contractName),
     shared: shared || { provenance: [] },
@@ -748,8 +929,10 @@ function analyzeFunction(fn, functionsByName, stateVars, argTaints, depth, cache
   // `return` statement to read). A named return that was
   // never assigned in the visible body is the zero value
   // (CONSTANT) — unless the body holds opaque code, in
-  // which case it is unknown (TAINTED, see
-  // bodyHasOpaqueCode). A function with neither an
+  // which case it is unknown (TAINTED); a recognized
+  // assembly shape (round 190 — a pure copy or a
+  // keccak256 hash) determines the taint instead (see
+  // namedReturnTaint). A function with neither an
   // explicit return nor a named return keeps TAINTED
   // (a void function returns nothing; the taint is
   // irrelevant, and TAINTED is the conservative default).
@@ -761,12 +944,35 @@ function analyzeFunction(fn, functionsByName, stateVars, argTaints, depth, cache
   }
   const returnParams = fn.returnParams || [];
   if (returnParams.length > 0) {
-    const opaque = bodyHasOpaqueCode(fn);
+    // Round 190 (F-01): an assembly block that assigns
+    // a named return is no longer blanket-opaque — a
+    // recognized copy or keccak shape determines the
+    // return's taint (and records a hash step in the
+    // provenance for the hash rule). No assembly at all
+    // passes an empty shape, so a never-assigned named
+    // return is still provably zero (CONSTANT); an
+    // unrecognized block passes null, so it is still
+    // unknown (TAINTED).
+    const assemblyStmts = [];
+    walkExpression(fn.body, (node) => {
+      if (node.type === 'AssemblyStatement') assemblyStmts.push(node);
+    });
+    const shape = assemblyStmts.length > 0
+      ? interpretAssemblyStatements(assemblyStmts)
+      : { copies: new Map(), keccaks: new Map() };
     for (const rp of returnParams) {
       if (!rp.name) continue;
-      let taint;
-      if (taints.has(rp.name)) taint = taints.get(rp.name);
-      else taint = opaque ? TAINTED : CONSTANT;
+      const resolved = namedReturnTaint(rp, taints, shape, fn);
+      if (resolved.hash && ctx.shared) {
+        ctx.shared.provenance.push({
+          function: fn.name,
+          contract: ctx.contractName,
+          file: ctx.file,
+          via: 'assembly-keccak',
+          hash: resolved.hash,
+        });
+      }
+      const taint = resolved.taint;
       returnTaint = returnTaint === null ? taint : joinTaint(returnTaint, taint);
     }
   }
@@ -884,6 +1090,7 @@ function traceValue(node, entryFn, via, functionsByName, stateVars,
       fileIndex,
       file: baseCtx.file, contractName: baseCtx.contractName,
       bases: baseCtx.bases, stateVarTypes: baseCtx.stateVarTypes,
+      paramTypes: paramTypesOf(currentFn),
       rootFile, rootContractName,
       shared: provenance,
     };
@@ -916,6 +1123,7 @@ function traceValue(node, entryFn, via, functionsByName, stateVars,
     fileIndex,
     file: baseCtx.file, contractName: baseCtx.contractName,
     bases: baseCtx.bases, stateVarTypes: baseCtx.stateVarTypes,
+    paramTypes: paramTypesOf(currentFn),
     rootFile, rootContractName,
     shared: provenance,
   };
@@ -951,4 +1159,7 @@ module.exports = {
   traceValue,
   traceValueWithProvenance,
   lvalueKeysAreClean,
+  interpretAssembly,
+  interpretAssemblyStatements,
+  namedReturnTaint,
 };

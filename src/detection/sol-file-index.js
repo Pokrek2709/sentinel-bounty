@@ -11,11 +11,17 @@
 // The index is an IN-PROCESS object: it holds Maps and function
 // references, so it does NOT survive the JSON round-trip in
 // `runDetector` (see `detector.js`) and cannot be carried in a CLI
-// record. Detectors that accept it take it as an optional
-// in-process argument; without one they analyze exactly one file,
-// exactly as before. A caller that builds an index from a
-// directory tree must index the files that can actually resolve
-// each other — the index never reads the disk itself.
+// record as a live object. What a record CAN carry is the
+// index's raw material — `record.files: [{ filename, content }]`
+// (round 190, F-01 record-schema decision) — and a detector
+// rebuilds the live index from it on every scan via
+// `fileIndexFromRecord` (see the bottom of this file). A
+// direct in-process caller may still pass a live index as
+// `record.fileIndex`. Without either, a detector analyzes
+// exactly one file, exactly as before. A caller that builds
+// an index from a directory tree must index the files that
+// can actually resolve each other — the index never reads
+// the disk itself.
 //
 // Soundness rules (all pinned by tests):
 //   - an import path that cannot be resolved to an indexed file
@@ -209,6 +215,7 @@ function buildFileIndex(files, options) {
       file,
       imports,
       contractsByName: new Map(),
+      structsByName: new Map(),
       freeFunctions: new Map(),
       importsResolved: true,
       unresolvedImports: [],
@@ -221,8 +228,13 @@ function buildFileIndex(files, options) {
           record.contractsByName.set(node.name, contractRecord(
             node.name, node.kind, node.bases, node.functions, node.stateVars, file,
           ));
+          for (const struct of node.structs || []) {
+            if (struct && struct.name) record.structsByName.set(struct.name, struct);
+          }
         } else if (node.type === 'FunctionDefinition') {
           record.freeFunctions.set(node.name, node);
+        } else if (node.type === 'StructDefinition') {
+          if (node.name) record.structsByName.set(node.name, node);
         }
       }
     } catch (error) {
@@ -274,6 +286,47 @@ function buildFileIndex(files, options) {
   // import (`import "...";`) brings every global symbol, so
   // an unresolvable one vetoes resolution when no named
   // import selects the symbol.
+  // Resolve a struct name as visible from `fromFile`:
+  // the file itself first (a file-level struct, or one
+  // defined inside a contract in the file), then its
+  // imports in source order. Same selection rules as
+  // resolveSymbol (named imports win; an unresolvable
+  // side-effect import vetoes; ambiguity resolves to
+  // null). Returns { file, struct } | null, where
+  // `struct` is the StructDefinition node ({ name,
+  // members: [{ name, type }] }).
+  function resolveStruct(fromFile, structName) {
+    if (typeof fromFile !== 'string' || typeof structName !== 'string') return null;
+    const from = byFile.get(normalizePosix(fromFile));
+    if (!from) return null;
+    if (from.structsByName.has(structName)) {
+      return { file: from.file, struct: from.structsByName.get(structName) };
+    }
+    const named = [];
+    for (const imp of from.imports) {
+      if (!imp.symbols || !imp.symbols.includes(structName)) continue;
+      if (imp.resolvedFile === null) return null;
+      const target = byFile.get(imp.resolvedFile);
+      if (target && target.structsByName.has(structName)) named.push(target);
+    }
+    const uniqueNamed = [...new Map(named.map((t) => [t.file, t])).values()];
+    if (uniqueNamed.length === 1) {
+      return { file: uniqueNamed[0].file, struct: uniqueNamed[0].structsByName.get(structName) };
+    }
+    if (uniqueNamed.length > 1) return null;
+    const sideEffect = [];
+    for (const imp of from.imports) {
+      if (!imp.sideEffect) continue;
+      if (imp.resolvedFile === null) return null;
+      const target = byFile.get(imp.resolvedFile);
+      if (target && target.structsByName.has(structName)) sideEffect.push(target);
+    }
+    const uniqueSide = [...new Map(sideEffect.map((t) => [t.file, t])).values()];
+    return uniqueSide.length === 1
+      ? { file: uniqueSide[0].file, struct: uniqueSide[0].structsByName.get(structName) }
+      : null;
+  }
+
   function resolveSymbol(fromFile, symbolName) {
     if (typeof fromFile !== 'string' || typeof symbolName !== 'string') return null;
     const from = byFile.get(normalizePosix(fromFile));
@@ -340,6 +393,31 @@ function buildFileIndex(files, options) {
     },
     // One contract record by (file, name), or null.
     getContract,
+    // Every contract in every indexed file, in index
+    // order: [{ file, contractName, kind, functionsByName,
+    // stateVars, stateVarTypes, bases }]. A read-only
+    // enumeration for whole-index scans — the fresh-key
+    // rule (round 190, F-01) uses it to prove a counter
+    // is only ever incremented, anywhere in the indexed
+    // file set. The returned records are the index's own
+    // (shared references); callers must not mutate them.
+    allContracts() {
+      const out = [];
+      for (const record of byFile.values()) {
+        for (const contract of record.contractsByName.values()) {
+          out.push({
+            file: record.file,
+            contractName: contract.name,
+            kind: contract.kind,
+            functionsByName: contract.functionsByName,
+            stateVars: contract.stateVars,
+            stateVarTypes: contract.stateVarTypes,
+            bases: contract.bases,
+          });
+        }
+      }
+      return out;
+    },
     // A base contract by name. With `fromFile`, the importing
     // file's own imports select the definition (so a v9 file and
     // an anchor copy of the same contract do not collide);
@@ -380,6 +458,11 @@ function buildFileIndex(files, options) {
       };
     },
     resolveSymbol,
+    // A struct definition by name as visible from
+    // `fromFile` ({ file, struct } | null) — see
+    // resolveStruct above. Used by the hash-commitment
+    // rule to verify a keccak256 covers a whole struct.
+    resolveStruct,
     // Import paths of `fromFile` in source order ([] when the
     // file is not indexed).
     listImports(fromFile) {
@@ -546,8 +629,84 @@ function buildFileIndex(files, options) {
 
 module.exports = {
   buildFileIndex,
+  fileIndexFromRecord,
+  fileIndexForRecord,
   scanImports,
   resolveImportPath,
   normalizePosix,
   lastSegment,
 };
+
+// Build a file index from a detector input record
+// (round 190, F-01 — the record-schema decision).
+//
+// A record carries its project files SERIALIZABLY as
+// `files: [{ filename, content }]`, so the index
+// survives the JSON round-trip in `runDetector` / the
+// CLI (a live index object, with Maps and methods,
+// does not — `record.fileIndex` is honored only on a
+// direct in-process call, where it arrives intact).
+// Detectors that accept an index rebuild it from
+// `record.files` on every scan; a record without
+// `files` analyzes exactly one file, as before.
+//
+// Caps (fail closed, never throw): at most 200 files,
+// each at most MAX_CONTENT_CHARS (1,000,000), 8,000,000
+// characters in total. A malformed entry is skipped;
+// when nothing usable remains, the result is undefined
+// (no index) rather than an error — the detector then
+// runs single-file, exactly as it would on a bare
+// record. The primary file's own content is NOT
+// re-read here: the caller already holds it in
+// `record.content`; `files` are the siblings (the
+// primary file itself SHOULD be listed among them so
+// resolution can find it — the sweeps do that).
+const MAX_RECORD_FILES = 200;
+const MAX_RECORD_FILES_CHARS = 8_000_000;
+const MAX_FILE_CHARS = 1_000_000;
+
+function fileIndexFromRecord(record) {
+  if (!record || typeof record !== 'object') return undefined;
+  if (record.fileIndex && typeof record.fileIndex.getBaseContract === 'function') {
+    return record.fileIndex;
+  }
+  if (!Array.isArray(record.files) || record.files.length === 0) return undefined;
+  if (record.files.length > MAX_RECORD_FILES) return undefined;
+  let totalChars = 0;
+  const entries = [];
+  for (const entry of record.files) {
+    if (!entry || typeof entry.filename !== 'string' || typeof entry.content !== 'string') continue;
+    if (entry.filename === '' || entry.content.length > MAX_FILE_CHARS) continue;
+    totalChars += entry.content.length;
+    if (totalChars > MAX_RECORD_FILES_CHARS) return undefined;
+    entries.push({ file: entry.filename, content: entry.content });
+  }
+  if (entries.length === 0) return undefined;
+  return buildFileIndex(entries);
+}
+
+// The index a detector scan uses for one record (round
+// 190, F-01): the record-carried file set when one is
+// present (`fileIndexFromRecord` above — a live in-process
+// index wins, else the serializable `record.files`), and
+// otherwise a single-file index built from the record's
+// OWN content. The fallback uses only data the record
+// already carries — the detector parses that content
+// either way — so a self-contained single file (base and
+// library in the same file, flattened sources) resolves
+// its own cross-contract shapes, while a bare record
+// still analyzes exactly one file. The fallback never
+// invents files and never reads the disk; a record whose
+// content fails to parse yields an index with no
+// contracts, and every consumer fails closed on it.
+// Returns undefined only when the record has no usable
+// string content at all (the caller's scanRecord rejects
+// such a record before this is reached).
+function fileIndexForRecord(record) {
+  const fromRecord = fileIndexFromRecord(record);
+  if (fromRecord) return fromRecord;
+  if (!record || typeof record.content !== 'string' || record.content === '') return undefined;
+  const file = typeof record.filename === 'string' && record.filename !== ''
+    ? record.filename : 'record.sol';
+  return buildFileIndex([{ file, content: record.content }]);
+}

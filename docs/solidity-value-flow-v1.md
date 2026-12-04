@@ -239,13 +239,129 @@ the cross-file machinery activates only on direct
 in-process calls — through the CLI the detector analyzes
 exactly one file, exactly as before.
 
+## Round 190 — assembly shapes, parameter-receiver libraries, and the hash-commitment module
+
+This section supersedes two claims in the round-188 section
+above: the `_metered` trace no longer stops at the assembly
+wall, and the divisor is no longer TAINTED. What changed,
+and who did what:
+
+- **Assembly shapes are recognized, not blanket-opaque**
+  (implementation already in the tree when round 190's
+  verification ran; behavior verified by the round-190
+  tests below). The parser keeps an assembly block's tokens
+  on the `AssemblyStatement` node, and the value-flow
+  analysis recognizes exactly two strict Yul shapes:
+  a pure copy (`x := y`, one or more) and a keccak hash
+  (`x := keccak256(y, len)`, exactly one statement). A
+  recognized shape determines the named return's taint —
+  a copy takes the source's taint, a hash is TAINTED as a
+  value (the hashed input is caller-influenced) but records
+  a hash step in the provenance (`via:
+  'assembly-keccak'`, with `{of, ofType, lengthTokens,
+  lengthText}`) so a consumer can verify the commitment.
+  Anything else (`let`, a literal right-hand side, an
+  opcode, `sstore`, a mixed block) stays opaque and the
+  return stays TAINTED, exactly as in round 188. A
+  recognized assembly assignment of a named return takes
+  precedence over a Solidity assignment to the same return
+  in the current implementation — the real code never mixes
+  the two on one return, but a function that does is
+  outside the pinned behavior.
+- **The `_metered` demo is closed at the value-flow
+  level.** With the real OptimismPortal2 v9 override
+  (`_resourceConfig()`, `:854-858`: `config =
+  systemConfig.resourceConfig(); assembly { config_ :=
+  config }`), `targetResourceLimit` traces STATE through
+  the override hop. The `SystemConfig._setResourceConfig`
+  requires (`elasticityMultiplier > 0`, exact divisibility,
+  `SystemConfig.sol:506-522`) are write-path sanity
+  invariants, not taint-relevant: `_setResourceConfig` is
+  called only from `initialize` (`:244`, one-shot at
+  deployment) and v9 has no runtime setter, so the stored
+  config is deployment-time state; a zero divisor would
+  revert the division rather than yield a caller-chosen
+  value, and truncation of STATE values is STATE. The
+  chain closes on the copy shape alone; the requires were
+  verified, not assumed.
+- **Library calls on a parameter receiver resolve**
+  (round 190, Worker B). `resolveMemberLibraryCall` now
+  resolves a `using for` call whose receiver is a
+  parameter of known declared type (`marketParams.id()`)
+  through `resolveLibraryCall`, with the receiver's taint
+  bound to the library's first parameter exactly as for a
+  state-variable receiver. The parameter types ride in the
+  trace context as `paramTypes` (built from `fn.params`
+  in `analyzeFunction` and in `traceValue`'s call-site
+  contexts); a parameter shadows a state variable of the
+  same name, so the parameter branch runs first. A LOCAL
+  of struct type is NOT resolved — the parser records no
+  local declared type — so a local receiver fails closed
+  (TAINTED, no hops). The traced `id` stays TAINTED as a
+  value, correctly: the caller chooses the params, and the
+  hash-commitment claim (below) is a separate,
+  guard-based proof, not a taint claim. The resolution is
+  visible in the provenance as `library` +
+  `assembly-keccak` hops.
+- **The hash-commitment module**
+  (`src/detection/sol-hash-commitment.js`, round 190,
+  Worker B) proves the registration binding the taint
+  analysis cannot: H1, the id is the keccak256 of the
+  WHOLE struct (the Solidity form
+  `keccak256(abi.encode(P))`, or the assembly form
+  `id := keccak256(P, len)` with `len` equal to 32 times
+  the struct's field count — a literal, inline arithmetic,
+  or an evaluated constant); H2, the entry requires the
+  slot non-empty before the call; H3, a single creation
+  function binds the id under an empty-slot require and
+  writes the binding map, reachable only from guarded
+  entries (the guard predicate is the caller's — the
+  detector's own guard check); H4, no other writer of the
+  binding map, and any other writer of the guard field
+  takes the key as a parameter and is reachable only from
+  entries that pass H1+H2. It also proves the value side
+  (`proveValueBoundToParams`: the value is STATE with the
+  bound parameters seeded as protocol state) and the key
+  side (`keyIsBoundId`). The full conjuncts, the detector
+  wiring (which names the rule must pass), and the pinned
+  limits (overloads collapse by name; `_msgSender`
+  refuses the value proof; the creation-guard predicate
+  is the caller's) live in the module header.
+  Verified on the real code: all four LidoLend entries
+  (`supply` / `repay` / `liquidate` / `accrueInterest`)
+  prove on the full `r145-clones/lend` tree (hash
+  `assembly-keccak`, 5 fields, 160 bytes, callee
+  `MarketParamsLib.id`; guard `market.lastUpdate` at
+  `:211` / `:341` / `:536` / `:675`; creation
+  `_createMarket`, binding map `idToMarketParams`,
+  entries `[createMarket]`), and the `_accrueInterest`
+  write value proves STATE with the bound parameters
+  seeded. The corpus fixture 39 honestly FAILS the
+  module's proof — it reproduces the hash but omits the
+  guard and the creation, so there is nothing to bind to.
+  The 118-file FP sweep is bundled since round 190 (the
+  harness passes `record.files` to the two
+  index-consuming detectors), so the sweep CAN show the
+  closure — but the four LidoLend `:695` findings still
+  appear in it (21 findings, down from 22): the sweep's
+  Lido bundle is the 53 scope files only and lacks
+  `src/interfaces/`, so `id()` resolution fails closed
+  there. A detector rule consuming the module is wired
+  since round 190 (the access-control detector's V10 —
+  see `docs/detection-solidity-access-control-v1.md`);
+  the module is the proof it calls.
+
 ## Consumers
 
 - `solidity-access-control` V3 (a plain `=` write whose
   value is STATE-derived and whose keys are clean or
   own-slot), V4 (a gated `-=` whose subtrahend is
-  STATE-derived), and V6 (a fund call paying `msg.sender`
-  an amount that is STATE-derived). See
+  STATE-derived), V6 (a fund call paying `msg.sender`
+  an amount that is STATE-derived), V9 (a plain `=` write
+  under a protocol-fresh key — the key's STATE cross-check
+  runs through this module), and V10 (a `=` or `+=` write
+  under a hash-bound id with a bound value — the value
+  proof seeds the bound parameter and id as STATE). See
   `docs/detection-solidity-access-control-v1.md`.
 - The FP corpus (`docs/fp-regression-corpus-v1.md`):
   pattern 13 closes under V3, pattern 32's cross-call
@@ -281,6 +397,33 @@ hop, and TAINTED with no hops when no root is given; a
 the base is unseen; named returns joined into the return
 taint, with an assembly body = TAINTED; `++` / `--` keeps
 the operand taint; an ambiguous base = TAINTED.
+Round 190 adds 6 tests: a library call on a parameter
+receiver (`marketParams.id()`) resolves cross-file — the
+id stays TAINTED but the provenance shows the `library` +
+`assembly-keccak` hops with the length evidence; a
+parameter-receiver call returning a state argument =
+STATE (the body is read, not blessed); a local receiver
+stays TAINTED with no hops (no declared local type); an
+ambiguous parameter-receiver call stays TAINTED;
+`_metered`'s divisor = STATE through the REAL
+`_resourceConfig` override with the assembly copy
+(superseding the round-188 TAINTED pin for the
+simplified shape, which still stands as the
+explicit-return control); unrecognized assembly stays
+opaque and a copy of a tainted value stays TAINTED.
+`tests/sol-hash-commitment.test.js` (new, round 190) —
+19 tests: the same-file and cross-file positive proofs,
+the corpus fixture 39 honest failure, one negative
+control per conjunct (no guard, unguarded creation, no
+guard predicate, subset hash, id from a caller parameter,
+second binding-map writer, self-computed writer key,
+writer reachable from an unguarded entry, short keccak
+length), the assembly callee shapes (named constant,
+literal, and inline-arithmetic lengths), the value
+side (bound value = STATE, unbound parameter = TAINTED,
+`_msgSender` refusal), `keyIsBoundId`, and the two H1
+hardening controls (an id reassigned in the entry, the
+hashed parameter reassigned in the entry).
 `tests/sol-file-index.test.js` (new, round 188) — 9 tests:
 import scanning (all four forms, commented-out imports
 ignored, `{D as E}` records `D`), relative / absolute /

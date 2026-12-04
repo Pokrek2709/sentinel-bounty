@@ -224,6 +224,7 @@ const {
   walkStatements,
   hasAccessControl,
   effectiveStateVars,
+  effectiveStateVarTypes,
   isMsgSender,
   renderExpression,
   ROLE_CALLS,
@@ -232,6 +233,10 @@ const {
   containsRevertCall,
 } = require('./sol-guards.js');
 const {
+  proveHashCommitmentBound,
+  proveValueBoundToParams,
+} = require('./sol-hash-commitment.js');
+const {
   isStateDerived,
   traceValue,
   lvalueKeysAreClean,
@@ -239,6 +244,9 @@ const {
 const {
   proveLoopBoundedDecrement,
 } = require('./sol-loop-invariant.js');
+const {
+  fileIndexForRecord,
+} = require('./sol-file-index.js');
 
 const DETECTOR_NAME = 'solidity-access-control';
 const FUND_MEMBERS = new Set(['call', 'transfer', 'send']);
@@ -986,6 +994,627 @@ function collectReachableOps(entryFn, functionsByName, stateVars) {
     }
   }
   return ops;
+}
+
+// --- fresh-key rule (round 190, F-01: V9) ---------------------------------
+//
+// A plain `=` write under a protocol-fresh key only ever creates a
+// new slot, never overwrites another user's entry — so it is not
+// a sensitive operation, even when the VALUE written is
+// caller-chosen. The Lido `placeExitRequest` shape: `id` is
+// minted by `_createRequest` (base contract) via `_book.add`
+// (library), which returns `++self.nextId` — a monotonic stored
+// counter — and the write is `vaultOf[id] = vault` under that
+// fresh id.
+//
+// The proof is five checks, ALL of which must hold; any failure
+// leaves the finding in place (fail closed):
+//   (1) the lvalue root is a mapping state variable, and every
+//       computed key is a plain identifier (an array root is
+//       NOT covered: a fresh index into a pre-populated array
+//       can overwrite an existing element);
+//   (2) the key is proven fresh: it is not a parameter of the
+//       function holding the write; exactly one assignment
+//       defines it there, whose right-hand side is a call (or
+//       directly `++counter`); every return expression of every
+//       callee on the chain is an increment of a stored counter
+//       or a call to another provably-fresh function (depth
+//       bounded, cycle-guarded; callee resolution goes through
+//       the file index, so base / library / super / qualified
+//       calls resolve across files);
+//   (3) every counter the key can come from is monotonic across
+//       the WHOLE indexed file set: every write to it is an
+//       increment by exactly one (`++`, `+= 1`, `= x + 1`) in
+//       checked code — any other write (`=`, `-=`, `--`,
+//       `delete`, any write inside `unchecked`) disqualifies;
+//   (4) the value-flow cross-check: the key traces STATE
+//       through the same machinery V3 uses (traceValue with the
+//       file index), so the structural proof and the taint proof
+//       must agree;
+//   (5) no other use of the same mapping under the same key in
+//       the function holding the write — a read (or a second
+//       write) of `mapping[key]` besides the op itself means
+//       the slot may already exist (the read-then-write guard).
+//
+// Deliberate limits (fail closed, documented): a stored counter
+// is a state variable, or a `<storage param>.field` / `<state
+// struct var>.field` member — a memory copy is not one (the
+// parser records the `storage` location, round 190). A key
+// minted in a DIFFERENT function than the holder is not
+// followed. A caller-chosen inner key under a fresh outer key
+// (`m[fresh][caller]`) is not covered — all keys must be
+// fresh. The rule judges only that the slot is new; it does
+// not judge what the written value MEANS (a fresh slot that
+// confers privilege by design is the contract's business
+// logic, not an access-control hole this detector can see).
+// The proof is relative to the indexed file set: a counter
+// write in a file outside the index is unseen, exactly like
+// every other cross-file reasoning in this detector.
+
+const MAX_FRESH_KEY_DEPTH = 4;
+
+// Walk every node of a statement / expression tree once,
+// calling `visit(node, inUnchecked)`; the flag turns true
+// inside an `UncheckedBlock` and never turns back off within
+// that subtree. The tree is a plain parsed AST (no cycles).
+function walkAstUnchecked(node, inUnchecked, visit) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const item of node) walkAstUnchecked(item, inUnchecked, visit);
+    return;
+  }
+  const next = node.type === 'UncheckedBlock' ? true : inUnchecked;
+  visit(node, next);
+  for (const value of Object.values(node)) {
+    if (value && typeof value === 'object') walkAstUnchecked(value, next, visit);
+  }
+}
+
+// Is this node the numeric literal 1? Literals carry the
+// token text as `value` (`'1'`), with `kind: 'number'`.
+function isLiteralOne(node) {
+  return !!node && node.type === 'Literal' && node.kind === 'number'
+    && node.value === '1';
+}
+
+// Identify a stored counter target: a state-variable
+// identifier, or a `<storage param>.field` / `<state struct
+// var>.field` member. Anything else (a local, a memory
+// copy, a deeper member chain) is not a stored counter.
+// Returns { kind: 'state', name } | { kind: 'member', field }
+// or null.
+function counterTarget(node, fn, stateVars) {
+  if (!node) return null;
+  if (node.type === 'Identifier') {
+    return stateVars.has(node.name) ? { kind: 'state', name: node.name } : null;
+  }
+  if (node.type === 'MemberExpression' && !node.computed
+    && node.property && node.property.type === 'Identifier'
+    && node.object && node.object.type === 'Identifier') {
+    const param = (fn.params || []).find((p) => p.name === node.object.name);
+    if (param && param.location === 'storage') {
+      return { kind: 'member', field: node.property.name };
+    }
+    if (stateVars.has(node.object.name)) {
+      return { kind: 'member', field: node.property.name };
+    }
+  }
+  return null;
+}
+
+function sameCounter(a, b) {
+  if (!a || !b || a.kind !== b.kind) return false;
+  return (a.kind === 'state' ? a.name : a.field)
+    === (b.kind === 'state' ? b.name : b.field);
+}
+
+// Is this expression an increment-by-one of a stored
+// counter? `++c` / `c++`, `c += 1`, `c = c + 1` /
+// `c = 1 + c`. Anything else (a read, a call, an
+// increment by a parameter) is not one.
+function incrementOfCounter(expr, fn, stateVars) {
+  if (!expr) return null;
+  if (expr.type === 'UpdateExpression' && expr.operator === '++') {
+    return counterTarget(expr.argument, fn, stateVars);
+  }
+  if (expr.type === 'AssignmentExpression' && expr.operator === '+='
+    && isLiteralOne(expr.right)) {
+    return counterTarget(expr.left, fn, stateVars);
+  }
+  if (expr.type === 'AssignmentExpression' && expr.operator === '='
+    && expr.right && expr.right.type === 'BinaryExpression'
+    && expr.right.operator === '+') {
+    const target = counterTarget(expr.left, fn, stateVars);
+    if (!target) return null;
+    const left = counterTarget(expr.right.left, fn, stateVars);
+    const right = counterTarget(expr.right.right, fn, stateVars);
+    if (left && sameCounter(left, target) && isLiteralOne(expr.right.right)) return target;
+    if (right && sameCounter(right, target) && isLiteralOne(expr.right.left)) return target;
+  }
+  return null;
+}
+
+// Does a write target denote `counter`? For a state counter
+// this is the bare identifier, or any `.name` member write
+// (`this.nextId = ...` IS a write to the state variable; a
+// struct-field write of the same name is counted too —
+// fail-closed over-approximation, documented on the rule).
+// For a member counter only a `.field` member write counts.
+function writeTargetsCounter(target, counter) {
+  if (!target) return false;
+  if (target.type === 'Identifier') {
+    return counter.kind === 'state' && target.name === counter.name;
+  }
+  if (target.type === 'MemberExpression' && !target.computed
+    && target.property && target.property.type === 'Identifier') {
+    return target.property.name
+      === (counter.kind === 'state' ? counter.name : counter.field);
+  }
+  return false;
+}
+
+// Is this assignment to the counter an increment by one
+// (the only assignment form the monotonicity proof allows)?
+function isIncrementAssignment(node, fn, stateVars, counter) {
+  if (node.operator === '+=') return isLiteralOne(node.right);
+  if (node.operator !== '=') return false;
+  const rhs = node.right;
+  if (!rhs || rhs.type !== 'BinaryExpression' || rhs.operator !== '+') return false;
+  const target = counterTarget(node.left, fn, stateVars);
+  if (!target || !sameCounter(target, counter)) return false;
+  const left = counterTarget(rhs.left, fn, stateVars);
+  const right = counterTarget(rhs.right, fn, stateVars);
+  if (left && sameCounter(left, target) && isLiteralOne(rhs.right)) return true;
+  if (right && sameCounter(right, target) && isLiteralOne(rhs.left)) return true;
+  return false;
+}
+
+// Check (3): every write to `counter` in every indexed
+// contract is an increment by exactly one in checked code.
+// At least one write must be seen (the producing increment
+// itself is in the index, so a zero count is a caller
+// error). Returns false on the first disqualifying write.
+function counterIsMonotonic(counter, fileIndex) {
+  if (!fileIndex || typeof fileIndex.allContracts !== 'function') return false;
+  let writes = 0;
+  let ok = true;
+  for (const contract of fileIndex.allContracts()) {
+    if (!ok) break;
+    for (const fn of contract.functionsByName.values()) {
+      if (!ok || !fn.body) continue;
+      walkAstUnchecked(fn.body, false, (node, inUnchecked) => {
+        if (!ok) return;
+        if (node.type === 'UpdateExpression') {
+          if (!writeTargetsCounter(node.argument, counter)) return;
+          writes += 1;
+          if (inUnchecked || node.operator !== '++') ok = false;
+          return;
+        }
+        if (node.type === 'AssignmentExpression') {
+          if (!writeTargetsCounter(node.left, counter)) return;
+          writes += 1;
+          if (inUnchecked
+            || !isIncrementAssignment(node, fn, contract.stateVars, counter)) ok = false;
+          return;
+        }
+        if (node.type === 'UnaryExpression' && node.operator === 'delete') {
+          if (!writeTargetsCounter(node.argument, counter)) return;
+          writes += 1;
+          ok = false;
+        }
+      });
+    }
+  }
+  return ok && writes > 0;
+}
+
+// The return expressions of a function: explicit `return
+// <expr>` arguments, plus the right-hand sides of plain
+// `=` assignments to named return parameters. Empty when
+// the function returns nothing provable (void, or only a
+// compound assignment to a named return).
+function functionReturnExprs(fn) {
+  const exprs = [];
+  const namedReturns = new Set(
+    (fn.returnParams || []).map((p) => p.name).filter(Boolean),
+  );
+  walkAstUnchecked(fn.body, false, (node) => {
+    if (node.type === 'ReturnStatement' && node.argument) exprs.push(node.argument);
+    if (node.type === 'AssignmentExpression' && node.operator === '='
+      && node.left && node.left.type === 'Identifier'
+      && namedReturns.has(node.left.name)) {
+      exprs.push(node.right);
+    }
+  });
+  return exprs;
+}
+
+// Resolve a call expression to a callee shape through the
+// file index, or null when it is not a resolvable internal
+// / library / super call. `caller` is the caller's contract
+// context { file, contractName, bases, stateVars,
+// stateVarTypes }. A bare call resolves through the bases
+// (an inherited helper such as `_createRequest`); a member
+// call on a state variable of known struct type resolves
+// through the `using for` library binding; a qualified
+// `Lib.fn(...)` call resolves through the library name;
+// `super.fn(...)` resolves through the bases in
+// linearization order. An unresolvable call (an external
+// call, a builtin, a member call on a local of unknown
+// type) is null — fail closed.
+function resolveCallShape(callNode, caller, fileIndex) {
+  if (!callNode || callNode.type !== 'CallExpression' || !callNode.callee) return null;
+  const callee = callNode.callee;
+  if (callee.type === 'Identifier') {
+    return fileIndex.resolveBareCall(
+      caller.file, caller.contractName, callee.name,
+      { file: caller.file, contractName: caller.contractName },
+      caller.bases,
+    );
+  }
+  if (callee.type !== 'MemberExpression' || callee.computed
+    || !callee.property || callee.property.type !== 'Identifier') return null;
+  const method = callee.property.name;
+  if (callee.object && callee.object.type === 'Identifier'
+    && callee.object.name === 'super') {
+    return fileIndex.resolveSuperFunction(
+      caller.file, caller.contractName, method, caller.bases,
+    );
+  }
+  if (callee.object && callee.object.type === 'Identifier') {
+    const receiver = callee.object.name;
+    if (caller.stateVars.has(receiver)) {
+      const typeText = caller.stateVarTypes
+        && caller.stateVarTypes.get(receiver);
+      if (typeof typeText === 'string' && typeText !== '') {
+        return fileIndex.resolveLibraryCall(caller.file, typeText, method);
+      }
+      return null;
+    }
+    return fileIndex.resolveQualifiedCall(caller.file, receiver, method);
+  }
+  return null;
+}
+
+// Check (2), recursive: prove a function's return value is
+// a fresh protocol id. Every return expression must be an
+// increment of a stored counter, or a call to a function
+// whose return is provably fresh. Returns { fresh: true,
+// counters: [...] } (every counter any return path can
+// produce — each must pass the monotonicity check) or
+// { fresh: false }. `caller` is the function's contract
+// context; `seen` guards cycles, `depth` bounds the chain.
+function proveFreshReturn(fn, caller, fileIndex, depth, seen) {
+  if (!fn || !fn.body || depth <= 0) return { fresh: false };
+  const key = `${caller.file || ''}::${caller.contractName || ''}::${fn.name}`;
+  if (seen.has(key)) return { fresh: false };
+  const nextSeen = new Set(seen);
+  nextSeen.add(key);
+  const exprs = functionReturnExprs(fn);
+  if (exprs.length === 0) return { fresh: false };
+  const counters = [];
+  for (const expr of exprs) {
+    const inc = incrementOfCounter(expr, fn, caller.stateVars);
+    if (inc) {
+      counters.push(inc);
+      continue;
+    }
+    if (expr.type === 'CallExpression') {
+      const shape = resolveCallShape(expr, caller, fileIndex);
+      if (!shape || !shape.fn) return { fresh: false };
+      const sub = proveFreshReturn(shape.fn, {
+        file: shape.file,
+        contractName: shape.contractName,
+        bases: shape.record ? shape.record.bases : [],
+        stateVars: shape.stateVars,
+        stateVarTypes: shape.stateVarTypes,
+      }, fileIndex, depth - 1, nextSeen);
+      if (!sub.fresh) return { fresh: false };
+      counters.push(...sub.counters);
+      continue;
+    }
+    return { fresh: false };
+  }
+  return { fresh: true, counters };
+}
+
+// The computed-index property nodes of an lvalue, in
+// source order (`vaultOf[id]` -> [id]; `m[a][b]` -> [b, a]
+// — order is irrelevant, all must be fresh).
+function lvalueKeyNodes(lvalueNode) {
+  const keys = [];
+  walkAstUnchecked(lvalueNode, false, (node) => {
+    if (node.type === 'MemberExpression' && node.computed && node.property) {
+      keys.push(node.property);
+    }
+  });
+  return keys;
+}
+
+// The V9 proof for one write op. `holderFn` is the function
+// holding the op (the entry itself for a direct op, the via
+// target otherwise); `holder` is its contract context;
+// `entryFn` is the entry the op was reached from, `via` the
+// hop chain between them. All five checks must hold.
+function writeKeysAreFresh(op, holderFn, holder, entryFn, via,
+  functionsByName, stateVars, fileIndex) {
+  if (!fileIndex || typeof fileIndex.resolveBareCall !== 'function'
+    || typeof fileIndex.allContracts !== 'function') return false;
+  if (!op.lvalueNode || !holderFn || !holderFn.body) return false;
+  // Check (1): the root is a mapping state variable, and
+  // every computed key is a plain identifier.
+  const rootName = rootIdentifier(op.lvalueNode);
+  if (!rootName || !stateVars.has(rootName)) return false;
+  const rootType = holder.stateVarTypes && holder.stateVarTypes.get(rootName);
+  if (typeof rootType !== 'string' || !rootType.trim().startsWith('mapping')) return false;
+  const keys = lvalueKeyNodes(op.lvalueNode);
+  if (keys.length === 0) return false;
+  for (const keyNode of keys) {
+    if (keyNode.type !== 'Identifier') return false;
+    if (!proveKeyFresh(keyNode, holderFn, holder, entryFn, via,
+      functionsByName, stateVars, fileIndex)) return false;
+  }
+  // Check (5): no other use of the same mapping under the
+  // same key in the holder — the op's own lvalue subtree is
+  // excluded by identity, so a read (`x = vaultOf[id]`) or
+  // a second write under the same key disqualifies.
+  const keyNames = new Set(keys.map((k) => k.name));
+  const own = new Set();
+  walkAstUnchecked(op.lvalueNode, false, (node) => {
+    if (node.type === 'MemberExpression' && node.computed) own.add(node);
+  });
+  let otherUse = false;
+  walkAstUnchecked(holderFn.body, false, (node) => {
+    if (otherUse) return;
+    if (node.type !== 'MemberExpression' || !node.computed || own.has(node)) return;
+    if (rootIdentifier(node) !== rootName) return;
+    if (node.property && node.property.type === 'Identifier'
+      && keyNames.has(node.property.name)) otherUse = true;
+  });
+  return !otherUse;
+}
+
+// Checks (2)–(4) for one key identifier: it is not a
+// parameter of the holder; exactly one assignment defines
+// it there, minting the id through a call (or directly
+// `++counter`); every counter it can come from is
+// monotonic; and the key traces STATE through the
+// value-flow machinery.
+function proveKeyFresh(keyNode, holderFn, holder, entryFn, via,
+  functionsByName, stateVars, fileIndex) {
+  const keyName = keyNode.name;
+  if ((holderFn.params || []).some((p) => p.name === keyName)) return false;
+  const defs = [];
+  walkAstUnchecked(holderFn.body, false, (node) => {
+    if (node.type === 'AssignmentExpression' && node.left
+      && node.left.type === 'Identifier' && node.left.name === keyName) {
+      defs.push(node);
+    }
+    if (node.type === 'VariableDeclarationStatement' && node.initialValue
+      && (node.declarations || []).some((d) => d.name === keyName)) {
+      defs.push(node);
+    }
+  });
+  if (defs.length !== 1) return false;
+  const def = defs[0];
+  const rhs = def.type === 'AssignmentExpression' ? def.right : def.initialValue;
+  if (!rhs) return false;
+  if (def.type === 'AssignmentExpression' && def.operator !== '=') return false;
+  let counters;
+  if (rhs.type === 'UpdateExpression' && rhs.operator === '++') {
+    const inc = incrementOfCounter(rhs, holderFn, holder.stateVars);
+    if (!inc) return false;
+    counters = [inc];
+  } else if (rhs.type === 'CallExpression') {
+    const shape = resolveCallShape(rhs, holder, fileIndex);
+    if (!shape || !shape.fn) return false;
+    const sub = proveFreshReturn(shape.fn, {
+      file: shape.file,
+      contractName: shape.contractName,
+      bases: shape.record ? shape.record.bases : [],
+      stateVars: shape.stateVars,
+      stateVarTypes: shape.stateVarTypes,
+    }, fileIndex, MAX_FRESH_KEY_DEPTH, new Set());
+    if (!sub.fresh) return false;
+    counters = sub.counters;
+  } else {
+    return false;
+  }
+  for (const counter of counters) {
+    if (!counterIsMonotonic(counter, fileIndex)) return false;
+  }
+  const context = {
+    file: holder.file, contractName: holder.contractName, bases: holder.bases,
+  };
+  return isStateDerived(traceValue(
+    keyNode, entryFn, via || [], functionsByName, stateVars, fileIndex, context,
+  ));
+}
+
+// --- hash-commitment binding (round 190, F-01: V10) -----------------------
+//
+// A state write under a hash-bound key with a bound
+// value — the LidoLend `_accrueInterest` shape. The
+// entry hashes its struct parameter into a local id
+// (H1), requires the id's slot already filled before
+// the first call toward the op (H2), the id is created
+// only by a guarded creation function that binds
+// id -> params (H3), and no other writer can mint
+// slots for unregistered params (H4) — see
+// src/detection/sol-hash-commitment.js. The detector
+// rule then additionally shows the written value
+// traces STATE with the bound parameter and id seeded
+// as protocol state, and every computed key of the
+// written slot is the bound id or traces STATE with
+// the same seeds (a protocol-owned state variable
+// such as the owner-set fee recipient — see
+// lvalueKeysAreBound below). Covers `=` and `+=` (the
+// live shapes); `-=` is not covered (no live case),
+// and an op in the entry itself (no hop) is not
+// covered — the bound needs a first hop to check the
+// entry guard against. All three proofs must hold;
+// anything else fails closed (the finding stays).
+
+// The entry-side names a callee parameter denotes,
+// carried forward along the op's hop chain: a Map
+// from names in the target function to the entry
+// names they denote. Seeds are the entry's parameters
+// and its call-assigned locals (both denote
+// themselves); each hop maps the callee's parameters
+// through the call-site arguments. Returns null when
+// the chain cannot be followed.
+function carryEntryNames(entryFn, via, functionsByName) {
+  if (!entryFn || !entryFn.body) return null;
+  let carried = new Map();
+  for (const p of entryFn.params || []) {
+    if (p && p.name) carried.set(p.name, p.name);
+  }
+  walkExpression(entryFn.body, (node) => {
+    if (!node) return;
+    if (node.type === 'VariableDeclarationStatement') {
+      for (const d of node.declarations || []) {
+        if (d && d.name) carried.set(d.name, d.name);
+      }
+    } else if (node.type === 'AssignmentExpression'
+      && node.left && node.left.type === 'Identifier') {
+      carried.set(node.left.name, node.left.name);
+    }
+  });
+  let currentFn = entryFn;
+  for (const hop of via || []) {
+    const calleeFn = functionsByName.get(hop.function);
+    if (!calleeFn) return null;
+    const call = collectInternalCalls(currentFn, functionsByName)
+      .find((c) => c.name === hop.function);
+    if (!call) return null;
+    const next = new Map();
+    (calleeFn.params || []).forEach((param, index) => {
+      if (!param.name) return;
+      const arg = (call.args || [])[index];
+      if (arg && arg.type === 'Identifier' && carried.has(arg.name)) {
+        next.set(param.name, carried.get(arg.name));
+      }
+    });
+    carried = next;
+    currentFn = calleeFn;
+  }
+  return carried;
+}
+
+// Try the hash-commitment bound for one op: enumerate
+// the entry's struct-typed parameters against its
+// call-assigned locals and return the first pair the
+// module proves ({ paramName, idName }), or null.
+// The bound proof itself is the guard — a pair that
+// is not a hash of the whole struct, has no entry
+// guard, or has no guarded creation binding fails
+// fast inside the module.
+function proveHashCommitmentForOp(op, entryFn, functionsByName, stateVars, fileIndex, file, contract, byName) {
+  if (!fileIndex || typeof fileIndex.getContract !== 'function') return null;
+  if (!op || !op.lvalueNode || !op.valueNode) return null;
+  if (!Array.isArray(op.via) || op.via.length === 0) return null;
+  if (!entryFn || !entryFn.body) return null;
+  // Cheap shape pre-filter: the written key must be a
+  // computed member key that is a bare identifier (the
+  // bound id is checked exactly later).
+  let hasComputedIdentKey = false;
+  walkExpression(op.lvalueNode, (node) => {
+    if (node && node.type === 'MemberExpression' && node.computed
+      && node.property && node.property.type === 'Identifier') {
+      hasComputedIdentKey = true;
+    }
+  });
+  if (!hasComputedIdentKey) return null;
+  const firstHop = op.via[0].function;
+  if (typeof firstHop !== 'string' || firstHop === '') return null;
+  // Candidate id locals: identifiers assigned from a
+  // call in the entry.
+  const idCandidates = new Set();
+  walkExpression(entryFn.body, (node) => {
+    if (!node) return;
+    if (node.type === 'VariableDeclarationStatement') {
+      for (const d of node.declarations || []) {
+        const value = (d && d.initialValue) || node.initialValue;
+        if (d && d.name && value && value.type === 'CallExpression') idCandidates.add(d.name);
+      }
+    } else if (node.type === 'AssignmentExpression' && node.operator === '='
+      && node.left && node.left.type === 'Identifier'
+      && node.right && node.right.type === 'CallExpression') {
+      idCandidates.add(node.left.name);
+    }
+  });
+  if (idCandidates.size === 0) return null;
+  // Candidate struct parameters: entry parameters
+  // whose type is not an elementary type.
+  const PRIMITIVE_TYPE = /^(u?int\d*|bytes\d*|address|bool|string|bytes)$/;
+  const paramCandidates = (entryFn.params || [])
+    .filter((p) => p && p.name && typeof p.type === 'string' && p.type !== ''
+      && !PRIMITIVE_TYPE.test(p.type))
+    .map((p) => p.name);
+  if (paramCandidates.length === 0) return null;
+  const record = fileIndex.getContract(file, contract.name);
+  const stateVarNodes = (record && Array.isArray(record.stateVarNodes))
+    ? record.stateVarNodes : (contract.stateVars || []);
+  const isGuarded = (name) => {
+    const candidate = functionsByName.get(name);
+    // hasAccessControl returns { guarded, via } — the
+    // predicate needs the boolean, not the object
+    // (an object is always truthy, which would make
+    // every creation look guarded).
+    return !!candidate && hasAccessControl(candidate, { contract, byName }).guarded;
+  };
+  for (const paramName of paramCandidates) {
+    for (const idName of idCandidates) {
+      const bound = proveHashCommitmentBound({
+        fileIndex, file, contractName: contract.name, entryFn,
+        functionsByName, stateVars, stateVarNodes,
+        paramName, idName, firstHopFunction: firstHop, isGuarded,
+      });
+      if (bound.proved) return { paramName, idName };
+    }
+  }
+  return null;
+}
+
+// V10 key side (round 190, F-01): every computed
+// key of the written slot must be the bound id or a
+// value that traces STATE with the bound parameter
+// and id seeded as protocol state — the LidoLend
+// `position[id][feeRecipient]` shape, where the inner
+// key is the owner-set fee recipient, a protocol-owned
+// state variable. At least one key must be the bound
+// id itself. A key derived from caller input traces
+// TAINTED and fails closed. Residual, pinned: the
+// trace is flow-insensitive — a state variable written
+// from caller input earlier in the same call still
+// reads STATE (the same limitation as the value-flow
+// bar in V3/V6). A literal key is not accepted (no
+// live case; fail closed).
+function lvalueKeysAreBound(lvalueNode, boundIdName, boundParamName, targetFn, functionsByName, stateVars, fileIndex, context) {
+  if (!lvalueNode || typeof boundIdName !== 'string' || boundIdName === '') return false;
+  if (typeof boundParamName !== 'string' || boundParamName === '') return false;
+  if (!targetFn || !targetFn.body) return false;
+  let hasBoundKey = false;
+  let ok = true;
+  const keys = [];
+  walkExpression(lvalueNode, (node) => {
+    if (!node || node.type !== 'MemberExpression' || !node.computed) return;
+    keys.push(node.property);
+  });
+  for (const key of keys) {
+    if (!ok) break;
+    if (key && key.type === 'Identifier' && key.name === boundIdName) {
+      hasBoundKey = true;
+      continue;
+    }
+    const traced = proveValueBoundToParams({
+      fn: targetFn, valueNode: key,
+      boundParamName, boundIdName,
+      functionsByName, stateVars, fileIndex, context,
+    });
+    if (!traced.proved) ok = false;
+  }
+  return ok && hasBoundKey;
 }
 
 // --- base-dispatcher bridge (round 174, uniswap-c1) ----------------------
@@ -2183,7 +2812,7 @@ function lockWriteKeys(program) {
 
 // --- analysis ------------------------------------------------------------
 
-function analyzeSolidity(source) {
+function analyzeSolidity(source, fileIndex, file) {
   const program = parseSolidity(source);
   const contracts = program.body.filter((node) => node.type === 'ContractDefinition');
   const byName = new Map(contracts.map((contract) => [contract.name, contract]));
@@ -2578,6 +3207,88 @@ function analyzeSolidity(source) {
             return false;
           }
         }
+        // V9 (round 190, F-01): a plain `=` write whose
+        // VALUE may be caller-chosen, but whose KEYS are
+        // protocol-fresh — the write can only create a
+        // new slot, never overwrite another user's entry
+        // (see writeKeysAreFresh: mapping root, exactly
+        // one minting assignment per key, a monotonic
+        // stored counter behind every return path, the
+        // STATE cross-check, and no other use of the
+        // same mapping under the same key). The holder
+        // is the entry itself for a direct op, the via
+        // target otherwise (same-contract hops only —
+        // an unresolvable holder fails closed). V3
+        // above deliberately does NOT take the file
+        // index: V9 and V10 are the only rules that
+        // consume it, so every other rule keeps its
+        // round-188 behavior exactly.
+        if (op.assignOp === '=' && op.lvalueNode && fileIndex) {
+          const holderFn = (op.via || []).length === 0
+            ? fn : (hopContext(op) || {}).targetFn;
+          if (holderFn) {
+            const holder = {
+              file,
+              contractName: contract.name,
+              bases: contract.bases || [],
+              stateVars,
+              // Round 190: inherited state-variable types
+              // resolve through the file index, so a
+              // library call on an inherited state
+              // variable (e.g. `_book` in ExitBookBase)
+              // resolves instead of failing closed.
+              stateVarTypes: effectiveStateVarTypes(contract, byName, fileIndex, file),
+            };
+            if (writeKeysAreFresh(op, holderFn, holder, fn, op.via || [],
+              functionsByName, stateVars, fileIndex)) return false;
+          }
+        }
+        // V10 (round 190, F-01): a `=` or `+=` write
+        // under a hash-bound key with a bound value —
+        // the LidoLend `_accrueInterest` shape (see
+        // proveHashCommitmentForOp above and
+        // src/detection/sol-hash-commitment.js). The
+        // entry-side names are carried to the target
+        // function through the hop chain; the value
+        // must trace STATE with the bound parameter
+        // and id seeded as protocol state, and every
+        // computed key of the written slot must be the
+        // bound id or trace STATE with the same seeds
+        // (see lvalueKeysAreBound). `-=` is not covered
+        // (no live case); a direct op in the entry
+        // itself (no hop) is not covered — the bound
+        // needs a first hop.
+        if ((op.assignOp === '=' || op.assignOp === '+=') && op.lvalueNode && op.valueNode && fileIndex) {
+          const v10 = proveHashCommitmentForOp(op, fn, functionsByName, stateVars, fileIndex, file, contract, byName);
+          if (v10) {
+            const ctx = hopContext(op);
+            if (ctx && ctx.targetFn) {
+              const carried = carryEntryNames(fn, op.via || [], functionsByName);
+              if (carried) {
+                const targetParam = [...carried.entries()]
+                  .find(([, entryName]) => entryName === v10.paramName);
+                const targetId = [...carried.entries()]
+                  .find(([, entryName]) => entryName === v10.idName);
+                if (targetParam && targetId) {
+                  const v10context = {
+                    file, contractName: contract.name, bases: contract.bases || [],
+                    stateVarTypes: effectiveStateVarTypes(contract, byName, fileIndex, file),
+                  };
+                  const valueProof = proveValueBoundToParams({
+                    fn: ctx.targetFn, valueNode: op.valueNode,
+                    boundParamName: targetParam[0], boundIdName: targetId[0],
+                    functionsByName, stateVars, fileIndex,
+                    context: v10context,
+                  });
+                  if (valueProof.proved && lvalueKeysAreBound(
+                    op.lvalueNode, targetId[0], targetParam[0], ctx.targetFn,
+                    functionsByName, stateVars, fileIndex, v10context,
+                  )) return false;
+                }
+              }
+            }
+          }
+        }
         return true;
       };
       let ops = collectReachableOps(fn, functionsByName, stateVars)
@@ -2645,7 +3356,25 @@ function scanRecord(record) {
   }
   let rawFindings;
   try {
-    rawFindings = analyzeSolidity(record.content);
+    // Round 190 (F-01): the analysis takes a file index
+    // for the fresh-key rule (V9) — rebuilt from the
+    // record on every scan (`record.files`, else the
+    // record's own content as a single-file index; see
+    // fileIndexForRecord). The index is built from data
+    // the record already carries and is never written
+    // back into it; every other rule ignores it, so a
+    // record without an index analyzes exactly as before.
+    // If index construction itself throws, the scan
+    // proceeds without one (fail closed, finding kept).
+    const file = typeof record.filename === 'string' && record.filename !== ''
+      ? record.filename : 'record.sol';
+    let fileIndex;
+    try {
+      fileIndex = fileIndexForRecord(record);
+    } catch {
+      fileIndex = undefined;
+    }
+    rawFindings = analyzeSolidity(record.content, fileIndex, file);
   } catch (error) {
     if (error instanceof SolParseError) {
       throw new Error(`${DETECTOR_NAME}: failed to parse content as Solidity: ${error.message}`);

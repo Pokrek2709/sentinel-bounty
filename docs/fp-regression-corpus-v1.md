@@ -77,13 +77,15 @@ patterns 37 and 38 are the two deferred r181 items
 write in the callee) with no live instance in the FP
 sweep, so they add patterns but no audit findings.
 The other 11 are false positives with no detector change,
-so they have no fixture — the same treatment. (The 8
+so they have no fixture — the same treatment. (The 7
 access-control findings that remain on the 118-file FP
-sweep after round 188 (Worker B) are a different count:
-3 Merkl `createCampaign` entries deliberately open,
-4 LidoLend entries re-pinning `_accrueInterest`, and
-`placeExitRequest`; `settle` / `fallbackExit` closed
-under the V7 loop-bounded narrowing, and
+sweep after round 190 (bundled records) are a different
+count: 3 Merkl `createCampaign` entries deliberately
+open and 4 LidoLend entries re-pinning `_accrueInterest`;
+`placeExitRequest` closed under the round-190 V9
+fresh-key rule once the sweep bundled sibling files,
+`settle` / `fallbackExit` closed under the V7
+loop-bounded narrowing, and
 `SSVStaking.withdrawUnlocked` needs inter-procedural
 value-flow into a callee — the sweep counts findings per
 detector over the corpus files, not per audit.)
@@ -91,15 +93,17 @@ detector over the corpus files, not per audit.)
 ## Verdicts
 
 - **suppressed** — a round-144, round-163, round-175, round-178,
-  round-179, round-180, round-181, or round-188 narrowing in the detector suppresses
-  the pattern, and the corpus test asserts 0 findings. 29 patterns
+  round-179, round-180, round-181, round-188, or round-190 narrowing in the detector suppresses
+  the pattern, and the corpus test asserts 0 findings. 30 patterns
   (3 from round 144, 10 from round 163, 2 from round 175, 2 from
   round 178 — patterns 24 and 25 — 1 from round 179 —
   pattern 26 — 1 from round 180 — pattern 28 — 6 from
   round 181 — patterns 13, 29, 30, 31, 32, 33 — and 4 from
   round 188 — pattern 35, the cross-file delegation, which
-  suppresses only with a file index passed in-process,
-  plus patterns 36, 37, 38 — V7, V8, R7-entry). The pre-round-181
+  suppresses only with a file index passed in-process or via
+  the round-190 record path, plus patterns 36, 37, 38 — V7,
+  V8, R7-entry — and 1 from round 190 — pattern 34, the V9
+  fresh-key write). The pre-round-181
   text of this line read "20 patterns (… 11 from round 163 …)":
   that count was wrong — round 163 suppressed 10, not 11, so the
   pre-round-181 total was 19 suppressed and 12 known limitation,
@@ -110,7 +114,7 @@ detector over the corpus files, not per audit.)
   need analysis the detector does not do. The corpus test asserts the
   finding STILL EXISTS (exactly one finding, expected detector,
   expected function) so a future change fails loudly. The coordinator
-  decides how these are asserted long-term. 10 patterns.
+  decides how these are asserted long-term. 9 patterns.
 
 ## The 39 patterns
 
@@ -149,12 +153,12 @@ detector over the corpus files, not per audit.)
 | 31 | Agglayer r180 §detector sweep | solidity-cross-function-reentrancy | `AgglayerBridge.claimAsset` (L562) | Post-call read of `WETHToken` / `gasTokenAddress` / `gasTokenNetwork` / `networkID` where the writer is one-shot `initialize` (`reinitializer(2)` + version-flag check) — after deployment no re-entrant call can change the read values; the detector does not model one-shot writers | `31-cross-function-reentrancy-one-shot-initialize.sol` | **suppressed** (r181 one-shot-writer rule) |
 | 32 | Coinbase r178 §detector sweep | solidity-access-control | `StandardBridge.bridgeERC20To` (L217) | Caller-funded deposit through a callee: the entry forwards `msg.sender` as `_from` to `_initiateBridgeERC20`, which pulls (`safeTransferFrom(_from, address(this), ...)`) or burns (`burn(_from, ...)`) from `_from` before the `deposits` write, in the same branch — no other party's funds move | `32-access-control-bridge-erc20-to-cross-call.sol` | **suppressed** (r181 R7-cross) |
 | 33 | Coinbase r179 §detector sweep | solidity-unprotected-initializer | `PermissionedDisputeGame.initialize` (L71) | Delegates to `super.initialize()`; the base `FaultDisputeGame.initialize()` is held by the `initialized` flag — re-initialization is impossible through the child either | `33-unprotected-initializer-super-delegation.sol` | **suppressed** (r181 `super.initialize()` delegation) |
-| 34 | Lido r145 §1 | solidity-access-control | `Erc4626ExitBook.placeExitRequest` (L95) | The write `vaultOf[id] = vault` stores the vault for a FRESH request id, and the caller must hold and have approved the backing shares (`vault.allowance(msg.sender, address(this))` and `vault.balanceOf(msg.sender)` checks); the freshness lives in `_createRequest` in `ExitBookBase`, another file | `34-access-control-place-exit-request-fresh-id.sol` | known limitation (round 188: the cross-file value-flow proof that the id is protocol-derived — `++self.nextId`, a monotonic stored counter — is done, but no detector rule consumes it yet; the written value is the caller-chosen `vault` parameter, so a fresh-key narrowing is still needed) |
-| 35 | Coinbase r179 §detector sweep | solidity-unprotected-initializer | `PermissionedDisputeGame.initialize` (L71) | Same delegation as 33, but the base `FaultDisputeGame` is in ANOTHER file — the round-181 rule could not resolve it, so the real PDG finding stayed flagged | `35-unprotected-initializer-cross-file-delegation.sol` + `35b-unprotected-initializer-cross-file-base.sol` | **suppressed** (r188 cross-file `super.initialize()` delegation — with a file index passed in-process; still flagged without one, and still flagged on the record path, which cannot carry a live index) |
+| 34 | Lido r145 §1 | solidity-access-control | `Erc4626ExitBook.placeExitRequest` (L95) | The write `vaultOf[id] = vault` stores the vault for a FRESH request id, and the caller must hold and have approved the backing shares (`vault.allowance(msg.sender, address(this))` and `vault.balanceOf(msg.sender)` checks); the freshness lives in `_createRequest` in `ExitBookBase`, another file | `34-access-control-place-exit-request-fresh-id.sol` | **suppressed** (r190 V9 fresh-key rule: the id is minted by a monotonic stored counter, so the write can only create a new slot) |
+| 35 | Coinbase r179 §detector sweep | solidity-unprotected-initializer | `PermissionedDisputeGame.initialize` (L71) | Same delegation as 33, but the base `FaultDisputeGame` is in ANOTHER file — the round-181 rule could not resolve it, so the real PDG finding stayed flagged | `35-unprotected-initializer-cross-file-delegation.sol` + `35b-unprotected-initializer-cross-file-base.sol` | **suppressed** (r188 cross-file `super.initialize()` delegation — with a file index passed in-process; r190 adds the record path, so it also suppresses through `record.files` via `runDetector`, and stays flagged without `files` or with a hostile `files` value) |
 | 36 | Lido r145 §2 | solidity-access-control | `LidoLendERC4626.settle` (L248) and `fallbackExit` (L335) | The subtrahend `settlingSupplyShares - remainingSupplyShares` is bounded by the budget: the remainder is initialized `R = B` and decremented only by checked `-=` inside the loop, so checked arithmetic keeps `0 <= R <= B`; the budget is a conversion of exactly one entry parameter (`shares`), bounded by `shares <= balanceOf(owner)`, and the settled shares are burned from the owner with an allowance gate | `36-access-control-settle-loop-bounded.sol` | **suppressed** (r188 V7 loop-bounded narrowing) |
 | 37 | r181 deferred item (no live instance in the FP sweep) | solidity-access-control | fund call to a sender-bound parameter | A fund call paying a protocol-derived amount to a parameter bound to `msg.sender` at the call site that reached the callee: the recipient denotes the caller by construction, and the amount is computed by the protocol, never caller-chosen; a bare entry parameter is NOT sender-bound, so a payout to one stays flagged | `37-access-control-pay-sender-bound.sol` | **suppressed** (r188 V8 sender-bound narrowing) |
 | 38 | r181 deferred item (no live instance in the FP sweep) | solidity-access-control | pull in the entry, write in the callee | The entry pulls payment from the caller into `address(this)` unconditionally, then calls a callee that accumulates (`+=`) the pulled amount into the recipient's slot; the pull dominates the call site. A plain store (`=`) in the callee is NOT covered — that is R7b's territory, gated on a role-exempt payment | `38-access-control-entry-pull-callee-credit.sol` | **suppressed** (r188 R7-entry narrowing) |
-| 39 | Lido r145 §3 | solidity-access-control | `LidoLend._accrueInterest` (L695), re-pinned by `supply` / `repay` / `liquidate` / `accrueInterest` | The market id is `keccak256` of the caller-supplied market params (all five fields including the IRM), and the rate comes from an external call to the caller-supplied IRM address, so the strict proof that the written value is protocol-derived fails; the hash-commitment chain (`MarketParamsLib.id()` + `_createMarket` binding `idToMarketParams[id]` under `onlyOwner`) would close it, but that proof needs cross-file `id()` resolution, which the detector does not do | `39-access-control-accrue-interest-irm.sol` | known limitation |
+| 39 | Lido r145 §3 | solidity-access-control | `LidoLend._accrueInterest` (L695), re-pinned by `supply` / `repay` / `liquidate` / `accrueInterest` | The market id is `keccak256` of the caller-supplied market params (all five fields including the IRM), and the rate comes from an external call to the caller-supplied IRM address, so the strict proof that the written value is protocol-derived fails; the hash-commitment chain (`MarketParamsLib.id()` + `_createMarket` binding `idToMarketParams[id]` under `onlyOwner`) would close it, but that proof needs cross-file `id()` resolution, which the detector does not do | `39-access-control-accrue-interest-irm.sol` | known limitation (r190: the V10 hash-commitment rule closes the four findings on the REAL LidoLend files — the complete `r145-clones/lend` tree proves all four entries — but the fixture honestly still fails: it reproduces the hash and omits the guard and the creation, so there is nothing to bind to; and the 118-file sweep still flags the four, because its Lido bundle lacks `src/interfaces/`, so `id()` resolution fails closed there) |
 
 ## Narrowings implemented in round 144
 

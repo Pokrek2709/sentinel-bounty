@@ -389,6 +389,53 @@ class Parser {
     if (depth !== 0) this.error('unterminated block', this.peek());
   }
 
+  // Collect the tokens inside a balanced `{ ... }` block
+  // (round 190, F-01: inline assembly). The opening `{`
+  // must be the current token. Returns the inner tokens
+  // (without the outer braces) as [{ type, value }] in
+  // source order, so later analysis can recognize the two
+  // strict Yul shapes it can reason about — a pure copy
+  // (`config_ := config`) and a keccak256 hash
+  // (`id := keccak256(ptr, len)`) — instead of treating
+  // every assembly block as opaque. Anything else stays
+  // opaque; the tokens are inert data unless a consumer
+  // matches a strict shape against them.
+  collectBracedTokens() {
+    this.expect('{', "'{'");
+    const tokens = [];
+    let depth = 1;
+    while (!this.atEof() && depth > 0) {
+      const token = this.next();
+      if (token.value === '{') depth += 1;
+      else if (token.value === '}') {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+      if (depth > 0) tokens.push({ type: token.type, value: token.value });
+    }
+    if (depth !== 0) this.error('unterminated block', this.peek());
+    return tokens;
+  }
+
+  // Parse a struct body `{ Type name; ... }` into member
+  // descriptors [{ name, type }]. A struct member is
+  // always a type plus a name plus `;` — no initializer,
+  // no data location in a struct definition. (Round 190,
+  // F-01: the hash-commitment rule needs the field list
+  // to verify a keccak256 covers the whole struct.)
+  parseStructMembers() {
+    this.expect('{', "'{' after struct name");
+    const members = [];
+    while (!this.at('}') && !this.atEof()) {
+      const type = this.parseType();
+      const name = this.parseName('struct member name');
+      this.expect(';', "';' after struct member");
+      members.push({ name: name.name, type: type.text });
+    }
+    this.expect('}', "'}' after struct members");
+    return members;
+  }
+
   parseProgram() {
     const start = this.peek();
     const body = [];
@@ -433,9 +480,9 @@ class Parser {
           return this.parseFunction('function');
         case 'struct': {
           const start = this.next();
-          this.parseName('struct name');
-          this.skipBracedBlock();
-          return { type: 'StructDefinition', line: start.line, column: start.column };
+          const structName = this.parseName('struct name');
+          const members = this.parseStructMembers();
+          return { type: 'StructDefinition', name: structName.name, members, line: start.line, column: start.column };
         }
         case 'enum': {
           const start = this.next();
@@ -526,16 +573,23 @@ class Parser {
     // whose only tx.origin check sat in a modifier was
     // invisible to every detector.
     const modifiers = [];
+    // Struct definitions are kept (round 190, F-01):
+    // the hash-commitment rule reads a struct's field
+    // list to verify a keccak256 covers the whole
+    // struct. Like modifiers, they were parsed and
+    // discarded before this round.
+    const structs = [];
     while (!this.at('}') && !this.atEof()) {
       const part = this.parseContractPart(stateVars, functions);
       if (part && part.type === 'StateVariableDeclaration') stateVars.push(part);
       else if (part && part.type === 'FunctionDefinition') functions.push(part);
       else if (part && part.type === 'ModifierDefinition') modifiers.push(part);
+      else if (part && part.type === 'StructDefinition') structs.push(part);
     }
     this.expect('}', "'}' after contract body");
     return {
       type: 'ContractDefinition', name: name.name, kind, bases,
-      layoutAt, stateVars, functions, modifiers, line: start.line, column: start.column,
+      layoutAt, stateVars, functions, modifiers, structs, line: start.line, column: start.column,
     };
   }
 
@@ -578,9 +632,9 @@ class Parser {
           return this.parseModifier();
         case 'struct': {
           const start = this.next();
-          this.parseName('struct name');
-          this.skipBracedBlock();
-          return { type: 'StructDefinition', line: start.line, column: start.column };
+          const structName = this.parseName('struct name');
+          const members = this.parseStructMembers();
+          return { type: 'StructDefinition', name: structName.name, members, line: start.line, column: start.column };
         }
         case 'enum': {
           const start = this.next();
@@ -886,16 +940,23 @@ class Parser {
     const params = [];
     while (!this.at(')') && !this.atEof()) {
       const type = this.parseType();
+      // Data location (`memory` / `calldata` /
+      // `storage`) — recorded, not discarded (round
+      // 190, F-01: the fresh-key rule must prove a
+      // counter flows through a STORAGE reference,
+      // not a memory copy). Value types carry no
+      // location; the field stays null for them.
+      let location = null;
       if (this.peek().type === 'name'
         && (this.peek().value === 'memory' || this.peek().value === 'calldata'
           || this.peek().value === 'storage')) {
-        this.next();
+        location = this.next().value;
       }
       let name = null;
       if (this.peek().type === 'name' && !RESERVED.has(this.peek().value)) {
         name = this.next().value;
       }
-      params.push({ name, type: type.text });
+      params.push({ name, type: type.text, location });
       if (!this.match(',')) break;
     }
     this.expect(')', "')' after parameters");
@@ -1078,15 +1139,24 @@ class Parser {
           // nested Yul blocks (`function f() { ... }`)
           // nest correctly. The optional dialect string
           // (`assembly "evm"`) and flags (`("memory-safe")`)
-          // are consumed first. The returned
-          // AssemblyStatement node has no children, so
-          // every detector's statement walker treats it
-          // as a no-op.
+          // are consumed first.
+          //
+          // Round 190 (F-01): the block's TOKENS are
+          // kept on the node (`tokens`), so later
+          // analysis can recognize the two strict Yul
+          // shapes it can reason about — a pure copy
+          // (`config_ := config`) and a keccak256 hash
+          // (`id := keccak256(ptr, len)`) — instead of
+          // treating every assembly block as opaque.
+          // The tokens are inert data; every other
+          // consumer still treats the statement as a
+          // no-op, and an unrecognized shape stays
+          // opaque (TAINTED), exactly as before.
           const start = this.next(); // 'assembly'
           if (this.peek().type === 'string') this.next();
           if (this.at('(')) this.skipParens();
-          this.skipBracedBlock();
-          return { type: 'AssemblyStatement', line: start.line, column: start.column };
+          const tokens = this.collectBracedTokens();
+          return { type: 'AssemblyStatement', tokens, line: start.line, column: start.column };
         }
         case 'try':
           this.error('try/catch is not supported by the subset parser', token);

@@ -6,7 +6,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const parseSolidity = require('../src/detection/sol-parser.js');
-const { hasAccessControl, effectiveStateVars, renderExpression } = require('../src/detection/sol-guards.js');
+const { buildFileIndex } = require('../src/detection/sol-file-index.js');
+const { hasAccessControl, effectiveStateVars, effectiveStateVarTypes, renderExpression } = require('../src/detection/sol-guards.js');
 
 function fn(source) {
   const ast = parseSolidity(`contract C {
@@ -102,6 +103,64 @@ test('sol-guards: effectiveStateVars tolerates a missing base contract (round 10
   const byName = new Map(ast.body.map((c) => [c.name, c]));
   const vars = effectiveStateVars(byName.get('Leaf'), byName);
   assert.deepEqual([...vars], ['leafVar']);
+});
+
+// --- effectiveStateVarTypes (round 190, F-01) ---------------------------
+// The name -> typeText map the V9/V10 rules use to resolve a
+// library call's receiver type (for example a holder library
+// call over an inherited state variable).
+
+test('sol-guards: effectiveStateVarTypes walks a same-file inheritance chain (round 190)', () => {
+  const ast = parseSolidity(`contract Base {
+  uint256 public totalSupply;
+}
+contract Leaf is Base {
+  Lib.State internal _book;
+  address public feeRecipient;
+}
+library Lib {
+  struct State { uint256 nextId; }
+}`);
+  const byName = new Map(ast.body.map((c) => [c.name, c]));
+  const types = effectiveStateVarTypes(byName.get('Leaf'), byName);
+  assert.equal(types.get('_book'), 'Lib.State');
+  assert.equal(types.get('feeRecipient'), 'address');
+  assert.equal(types.get('totalSupply'), 'uint256');
+});
+
+test('sol-guards: effectiveStateVarTypes resolves a cross-file base through the index (round 190)', () => {
+  const leafSource = 'import { Base } from "./Base.sol";\ncontract Leaf is Base {\n  address public feeRecipient;\n}';
+  const index = buildFileIndex([
+    { file: 'Base.sol', content: 'contract Base { uint256 public totalSupply; }' },
+    { file: 'Leaf.sol', content: leafSource },
+  ]);
+  assert.deepEqual(index.errors, []);
+  const leafAst = parseSolidity(leafSource);
+  const leaf = leafAst.body.find((c) => c.name === 'Leaf');
+  const byName = new Map(leafAst.body.map((c) => [c.name, c]));
+  const types = effectiveStateVarTypes(leaf, byName, index, 'Leaf.sol');
+  assert.equal(types.get('feeRecipient'), 'address');
+  assert.equal(types.get('totalSupply'), 'uint256');
+});
+
+test('sol-guards: effectiveStateVarTypes without an index resolves only same-file bases (round 190)', () => {
+  // Same-file bases resolve through byName (the r128
+  // behaviour); a base that lives in another file needs
+  // the index — without it the cross-file type is absent
+  // and the caller fails closed.
+  const leafSource = 'import { Base } from "./Base.sol";\ncontract Leaf is Base {\n  address public feeRecipient;\n}';
+  const index = buildFileIndex([
+    { file: 'Base.sol', content: 'contract Base { uint256 public totalSupply; }' },
+    { file: 'Leaf.sol', content: leafSource },
+  ]);
+  const leafAst = parseSolidity(leafSource);
+  const leaf = leafAst.body.find((c) => c.name === 'Leaf');
+  const byName = new Map(leafAst.body.map((c) => [c.name, c]));
+  const withoutIndex = effectiveStateVarTypes(leaf, byName);
+  assert.equal(withoutIndex.get('feeRecipient'), 'address');
+  assert.equal(withoutIndex.has('totalSupply'), false);
+  const withIndex = effectiveStateVarTypes(leaf, byName, index, 'Leaf.sol');
+  assert.equal(withIndex.get('totalSupply'), 'uint256');
 });
 
 test('sol-guards: renderExpression renders binary, member, and call expressions for evidence (round 110)', () => {

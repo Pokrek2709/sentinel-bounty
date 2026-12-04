@@ -62,7 +62,10 @@ test('parser: function header with visibility, mutability, modifiers, returns', 
   `);
   const fn = ast.body[0].functions[0];
   assert.equal(fn.name, 'f');
-  assert.deepEqual(fn.params, [{ name: 'a', type: 'uint256' }]);
+  // Round 190 (F-01): params carry `location` (null for
+  // value types) — the fresh-key rule needs it to tell a
+  // `storage` parameter from a memory copy.
+  assert.deepEqual(fn.params, [{ name: 'a', type: 'uint256', location: null }]);
   assert.deepEqual(fn.modifiers, ['nonReentrant']);
 });
 

@@ -1025,6 +1025,160 @@ balance bound. A loop decrement inside `unchecked`, or
 a remainder reassigned outside the loop — the invariant
 is not provable, so the finding stands.
 
+## Narrowing (round 190, F-01: fresh-key rule)
+
+The round-188 report left `placeExitRequest` open with
+the value-flow proof done but no rule consuming it: the
+request id traces STATE through `_createRequest` (base)
+→ `add` (library) → `++self.nextId`, but the written
+VALUE (`vault`, a caller-chosen parameter) is tainted,
+so V3 cannot close it. Round 190 adds the rule that
+closes it — V9 — on the key side instead of the value
+side: a write under a protocol-fresh key can only create
+a new slot, never overwrite another user's entry.
+
+- **V9 — a plain `=` write under a protocol-fresh key
+  is not a finding.** Five checks, all of which must
+  hold (any failure leaves the finding in place — fail
+  closed): (1) the lvalue root is a MAPPING state
+  variable, and every computed key is a plain identifier
+  (an array root is NOT covered: a fresh index into a
+  pre-populated array can overwrite an existing
+  element); (2) the key is proven fresh — it is not a
+  parameter of the function holding the write; exactly
+  one assignment defines it there, whose right-hand side
+  is a call (or directly `++counter`); every return
+  expression of every callee on the chain is an increment
+  of a stored counter, or a call to another provably
+  fresh function (depth bounded at 4, cycle-guarded;
+  callee resolution goes through the file index, so
+  base / library / `super` / qualified calls resolve
+  across files, and across files in one record via the
+  record schema below); a stored counter is a state
+  variable, or a `<storage param>.field` / `<state
+  struct var>.field` member — a memory copy is not one
+  (the parser records the `storage` location); (3)
+  every counter the key can come from is monotonic
+  across the WHOLE indexed file set: every write to it
+  is an increment by exactly one (`++`, `+= 1`,
+  `= x + 1`) in checked code — any other write (`=`,
+  `-=`, `--`, `delete`, any write inside `unchecked`)
+  disqualifies; (4) the value-flow cross-check: the key
+  traces STATE through the same machinery V3 uses
+  (`traceValue` with the file index), so the structural
+  proof and the taint proof must agree; (5) no other use
+  of the same mapping under the same key in the function
+  holding the write — a read (or a second write) of
+  `mapping[key]` besides the op itself means the slot
+  may already exist (the read-then-write guard).
+  Deliberate limits: a key minted in a different
+  function than the holder is not followed; a
+  caller-chosen inner key under a fresh outer key
+  (`m[fresh][caller]`) is not covered — all keys must be
+  fresh; the rule judges only that the slot is new, not
+  what the written value MEANS (a fresh slot that confers
+  privilege by design is the contract's business logic,
+  not an access-control hole this detector can see); the
+  proof is relative to the indexed file set (a counter
+  write in a file outside the index is unseen, exactly
+  like every other cross-file reasoning in this
+  detector). Closes 1 finding in the FP set:
+  `Erc4626ExitBook.placeExitRequest` (pattern 34) —
+  in the bundled FP sweep it closes too (the harness
+  bundles sibling files for this detector since round
+  190); a bare record still yields exactly the
+  `placeExitRequest` finding.
+
+- **Record schema (round 190, F-01): how a live index
+  reaches a detector.** A record carries its project
+  files SERIALIZABLY as `record.files: [{ filename,
+  content }]`; `scanRecord` rebuilds the live index
+  from them on every scan (`fileIndexForRecord` in
+  `src/detection/sol-file-index.js`, built on the
+  round-190 `fileIndexFromRecord` helper). A live
+  in-process `record.fileIndex` still wins when it
+  arrives intact. A record without `files` falls back to
+  a single-file index built from the record's OWN
+  content — data the record already carries, so a
+  self-contained single file (base and library in the
+  same file, flattened sources) resolves its own
+  cross-contract shapes. Caps are fail-closed, never
+  fatal: at most 200 files, each at most 1,000,000
+  characters, 8,000,000 in total; a malformed entry is
+  skipped, an over-cap set yields no index (the
+  detector then runs single-file, exactly as before).
+  The record's `filename` must match its entry in
+  `files` for import resolution to find it. The
+  detector never mutates the caller's record
+  (`runDetector` defensive-copies it first, and index
+  construction only reads). No deferred cross-file
+  execution is introduced: the index is built
+  synchronously inside the scan, from data, and the
+  detector analyzes exactly the file set it was given.
+  V9 and V10 are the access-control rules that consume
+  the index — V3 / V4 / V6 / V8 keep their round-188
+  behavior exactly, with no file index passed to their
+  traces.
+
+- **V10 — a `=` or `+=` write under a hash-bound id
+  with a bound value is not a finding.** The LidoLend
+  `_accrueInterest` shape. The entry hashes its whole
+  struct parameter into a local id
+  (`MarketParamsLib.id()`, assembly `keccak256` over 5
+  fields, 160 bytes), requires the id's slot non-empty
+  before the first call toward the op, and a single
+  onlyOwner creation function binds the id under an
+  empty-slot require and writes the binding map
+  (`idToMarketParams`); the module
+  (`src/detection/sol-hash-commitment.js`) proves H1–H4
+  and the detector additionally proves the written value
+  traces STATE with the bound parameter and id seeded as
+  protocol state, and every computed key of the written
+  slot is the bound id or traces STATE with the same
+  seeds — the LidoLend `position[id][feeRecipient]`
+  shape, where the inner key is the owner-set fee
+  recipient, a protocol-owned state variable. A key
+  derived from caller input traces TAINTED and fails
+  closed. Hardening, pinned by tests: the id must be
+  assigned exactly once in the entry and the hashed
+  parameter must never be reassigned there — a later
+  reassignment could swap the bound id for a
+  caller-chosen one between the guard and the call.
+  Deliberate limits: `-=` writes are not covered (no
+  live case); a write directly in the entry (no hop) is
+  not covered — the bound needs a first hop; the
+  creation-guard predicate is the detector's own guard
+  check (a wiring bug where the adapter returned the
+  guard object instead of its `guarded` boolean made
+  every creation look guarded — caught by the negative
+  test, fixed in this round); the trace is
+  flow-insensitive, so a state variable written from
+  caller input earlier in the same call still reads
+  STATE (the same residual as V3/V6). Measured: the
+  four LidoLend findings close on the complete
+  `r145-clones/lend` tree (0 findings) and through the
+  CLI record path; they still flag in the 118-file sweep
+  because its Lido bundle lacks `src/interfaces/`, so
+  `id()` resolution fails closed there. The corpus
+  fixture 39 honestly still fails the module's proof —
+  it reproduces the hash but omits the guard and the
+  creation — so it stays a known limitation.
+
+- **Measured effect:** recall unchanged at 35/35 (100%,
+  2x); the 118-file FP sweep moves 22 → 21 findings
+  (access-control 8 → 7, 0.32 per 100 invocations), with
+  ZERO new findings — the after-set is a strict subset of
+  the before-set, exactly the `placeExitRequest` finding
+  removed. The sweep is bundled since this round (see
+  `scripts/measure-fp.cjs`): the two index-consuming
+  detectors receive the target's `files`, the rest run
+  single-file as before. The four LidoLend findings stay
+  in the sweep (see V10 above); the three Merkl
+  `createCampaign` findings stay deliberately open.
+  Pattern 34 flips to suppressed in the FP corpus (the
+  fixture is self-contained: base and library in the same
+  file, so the single-file index resolves it).
+
 ## Examples
 
 Flagged (unprotected ownership write):

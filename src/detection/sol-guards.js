@@ -1034,20 +1034,90 @@ function hasAccessControl(fn, context) {
 // on an inherited write is a documented limitation, not
 // a silent wrong answer about what it did see). Same
 // rule as the reentrancy detector.
-function effectiveStateVars(contract, byName) {
+//
+// Round 190 (F-01): with a fileIndex (and the file the
+// contract lives in), bases in other files resolve
+// through the real import graph (`getBaseContract`),
+// so an inherited entry's state variables are complete
+// across files. Without an index the behavior is
+// exactly the round-128 one: same-file bases only.
+function effectiveStateVars(contract, byName, fileIndex, file) {
   const vars = new Set();
   const seen = new Set();
-  const queue = [contract];
+  const queue = [{ node: contract, file: typeof file === 'string' ? file : '' }];
   while (queue.length > 0) {
     const current = queue.shift();
-    if (!current || seen.has(current.name)) continue;
-    seen.add(current.name);
-    for (const stateVar of current.stateVars || []) vars.add(stateVar.name);
-    for (const baseName of current.bases || []) {
-      if (byName.has(baseName)) queue.push(byName.get(baseName));
+    if (!current || !current.node) continue;
+    const key = `${current.file}::${current.node.name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const stateVar of current.node.stateVars || []) vars.add(stateVar.name);
+    for (const baseName of current.node.bases || []) {
+      if (byName.has(baseName)) {
+        queue.push({ node: byName.get(baseName), file: current.file });
+      } else if (fileIndex && typeof fileIndex.getBaseContract === 'function') {
+        const base = fileIndex.getBaseContract(baseName, current.file || file);
+        if (base) {
+          queue.push({
+            node: {
+              name: base.contractName,
+              stateVars: base.stateVarNodes || [],
+              bases: base.bases || [],
+            },
+            file: base.file || '',
+          });
+        }
+      }
     }
   }
   return vars;
+}
+
+// The effective state-variable TYPES of a contract
+// (round 190, F-01): the same transitive walk as
+// effectiveStateVars, returning Map(name -> typeText)
+// instead of a name set. The value-flow trace needs
+// the types to resolve `using for` library calls on
+// inherited state variables (e.g. `_book` in
+// ExitBookBase, inherited by Erc4626ExitBook). A
+// first declaration wins on a name collision (a
+// shadowing state variable in a derived contract).
+// Without an index, same-file bases only — the same
+// scope as effectiveStateVars.
+function effectiveStateVarTypes(contract, byName, fileIndex, file) {
+  const types = new Map();
+  const seen = new Set();
+  const queue = [{ node: contract, file: typeof file === 'string' ? file : '' }];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || !current.node) continue;
+    const key = `${current.file}::${current.node.name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const stateVar of current.node.stateVars || []) {
+      if (stateVar && stateVar.name && !types.has(stateVar.name)) {
+        types.set(stateVar.name, stateVar.typeText || '');
+      }
+    }
+    for (const baseName of current.node.bases || []) {
+      if (byName.has(baseName)) {
+        queue.push({ node: byName.get(baseName), file: current.file });
+      } else if (fileIndex && typeof fileIndex.getBaseContract === 'function') {
+        const base = fileIndex.getBaseContract(baseName, current.file || file);
+        if (base) {
+          queue.push({
+            node: {
+              name: base.contractName,
+              stateVars: base.stateVarNodes || [],
+              bases: base.bases || [],
+            },
+            file: base.file || '',
+          });
+        }
+      }
+    }
+  }
+  return types;
 }
 
 // --- expression rendering --------------------------------------------------
@@ -1117,5 +1187,6 @@ module.exports = {
   containsRevertCall,
   hasAccessControl,
   effectiveStateVars,
+  effectiveStateVarTypes,
   renderExpression,
 };
