@@ -1014,3 +1014,35 @@ test('parser: `error` usable as variable name and identifier (round 216)', () =>
   const fn = ast.body[0].functions[0];
   assert.equal(fn.body.body[0].declarations[0].name, 'error');
 });
+
+test('parser: adjacent string literals concatenate (round 217)', () => {
+  const ast = parse(`
+    contract C {
+      string public constant S = "BatchPaymentIntent witness)"
+        "BatchPaymentIntent(address from)"
+        "Payment(address to)" "TokenPermissions(address token)";
+      function f() public pure returns (string memory) {
+        return "a" "b";
+      }
+    }
+  `);
+  const c = ast.body[0];
+  assert.equal(c.stateVars[0].initialValue.value,
+    'BatchPaymentIntent witness)BatchPaymentIntent(address from)Payment(address to)TokenPermissions(address token)');
+});
+
+test('parser: virtual modifier definition (round 217)', () => {
+  const ast = parse(`
+    contract C {
+      modifier onlyFeeCaller() virtual {
+        require(msg.sender == address(1), "no");
+        _;
+      }
+      modifier m2() virtual override;
+    }
+  `);
+  const mods = ast.body[0].modifiers;
+  assert.equal(mods[0].virtual, true);
+  assert.equal(mods[1].virtual, true);
+  assert.equal(mods[1].override, true);
+});

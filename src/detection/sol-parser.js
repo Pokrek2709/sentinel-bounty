@@ -893,24 +893,33 @@ class Parser {
     // `override` (optionally with a base list, as on
     // functions) may follow the parameter list, before
     // `;` or the body. (Round 156, G-04a:
-    // PositionManager.sol:156,162.)
+    // PositionManager.sol:156,162.) `virtual` may also
+    // appear, in either order. (Round 217:
+    // FiatTokenCeloV2_2.sol `modifier onlyFeeCaller()
+    // virtual`.)
     let override = false;
-    if (this.at('override')) {
-      this.next();
-      override = true;
-      if (this.at('(')) this.skipParens();
+    let virtual = false;
+    for (;;) {
+      if (this.at('override')) {
+        this.next();
+        override = true;
+        if (this.at('(')) this.skipParens();
+      } else if (this.at('virtual')) {
+        this.next();
+        virtual = true;
+      } else break;
     }
     if (this.at(';')) {
       this.next();
       return {
         type: 'ModifierDefinition', name: name.name, params, body: null,
-        override, line: start.line, column: start.column,
+        override, virtual, line: start.line, column: start.column,
       };
     }
     const body = this.parseBlock();
     return {
       type: 'ModifierDefinition', name: name.name, params, body,
-      override, line: start.line, column: start.column,
+      override, virtual, line: start.line, column: start.column,
     };
   }
 
@@ -1580,7 +1589,12 @@ class Parser {
     }
     if (token.type === 'string') {
       this.next();
-      return { type: 'Literal', value: token.value, kind: 'string', line: token.line, column: token.column };
+      // Adjacent string literals concatenate in Solidity
+      // (`"a" "b"` is one literal). (Round 217:
+      // BatchPayment.sol witness type string.)
+      let value = token.value;
+      while (this.peek().type === 'string') value += this.next().value;
+      return { type: 'Literal', value, kind: 'string', line: token.line, column: token.column };
     }
     if (token.type === 'name') {
       if (token.value === 'true' || token.value === 'false') {
