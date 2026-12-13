@@ -111,6 +111,8 @@ def _run_nim_draft(args):
     cmd = [sys.executable, NIM_DRAFT, "draft",
            "--finding-file", args.finding_file,
            "--variants", str(args.variants)]
+    if args.max_tokens is not None:
+        cmd += ["--max-tokens", str(args.max_tokens)]
     if args.mock_response:
         cmd += ["--mock-response", args.mock_response]
     elif args.nim_draft:
@@ -135,6 +137,9 @@ def main(argv=None):
     ap.add_argument("--finding-file", required=True,
                     help="JSON: title, severity, description, evidence?")
     ap.add_argument("--variants", type=int, default=3)
+    ap.add_argument("--max-tokens", type=int, default=None,
+                    help="passed to nim_draft; default is nim_draft's "
+                         "own (reasoning models need headroom)")
     ap.add_argument("--annotation-out", default=None,
                     help="default: <draft>.variants.md")
     ap.add_argument("--nim-draft", action="store_true",

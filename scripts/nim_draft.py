@@ -47,6 +47,12 @@ CALL_TIMEOUT = 930  # helper socket timeout is 900s; give the process room
 MAX_DESCRIPTION_CHARS = 4000
 MAX_EVIDENCE_CHARS = 4000
 MAX_VARIANTS = 5
+# minimax-m3.1-flash spends completion tokens on reasoning before
+# emitting text: at the old 1024 default a 3-variant live call burned
+# 1023 reasoning tokens and returned finish_reason "length" with no
+# text at all (r208 smoke). 4096 leaves room for reasoning + the
+# small variants JSON.
+DEFAULT_MAX_TOKENS = 4096
 
 
 class NimDraftError(Exception):
@@ -270,7 +276,7 @@ def main():
     d.add_argument("--variants", type=int, default=3)
     d.add_argument("--model", default=DEFAULT_MODEL)
     d.add_argument("--temperature", type=float, default=0.7)
-    d.add_argument("--max-tokens", type=int, default=1024)
+    d.add_argument("--max-tokens", type=int, default=DEFAULT_MAX_TOKENS)
     d.add_argument("--nim-draft", action="store_true",
                    help="actually call the model. Without this flag "
                         "(default OFF) only the prompt is printed.")

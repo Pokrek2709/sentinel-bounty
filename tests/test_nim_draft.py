@@ -33,6 +33,15 @@ def run_cli(*argv):
                           capture_output=True, text=True, timeout=60)
 
 
+class TestDefaults(unittest.TestCase):
+    def test_default_max_tokens_leaves_reasoning_headroom(self):
+        # r208 live smoke: minimax-m3.1-flash burned 1023 reasoning
+        # tokens at the old 1024 default and returned no text
+        # (finish_reason "length"). The default must stay well above
+        # the reasoning spend plus the small variants JSON.
+        self.assertGreaterEqual(nim_draft.DEFAULT_MAX_TOKENS, 4096)
+
+
 class TestPromptAndValidation(unittest.TestCase):
     def test_prompt_carries_finding_and_no_invent_rule(self):
         prompt = nim_draft.build_prompt(FINDING, 3)

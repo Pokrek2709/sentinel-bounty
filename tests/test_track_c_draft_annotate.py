@@ -117,6 +117,35 @@ class TestMockLive(AnnotateCase):
         self.assertEqual(proc.returncode, 2)
 
 
+class TestMaxTokensPassthrough(AnnotateCase):
+    def test_max_tokens_forwarded_to_nim_draft(self):
+        # r208: the annotate helper must let the operator raise the
+        # token budget (reasoning models exhaust small defaults);
+        # without the flag nim_draft's own default applies.
+        import argparse
+        from unittest import mock
+        seen = {}
+
+        def fake_run(cmd, **kw):
+            seen["cmd"] = cmd
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout=json.dumps({"dry_run": True}),
+                stderr="")
+
+        base = dict(finding_file=self.finding, variants=3,
+                    mock_response=None, nim_draft=False)
+        with mock.patch.object(annotate.subprocess, "run", fake_run):
+            annotate._run_nim_draft(
+                argparse.Namespace(max_tokens=8192, **base))
+            self.assertIn("--max-tokens", seen["cmd"])
+            self.assertEqual(
+                seen["cmd"][seen["cmd"].index("--max-tokens") + 1],
+                "8192")
+            annotate._run_nim_draft(
+                argparse.Namespace(max_tokens=None, **base))
+            self.assertNotIn("--max-tokens", seen["cmd"])
+
+
 class TestScan(unittest.TestCase):
     def test_clean_variant_no_warnings(self):
         v = {"title": "Reentrancy in withdraw() drains twice",

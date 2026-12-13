@@ -62,6 +62,18 @@ Since round 198 both Python suites run under `npm test` through
 the `tests/python-scripts.test.js` wrapper (one Node test per
 Python module; a missing python3 is a hard failure, not a skip).
 
+Live smoke (round 208, synthetic finding only): the annotate
+helper end-to-end with `--nim-draft` wrote 3 clean variants to
+`<draft>.variants.md` in ~41 s, draft sha256 unchanged, no v2
+warnings, evidence pins and severity preserved, no invented
+facts. The first attempt exposed a real default bug: at the old
+`--max-tokens 1024` default, minimax-m3.1-flash spent 1,023
+completion tokens on reasoning and returned `finish_reason
+"length"` with no text (exit 2, nothing written, draft
+untouched — the failure path behaved as designed). The default
+is now 4,096 (`DEFAULT_MAX_TOKENS`), and the annotate helper
+forwards an operator `--max-tokens` override.
+
 ## Relation to the AI verifier
 
 `src/verification/ai-verifier.js` (round 117) annotates findings
