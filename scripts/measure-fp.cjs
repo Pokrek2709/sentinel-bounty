@@ -72,16 +72,38 @@
 // lets a rule prove a write safe); a bundled run that adds
 // a finding is a harness bug, and the comparison step in
 // the round report checks the after-set is a subset of the
-// before-set. Known gap, pinned: the Lido bundle is the 53
-// scope files only — `r145-fetched/lend/src/interfaces/` is
-// not in the set, so the cross-file `MarketParamsLib.id()`
-// resolution fails closed there and the four LidoLend
-// `_accrueInterest` findings stay open in the sweep even
-// though the same rule closes them on the complete clones
-// tree (see capability-report-r190.md). The r188/r189
-// sweeps were single-file; their counts are NOT directly
-// comparable to a bundled run — the report states both
-// numbers (single-file 22, bundled 21) with the reason.
+// before-set. The r188/r189 sweeps were single-file; their
+// counts are NOT directly comparable to a bundled run — the
+// report states both numbers (single-file 22, bundled 21)
+// with the reason.
+//
+// Bundle definition change (round 201, user-approved metric
+// decision): the bundle is no longer the swept set alone.
+// It also carries INTERFACE CONTEXT files — every
+// `interfaces/*.sol` under the target's source tree
+// (recursive, excluding mocks/test/node_modules), deduped
+// against the swept set — as record.files context only.
+// Context files are NOT swept: the swept set stays 118
+// files and invocations stay 118 x detectors, so only the
+// bundled detectors see more context. This closes the gap
+// pinned in round 190: the Lido bundle was the 53 scope
+// files only, `lend/src/interfaces/` was absent, the
+// cross-file `MarketParamsLib.id()` resolution failed
+// closed on the incomplete import graph, and the four
+// LidoLend `_accrueInterest` findings stayed open in the
+// sweep even though the same rule closes them on the
+// complete clones tree (capability-report-r190.md). The
+// Lido interface context comes from the complete clones
+// tree (`r145-clones/<repo>/src/**/interfaces/`); the 53
+// scope files in that tree are byte-identical to the
+// fetched scope copies (verified round 201), so the
+// context is the same source line as the swept set.
+// Comparability: FP counts from round 201 on use the
+// interface-context bundle; counts from rounds 190-200
+// used the swept-set-only bundle. The two definitions are
+// NOT directly comparable — round reports state both
+// numbers, and `--no-interface-context` reproduces the
+// legacy (round 190-200) bundle definition exactly.
 //
 // HONESTY: the numbers this script reports are FINDINGS, not
 // false positives. A finding on clean code is unjudged until a
@@ -98,6 +120,7 @@
 //   node scripts/measure-fp.cjs --out <path> [--fetched-root <dir>]
 //   node scripts/measure-fp.cjs --list-files [--fetched-root <dir>]
 //   node scripts/measure-fp.cjs --out <path> --detector <name>
+//   node scripts/measure-fp.cjs --out <path> --no-interface-context
 //   node scripts/measure-fp.cjs --help
 //
 // With no --out, the JSON goes to stdout and the table to stderr,
@@ -147,6 +170,43 @@ const USUAL_FILES = [
   'src/oracle/NAVProxyMPriceFeed.sol',
 ];
 
+// Interface-context bundle files (round 201, see the header):
+// per-target roots under the fetched root, searched
+// recursively for `interfaces/*.sol` (excluding mocks, test,
+// and node_modules directories). `relBase` is the directory
+// the display relpath is computed from, chosen so a context
+// file's '<target>/<rel>' name sits in the same namespace as
+// the swept files and relative imports resolve. Lido's
+// context comes from the complete clones tree because the
+// fetched scope tree holds only the 53 scope files; its
+// relpaths keep the '<repo>/src/...' scope form. SSV's
+// interfaces are already in the swept set (recursive
+// contracts/), so dedupe leaves it zero context files.
+const INTERFACE_CONTEXT_ROOTS = {
+  merkl: [{ dir: 'r127-fetched', relBase: 'r127-fetched' }],
+  aave: [{ dir: 'r131-fetched', relBase: 'r131-fetched' }],
+  ethena: [{ dir: 'r138-fetched', relBase: 'r138-fetched' }],
+  lido: [
+    { dir: 'r145-clones/lend/src', relBase: 'r145-clones' },
+    { dir: 'r145-clones/lend-markets/src', relBase: 'r145-clones' },
+    { dir: 'r145-clones/lend-irm/src', relBase: 'r145-clones' },
+  ],
+  usual: [{ dir: 'r140-fetched/usual-m/src', relBase: 'r140-fetched/usual-m' }],
+  ssv: [{ dir: 'r142-fetched/ssv/contracts', relBase: 'r142-fetched/ssv/contracts' }],
+};
+
+// Pinned interface-context counts (round 201), checked like
+// EXPECTED_COUNTS: a changed tree fails loudly instead of
+// silently sweeping under a different bundle definition.
+const EXPECTED_CONTEXT_COUNTS = {
+  merkl: 0,
+  aave: 0,
+  ethena: 0,
+  lido: 26,
+  usual: 6,
+  ssv: 0,
+};
+
 const DEFAULT_FETCHED_ROOT = path.resolve(__dirname, '..', '..', '..', 'sentinel-bounty');
 
 function fail(message) {
@@ -185,11 +245,55 @@ function listRecursiveSol(dir) {
   return found.sort();
 }
 
+// Collect one target's interface-context files (round 201):
+// every `interfaces/*.sol` under the target's context roots,
+// excluding mocks/test/node_modules, deduped against the
+// swept relpaths. Returns [{ rel, abs }] sorted by rel. A
+// missing context root fails loudly — sweeping under a
+// silently smaller bundle is exactly the round-190 gap this
+// definition change closes.
+function collectInterfaceContextFiles(fetchedRoot, targetName, sweptRels) {
+  const roots = INTERFACE_CONTEXT_ROOTS[targetName];
+  if (!roots) fail(`no interface-context roots defined for target ${targetName}.`);
+  const swept = new Set(sweptRels);
+  const found = new Map();
+  const skipDirs = new Set(['mocks', 'test', 'node_modules', '.git']);
+  for (const root of roots) {
+    const dir = path.join(fetchedRoot, root.dir);
+    const relBase = path.join(fetchedRoot, root.relBase);
+    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
+      fail(`target ${targetName}: interface-context root not found: ${dir}.`);
+    }
+    const walk = (current) => {
+      for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+        const full = path.join(current, entry.name);
+        if (entry.isDirectory()) {
+          if (!skipDirs.has(entry.name)) walk(full);
+        } else if (
+          entry.isFile()
+          && entry.name.endsWith('.sol')
+          && path.basename(path.dirname(full)) === 'interfaces'
+        ) {
+          const rel = path.relative(relBase, full).split(path.sep).join('/');
+          if (!swept.has(rel) && !found.has(rel)) found.set(rel, { rel, abs: full });
+        }
+      }
+    };
+    walk(dir);
+  }
+  return [...found.values()].sort((a, b) => a.rel.localeCompare(b.rel));
+}
+
 // Reconstruct the 118-file set from the fetched trees. Returns
-// { targets: { name: { dir, files: [{ rel, abs }] } }, total }.
-// Every target count is checked against EXPECTED_COUNTS and every
-// file is checked to exist; any mismatch throws.
-function reconstructFileSet(fetchedRoot) {
+// { targets: { name: { dir, files: [{ rel, abs }],
+// contextFiles: [{ rel, abs }] } }, total }. Every target
+// count is checked against EXPECTED_COUNTS, every context
+// count against EXPECTED_CONTEXT_COUNTS (unless
+// options.interfaceContext is false — the legacy round
+// 190-200 bundle definition, which carries no context), and
+// every file is checked to exist; any mismatch throws.
+function reconstructFileSet(fetchedRoot, options = {}) {
+  const interfaceContext = options.interfaceContext !== false;
   const targets = {};
 
   const addTarget = (name, dir, relPaths) => {
@@ -255,11 +359,28 @@ function reconstructFileSet(fetchedRoot) {
   }
   targets.ssv = { dir: ssvDir, files: ssvFiles };
 
+  // Interface-context bundle files (round 201). Collected
+  // after the swept set so dedupe can exclude files already
+  // swept (SSV). Legacy mode carries none, reproducing the
+  // round 190-200 bundle exactly.
+  for (const [name, target] of Object.entries(targets)) {
+    target.contextFiles = interfaceContext
+      ? collectInterfaceContextFiles(fetchedRoot, name, target.files.map((file) => file.rel))
+      : [];
+    if (interfaceContext && target.contextFiles.length !== EXPECTED_CONTEXT_COUNTS[name]) {
+      fail(
+        `target ${name}: reconstructed ${target.contextFiles.length} interface-context files, `
+        + `expected ${EXPECTED_CONTEXT_COUNTS[name]}. The fetched/clones tree changed or the `
+        + 'reconstruction is wrong; refusing to sweep under a different bundle definition.',
+      );
+    }
+  }
+
   const total = Object.values(targets).reduce((sum, target) => sum + target.files.length, 0);
   if (total !== EXPECTED_TOTAL) {
     fail(`reconstructed ${total} files, expected ${EXPECTED_TOTAL}. Refusing to sweep a wrong set.`);
   }
-  return { targets, total };
+  return { targets, total, interfaceContext };
 }
 
 // Detector names, parsed from the getDetector branches in
@@ -322,16 +443,26 @@ function measureFp(fileSet, detectors) {
     byDetector.set(detectorName, { detector: detectorName, invocations: 0, skipped: 0, findings: 0, errors: 0 });
   }
   for (const targetName of Object.keys(fileSet.targets)) {
-    byTarget.set(targetName, { target: targetName, files: fileSet.targets[targetName].files.length, invocations: 0, skipped: 0, findings: 0, errors: 0 });
+    byTarget.set(targetName, {
+      target: targetName,
+      files: fileSet.targets[targetName].files.length,
+      context_files: (fileSet.targets[targetName].contextFiles || []).length,
+      invocations: 0,
+      skipped: 0,
+      findings: 0,
+      errors: 0,
+    });
   }
 
   for (const [targetName, target] of Object.entries(fileSet.targets)) {
-    // The target's whole file set, read once, as the
-    // serializable `files` bundle for the index-consuming
-    // detectors. Filenames use the display form
-    // '<target>/<relpath>' so relative imports resolve
-    // inside the bundle exactly as they do on disk.
-    const bundle = target.files.map((file) => ({
+    // The target's whole file set plus its interface-context
+    // files (round 201), read once, as the serializable
+    // `files` bundle for the index-consuming detectors.
+    // Filenames use the display form '<target>/<relpath>' so
+    // relative imports resolve inside the bundle exactly as
+    // they do on disk. Context files ride in the bundle
+    // only; they are never swept themselves.
+    const bundle = [...target.files, ...(target.contextFiles || [])].map((file) => ({
       filename: `${targetName}/${file.rel}`,
       content: fs.readFileSync(file.abs, 'utf8'),
     }));
@@ -414,19 +545,31 @@ function measureFp(fileSet, detectors) {
     targets: Object.fromEntries(
       Object.entries(fileSet.targets).map(([name, target]) => [
         name,
-        { count: target.files.length, files: target.files.map((file) => `${name}/${file.rel}`) },
+        {
+          count: target.files.length,
+          files: target.files.map((file) => `${name}/${file.rel}`),
+          context_count: (target.contextFiles || []).length,
+          context_files: (target.contextFiles || []).map((file) => `${name}/${file.rel}`),
+        },
       ]),
     ),
     detectors: [...detectors.keys()].sort(),
-    // Methodology note (round 190): the two detectors in
+    // Methodology note (rounds 190/201): the detectors in
     // INDEX_CONSUMING_DETECTORS received the target's
-    // `files` bundle; the rest ran single-file. A bundled
-    // run is comparable to a single-file run only through
-    // the finding-id subset check (bundling suppresses,
-    // never adds).
+    // `files` bundle (swept set plus, since round 201,
+    // interface-context files); the rest ran single-file.
+    // A bundled run is comparable to a single-file run only
+    // through the finding-id subset check (bundling
+    // suppresses, never adds), and round-201 counts are not
+    // directly comparable to round 190-200 counts — the
+    // bundle definition changed (see the header).
     record_bundling: {
       bundled_detectors: [...INDEX_CONSUMING_DETECTORS].sort(),
-      note: 'solidity-access-control, solidity-rounding, and solidity-unprotected-initializer received record.files (the target file set); all other detectors ran single-file as before.',
+      interface_context: fileSet.interfaceContext !== false,
+      definition: fileSet.interfaceContext !== false
+        ? 'round-201: bundle = swept set + interfaces/*.sol context files (not swept)'
+        : 'legacy round 190-200: bundle = swept set only (--no-interface-context)',
+      note: 'solidity-access-control, solidity-rounding, and solidity-unprotected-initializer received record.files (the target file set plus interface-context files unless legacy mode); all other detectors ran single-file as before.',
     },
     totals: {
       files: fileSet.total,
@@ -454,12 +597,12 @@ function renderTable(result) {
   lines.push(`files ${result.totals.files} | detectors ${result.totals.detectors} | invocations ${result.totals.invocations} | skipped ${result.totals.skipped}`);
   lines.push(`findings ${result.totals.findings} | findings per 100 invocations ${result.findings_per_100_invocations === null ? 'n/a' : result.findings_per_100_invocations.toFixed(2)} (UNJUDGED — not an FP rate) | detector errors ${result.totals.detector_errors}`);
   if (result.record_bundling) {
-    lines.push(`record bundling: ${result.record_bundling.bundled_detectors.join(', ')} received record.files; all other detectors single-file.`);
+    lines.push(`record bundling: ${result.record_bundling.bundled_detectors.join(', ')} received record.files (${result.record_bundling.definition}); all other detectors single-file.`);
   }
   lines.push('');
   lines.push('per target:');
   for (const row of result.by_target) {
-    lines.push(`  ${row.target} files=${row.files} invocations=${row.invocations} skipped=${row.skipped} findings=${row.findings} errors=${row.errors}`);
+    lines.push(`  ${row.target} files=${row.files} context_files=${row.context_files} invocations=${row.invocations} skipped=${row.skipped} findings=${row.findings} errors=${row.errors}`);
   }
   lines.push('');
   lines.push('per detector (findings > 0, then zero-finding detectors):');
@@ -495,17 +638,22 @@ function renderFileList(fileSet) {
   for (const [name, target] of Object.entries(fileSet.targets)) {
     lines.push(`${name}: ${target.files.length} files (expected ${EXPECTED_COUNTS[name]})`);
     for (const file of target.files) lines.push(`  ${name}/${file.rel}`);
+    const contextFiles = target.contextFiles || [];
+    lines.push(`${name}: ${contextFiles.length} interface-context bundle files (expected ${EXPECTED_CONTEXT_COUNTS[name]}; not swept)`);
+    for (const file of contextFiles) lines.push(`  context ${name}/${file.rel}`);
   }
   lines.push(`total: ${fileSet.total} files (expected ${EXPECTED_TOTAL})`);
   return lines.join('\n') + '\n';
 }
 
 function parseArgs(argv) {
-  const args = { out: null, fetchedRoot: null, detector: null, listFiles: false, help: false };
+  const args = { out: null, fetchedRoot: null, detector: null, listFiles: false, help: false, interfaceContext: true };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--help' || arg === '-h') {
       args.help = true;
+    } else if (arg === '--no-interface-context') {
+      args.interfaceContext = false;
     } else if (arg === '--list-files') {
       args.listFiles = true;
     } else if (arg === '--out' || arg === '--fetched-root' || arg === '--detector') {
@@ -536,6 +684,7 @@ function usage() {
     + '  node scripts/measure-fp.cjs --out <path> [--fetched-root <dir>]\n'
     + '  node scripts/measure-fp.cjs --list-files [--fetched-root <dir>]\n'
     + '  node scripts/measure-fp.cjs --out <path> --detector <name>\n'
+    + '  node scripts/measure-fp.cjs --out <path> --no-interface-context\n'
     + '  node scripts/measure-fp.cjs --help\n'
     + '\n'
     + 'Runs every registered detector over the 118-file r153 clean-code set\n'
@@ -566,7 +715,7 @@ function main() {
     : DEFAULT_FETCHED_ROOT;
   let fileSet;
   try {
-    fileSet = reconstructFileSet(fetchedRoot);
+    fileSet = reconstructFileSet(fetchedRoot, { interfaceContext: args.interfaceContext });
     fileSet.fetchedRoot = fetchedRoot;
   } catch (error) {
     process.stderr.write(`${error.message}\n`);
@@ -625,4 +774,13 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { reconstructFileSet, discoverDetectors, measureFp, EXPECTED_TOTAL, EXPECTED_COUNTS };
+module.exports = {
+  reconstructFileSet,
+  collectInterfaceContextFiles,
+  discoverDetectors,
+  measureFp,
+  EXPECTED_TOTAL,
+  EXPECTED_COUNTS,
+  EXPECTED_CONTEXT_COUNTS,
+  INDEX_CONSUMING_DETECTORS,
+};

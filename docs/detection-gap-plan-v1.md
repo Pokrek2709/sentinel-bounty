@@ -1036,6 +1036,30 @@ or accept the 4 as the sweep's known residual) and the
 V10 coverage gaps above — tracked as the round-190
 follow-ups, not as a new gap number.
 
+**Round 201 — sweep-set gap CLOSED (bundle definition
+change, user-approved).** The FP harness bundle is now the
+swept set plus interface-context files: every
+`interfaces/*.sol` under the target's source tree
+(recursive, excluding mocks/test/node_modules), deduped
+against the swept set, carried in `record.files` only and
+never swept (118 files / 6,490 invocations unchanged).
+Lido context is 26 files from the complete clones tree
+(`r145-clones/<repo>/src/**/interfaces/`; its 53 scope
+files are byte-identical to the fetched scope copies),
+Usual 6, SSV 0 (already swept), Merkl/Aave/Ethena 0.
+Counts are pinned per target and a changed tree fails
+loudly. Measured: FP 15 under the legacy round 190-200
+bundle definition → 11 under the round-201 definition
+(exactly the four LidoLend `_accrueInterest` findings
+removed, after-set a strict subset, 0 added; the legacy
+definition reproduces 15 exactly via
+`--no-interface-context`). **Comparability warning:**
+round-201 FP counts are NOT directly comparable to
+round 190-200 counts — the bundle definition changed;
+reports state both numbers. What stays open from F-01:
+only the V10 coverage gaps above (`-=` writes, write
+directly in the entry, fixture 39).
+
 ### F-02 — Guard-set-before-call reentrancy (deferred, round 178)
 
 **Evidence.** `CrossDomainMessenger.relayMessage`

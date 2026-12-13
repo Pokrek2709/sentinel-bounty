@@ -2583,3 +2583,77 @@ library Lib {
 }`);
   assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
 });
+
+// Round 201 — interface-context bundle controls. The FP
+// sweep bundle now carries interfaces/*.sol context files;
+// these pin that context only helps through real import
+// resolution, never by blanket suppression.
+test('access-control: V10 — bundle without the interface file stays flagged (round 201)', () => {
+  const result = detect({
+    content: V10_LEND_CROSS_FILE,
+    filename: 'Lend.sol',
+    files: [
+      { filename: 'MarketParamsLib.sol', content: V10_MARKET_PARAMS_LIB },
+      { filename: 'Lend.sol', content: V10_LEND_CROSS_FILE },
+    ],
+    language: 'solidity',
+    ...IDS,
+  });
+  assert.equal(result.findings.length, 1, JSON.stringify(result.findings));
+  assert.equal(result.findings[0].evidence[0].function, 'supply');
+});
+
+test('access-control: V10 — an unimported interface file proves nothing (round 201)', () => {
+  // The struct definition is in the bundle but under a name
+  // nothing imports; the IMorpho.sol import stays unresolved
+  // and resolution fails closed.
+  const result = detect({
+    content: V10_LEND_CROSS_FILE,
+    filename: 'Lend.sol',
+    files: [
+      { filename: 'IOther.sol', content: V10_IMORPHO },
+      { filename: 'MarketParamsLib.sol', content: V10_MARKET_PARAMS_LIB },
+      { filename: 'Lend.sol', content: V10_LEND_CROSS_FILE },
+    ],
+    language: 'solidity',
+    ...IDS,
+  });
+  assert.equal(result.findings.length, 1, JSON.stringify(result.findings));
+  assert.equal(result.findings[0].evidence[0].function, 'supply');
+});
+
+test('access-control: interface-declared function with unguarded implementation stays flagged (round 201)', () => {
+  const impl = `import { ILend } from "./ILend.sol";
+contract Lend is ILend {
+    address public owner;
+    function setOwner(address next) external { owner = next; }
+}`;
+  const result = detect({
+    content: impl,
+    filename: 'Lend.sol',
+    files: [
+      { filename: 'ILend.sol', content: 'interface ILend { function setOwner(address next) external; }' },
+      { filename: 'Lend.sol', content: impl },
+    ],
+    language: 'solidity',
+    ...IDS,
+  });
+  assert.equal(result.findings.length, 1, JSON.stringify(result.findings));
+  assert.match(result.findings[0].title, /setOwner/);
+});
+
+test('access-control: unguarded setter stays flagged with interfaces in the bundle (round 201)', () => {
+  const setter = 'contract C { address public owner; function setOwner(address next) external { owner = next; } }';
+  const result = detect({
+    content: setter,
+    filename: 'C.sol',
+    files: [
+      { filename: 'IMorpho.sol', content: V10_IMORPHO },
+      { filename: 'C.sol', content: setter },
+    ],
+    language: 'solidity',
+    ...IDS,
+  });
+  assert.equal(result.findings.length, 1, JSON.stringify(result.findings));
+  assert.match(result.findings[0].title, /setOwner/);
+});
