@@ -454,3 +454,25 @@ test('oracle-staleness-underflow: unchecked block does not crash the analysis (r
   assert.equal(result.findings.length, 0);
   assert.equal(result.skipped, 0);
 });
+
+test('oracle-staleness-underflow: cross-contract callee does not crash the analysis (round 214)', () => {
+  // Regression: resolveCall falls back to same-file
+  // functions in other contracts, which have no summary
+  // in this contract's analysis; 24 Circle module files
+  // crashed with "Cannot read properties of undefined
+  // (reading 'subtractsParamFromNow')". The callee is
+  // treated as an unknown call: no crash, no finding.
+  const result = run(`contract Helper {
+  function age(uint256 t) internal view returns (uint256) { return block.timestamp - t; }
+}
+contract Main {
+  AggregatorV3Interface feed;
+  function check() external view returns (uint256) {
+    (,,, uint256 updatedAt,) = feed.latestRoundData();
+    return age(updatedAt);
+  }
+}`);
+  assert.equal(result.findings.length, 0);
+  assert.equal(result.skipped, 0);
+  assert.deepEqual(result.errors, []);
+});

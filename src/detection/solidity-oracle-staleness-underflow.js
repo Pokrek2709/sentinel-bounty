@@ -717,9 +717,13 @@ class FunctionAnalysis {
     if (node.callee && node.callee.type === 'MemberExpression') {
       this.evalExpr(node.callee.object, env);
     }
-    if (!callee) {
-      // Unknown call: the result may carry an argument's
-      // value (SafeCast.toUint256(updatedAt) and friends),
+    const summary = callee ? this.ctx.summaries.get(callee) : null;
+    if (!callee || !summary) {
+      // Unknown call (including a same-file callee in
+      // another contract, which has no summary in this
+      // contract's analysis — r214 Circle module files):
+      // the result may carry an argument's value
+      // (SafeCast.toUint256(updatedAt) and friends),
       // but exact-now certainty does not survive it.
       let merged = cleanTaint();
       for (const taint of argTaints) merged = mergeTaint(merged, taint);
@@ -727,7 +731,6 @@ class FunctionAnalysis {
       return merged;
     }
 
-    const summary = this.ctx.summaries.get(callee);
     // Passing an unchecked feed timestamp into a
     // parameter the callee subtracts from
     // block.timestamp: feed taint is a finding at the

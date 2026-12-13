@@ -403,3 +403,25 @@ test('oracle-zero-answer: unchecked block does not crash the analysis (round 209
   assert.equal(result.findings.length, 0);
   assert.equal(result.skipped, 0);
 });
+
+test('oracle-zero-answer: cross-contract callee does not crash the analysis (round 214)', () => {
+  // Regression: resolveCall falls back to same-file
+  // functions in other contracts, which have no summary
+  // in this contract's analysis; 24 Circle module files
+  // crashed with "Cannot read properties of undefined
+  // (reading 'dividesByParam')". The callee is treated
+  // as an unknown call: no crash, no finding claimed.
+  const result = run(`contract Helper {
+  function divide(uint256 a, uint256 b) internal pure returns (uint256) { return a / b; }
+}
+contract Main {
+  AggregatorV3Interface feed;
+  function price() external view returns (uint256) {
+    (, int256 answer,,,) = feed.latestRoundData();
+    return divide(1e18, uint256(answer));
+  }
+}`);
+  assert.equal(result.findings.length, 0);
+  assert.equal(result.skipped, 0);
+  assert.deepEqual(result.errors, []);
+});
