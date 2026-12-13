@@ -1,4 +1,4 @@
-# Detection: Solidity flash-loan balance-repayment v1 (Round 209)
+# Detection: Solidity flash-loan balance-repayment v1 (Round 209; ERC20 analogue round 210)
 
 Fifty-eighth real detector, TWENTY-SECOND Solidity
 detector: `solidity-flash-loan-balance-repayment` runs a
@@ -98,6 +98,59 @@ Suppressions, each pinned by a test:
   deposit (not permissionless) or on the loan (the
   attacker cannot borrow) — silent.
 
+## The ERC20 analogue (round 210)
+
+The same conjunction with a token bound across the
+three legs; the finding carries `variant: 'erc20'`
+and the token expression in evidence. No corpus
+label carries a verified ERC20 side-entrance case,
+so none is invented — the shape is pinned by
+synthetic fixtures in the detector tests.
+
+1. **Crediting deposit.** An entry function (no
+   access modifier) pulls the token in
+   (`transferFrom`/`safeTransferFrom` to
+   `address(this)`, member or `SafeERC20` library
+   form, directly or through one internal helper)
+   and credits the mapping by the pulled amount
+   under a `msg.sender` or caller-chosen key.
+   Crediting the measured balance delta around the
+   pull (`received = balanceOf(this) - before`)
+   also counts: it credits the same claimable
+   amount the borrower deposited, so it does not
+   break the conjunction. Share accounting does
+   not form the leg: a deposit that mints shares
+   (`_mint`, the ERC4626 shape) or credits a
+   computed share amount is not a claimable 1:1
+   credit and stays silent.
+2. **Claimable withdraw.** A different entry reads
+   the same mapping and pays the token out
+   (`transfer`/`safeTransfer`).
+3. **Balance-verified loan.** An entry with no
+   access modifier snapshots
+   `token.balanceOf(address(this))` into a local,
+   transfers the principal out, calls the borrower
+   back (an external member call that is not a
+   token method and not a library call), and guards
+   a revert on the raw token balance being back at
+   or above the snapshot (if-revert/require,
+   mirrored, `+ fee` term). A loan with no borrower
+   callback has no re-entry point and does not
+   count.
+
+Token binding: a token expression resolves to a
+state-variable key (through a cast such as
+`IERC20(tokenAddress)` or a local alias) or to a
+caller-chosen parameter. State-variable tokens
+must be the same in all three legs — a deposit or
+withdraw in a different token forms no conjunction
+and stays silent. A parameter token binds to the
+other legs' token, because the attacker passes the
+pool's token to every entry. The round-209
+suppressions apply unchanged: pull repayment in
+the loan function, a shared reentrancy guard, and
+access control on deposit or loan.
+
 ## Measured impact (round 209)
 
 - Corpus: `dvd-side-entrance` caught at
@@ -120,12 +173,33 @@ Suppressions, each pinned by a test:
   before the callback, strict-equality guard, and the
   five remaining F-04 corpus files.
 
+## Measured impact (round 210, ERC20 analogue)
+
+- Corpus unchanged: recall 40/40 (100%, 0 missed),
+  no-detector 5, unknown 0; the ETH side-entrance
+  catch is pinned by the round-209 tests, which
+  still pass unchanged.
+- FP sweep (round-201 bundle definition): 118 files,
+  59 detectors, 6,962 invocations, 11 findings —
+  identical finding_id set to the pre-change
+  baseline; the ERC20 form adds zero findings on the
+  audited-clean sweep.
+- ERC20 controls pinned silent: balance check
+  without a crediting deposit, deposit ledger
+  without a balance-verified loan, pull repayment,
+  a different token in deposit/withdraw or in
+  withdraw alone, share accounting (share mint and
+  computed share credit), shared reentrancy guard
+  (loan-only guard still flags), access-controlled
+  deposit or loan, no withdraw path, guard before
+  the callback, and a loan with no borrower
+  callback. Pinned flagging: the plain shape,
+  require form with fee, one-hop helper deposit,
+  `safeTransfer` forms, cast token, parameter token
+  binding, and measured-delta credit.
+
 ## Not modeled
 
-- The ERC20 analogue: snapshot
-  `token.balanceOf(address(this))`, deposit crediting
-  after `transferFrom`, token withdraw. Same flaw
-  class, not claimed.
 - Loan logic in an internal helper behind an entry
   wrapper; a deposit credit more than one internal
   hop from the payable entry; a withdraw that pays
@@ -137,6 +211,11 @@ Suppressions, each pinned by a test:
   to verify out of band.
 - A balance guard whose snapshot is stored in state
   rather than a local.
+- ERC20 token expressions that are neither a state
+  variable, a cast of one, a local alias, nor a
+  parameter (for example `config.token`), and a
+  per-token claimable mapping
+  (`mapping(address => mapping(address => uint))`).
 
 A finding is a candidate for manual review — the same
 posture as every detector in this repo: a precise,

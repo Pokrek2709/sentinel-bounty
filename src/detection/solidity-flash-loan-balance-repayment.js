@@ -1,22 +1,31 @@
 // Solidity flash-loan balance-repayment detector
-// (round 209, F-04): flags a native-ETH flash loan
-// whose repayment is verified only by the contract's
-// raw ETH balance — snapshot `address(this).balance`,
-// hand ETH to a borrower callback, then revert unless
-// the balance is back — in a contract that ALSO lets
-// anyone `deposit()` ETH into a claimable internal
-// balance (`balances[msg.sender] += msg.value`) and
-// later withdraw it. The borrower repays the loan by
-// depositing the borrowed ETH: the balance check
-// passes, the deposit credits the borrower's internal
-// balance, and the borrower withdraws the same ETH a
-// second time, draining the pool (the
+// (round 209, F-04; ERC20 analogue round 210): flags
+// a flash loan whose repayment is verified only by
+// the contract's raw balance — snapshot
+// `address(this).balance` (native ETH) or
+// `token.balanceOf(address(this))` (ERC20, round
+// 210), hand the funds to a borrower callback, then
+// revert unless the balance is back — in a contract
+// that ALSO lets anyone `deposit()` into a claimable
+// internal balance (`balances[msg.sender] +=
+// msg.value`, or the ERC20 form crediting the amount
+// pulled in by `transferFrom`) and later withdraw
+// it. The borrower repays the loan by depositing the
+// borrowed funds: the balance check passes, the
+// deposit credits the borrower's internal balance,
+// and the borrower withdraws the same funds a second
+// time, draining the pool (the
 // SideEntranceLenderPool shape, Damn Vulnerable DeFi).
 // Neither half is the flaw alone: a balance check is
 // an ordinary guard, and a deposit/withdraw ledger is
 // ordinary accounting. The flaw is the CONJUNCTION —
 // repayment measured in raw balance while the same
-// ETH can re-enter as a credited deposit.
+// funds can re-enter as a credited deposit. For the
+// ERC20 form the token must be proven the same in
+// all three legs: state-variable tokens must match
+// exactly, while a caller-chosen token parameter
+// binds to the other legs' token (the attacker
+// passes the pool's token to every entry).
 // CWE-841 (Improper Enforcement of Behavioral
 // Workflow): the loan workflow enforces "balance
 // restored" instead of "loan repaid", and the deposit
@@ -68,12 +77,28 @@
 //      the loan and the deposit also suppresses it:
 //      the deposit cannot run inside the callback.
 //
-// One finding per balance-verified loan site.
+// One finding per balance-verified loan site. The
+// ERC20 form (round 210) mirrors the three parts
+// with the token bound across legs: deposit pulls
+// the token in (`transferFrom`/`safeTransferFrom`
+// to `address(this)`) and credits the mapping by
+// the pulled amount — or by the measured balance
+// delta around the pull, which credits the same
+// claimable amount and does not break the
+// conjunction — withdraw pays the token out
+// (`transfer`/`safeTransfer`), and the loan
+// snapshots `token.balanceOf(address(this))`,
+// transfers the principal out, calls the borrower
+// back, and guards on the raw token balance. Share
+// accounting does not form the deposit leg: a
+// deposit that mints shares (`_mint`) or credits a
+// computed share amount instead of the pulled token
+// amount is not a claimable 1:1 credit (the
+// ERC4626 shape stays silent; its flash lender also
+// pulls repayment, which suppresses).
 //
-// NOT modeled (pinned by tests, see the doc): the
-// ERC20 analogue (snapshot `token.balanceOf(address(
-// this))`, deposit crediting after `transferFrom`);
-// loan logic in an internal helper behind an entry
+// NOT modeled (pinned by tests, see the doc): loan
+// logic in an internal helper behind an entry
 // wrapper; a deposit credit more than one internal
 // hop from the payable entry; a withdraw that pays
 // out through an internal helper; a state-bool lock
@@ -110,19 +135,26 @@ const ETH_SEND_NAMES = new Set(['transfer', 'send', 'safeTransferETH']);
 
 const IMPACT = 'The borrower can repay the flash loan by depositing the borrowed ETH back into the pool: the raw-balance repayment check passes, the deposit credits the borrower\'s internal balance, and the borrower then withdraws the same ETH a second time. Repeating this drains every wei the pool holds, including other depositors\' funds, in a single transaction.';
 const REMEDIATION = 'Verify repayment by pulling the loan amount (plus fee) from the borrower with transferFrom, or by tracking the amount owed in accounting that a deposit cannot satisfy — never by the raw contract balance alone while a deposit path credits claimable balances. If the balance check must stay, block deposits during the loan callback (a reentrancy guard shared by the loan and the deposit) so borrowed ETH cannot re-enter as a credited deposit.';
+const IMPACT_ERC20 = 'The borrower can repay the flash loan by depositing the borrowed tokens back into the pool: the raw token-balance repayment check passes, the deposit credits the borrower\'s internal balance, and the borrower then withdraws the same tokens a second time. Repeating this drains every token the pool holds, including other depositors\' funds, in a single transaction.';
+const REMEDIATION_ERC20 = 'Verify repayment by pulling the loan amount (plus fee) from the borrower with transferFrom (the ERC3156 shape), or by tracking the amount owed in accounting that a deposit cannot satisfy — never by the raw token balance alone while a deposit path credits claimable balances. If the balance check must stay, block deposits during the loan callback (a reentrancy guard shared by the loan and the deposit) so borrowed tokens cannot re-enter as a credited deposit.';
 
-function makeFinding({ guard, loanFunction, depositFunction, withdrawFunction, mappingName, contractName }) {
+function makeFinding({ guard, loanFunction, depositFunction, withdrawFunction, mappingName, contractName, variant, tokenText }) {
   const line = guard.line;
   const column = guard.column;
   const where = `line ${line}, column ${column}`;
-  const notes = `function ${loanFunction} in contract ${contractName} verifies flash-loan repayment by raw balance at ${guard.text}, while ${depositFunction} credits ${mappingName} by msg.value and ${withdrawFunction} pays it back out`;
+  const erc20 = variant === 'erc20';
+  const notes = erc20
+    ? `function ${loanFunction} in contract ${contractName} verifies flash-loan repayment by raw token balance at ${guard.text}, while ${depositFunction} credits ${mappingName} by the deposited ${tokenText} amount and ${withdrawFunction} pays it back out`
+    : `function ${loanFunction} in contract ${contractName} verifies flash-loan repayment by raw balance at ${guard.text}, while ${depositFunction} credits ${mappingName} by msg.value and ${withdrawFunction} pays it back out`;
   return {
     finding_id: findingIdFor(DETECTOR_NAME, guard.text, line, column, 'flash-loan-balance-repayment'),
     title: `Flash-loan repayment verified by raw balance in ${loanFunction}`,
     vulnerability_type: 'flash-loan balance repayment with crediting deposit',
-    description: `Function ${loanFunction} in contract ${contractName} snapshots address(this).balance, hands ETH to a borrower callback, and reverts unless the raw balance is restored (${guard.text}) — while ${depositFunction} credits the claimable internal balance ${mappingName} by msg.value and ${withdrawFunction} pays it out, so the borrower can repay by depositing and withdraw the same ETH again.`,
-    impact: IMPACT,
-    remediation: REMEDIATION,
+    description: erc20
+      ? `Function ${loanFunction} in contract ${contractName} snapshots ${tokenText}.balanceOf(address(this)), hands tokens to a borrower callback, and reverts unless the raw token balance is restored (${guard.text}) — while ${depositFunction} credits the claimable internal balance ${mappingName} by the deposited token amount and ${withdrawFunction} pays it out, so the borrower can repay by depositing and withdraw the same tokens again.`
+      : `Function ${loanFunction} in contract ${contractName} snapshots address(this).balance, hands ETH to a borrower callback, and reverts unless the raw balance is restored (${guard.text}) — while ${depositFunction} credits the claimable internal balance ${mappingName} by msg.value and ${withdrawFunction} pays it out, so the borrower can repay by depositing and withdraw the same ETH again.`,
+    impact: erc20 ? IMPACT_ERC20 : IMPACT,
+    remediation: erc20 ? REMEDIATION_ERC20 : REMEDIATION,
     severity: 'high',
     cwe_id: 'CWE-841',
     steps_to_reproduce: [
@@ -134,6 +166,8 @@ function makeFinding({ guard, loanFunction, depositFunction, withdrawFunction, m
     evidence: [{
       type: 'ast-expression',
       kind: 'flash-loan-balance-repayment',
+      variant: erc20 ? 'erc20' : 'eth',
+      ...(erc20 ? { token: tokenText } : {}),
       function: loanFunction,
       contract: contractName,
       line,
@@ -335,20 +369,24 @@ function consequentReverts(node) {
 // Which side of a comparison is the raw balance, and
 // does the other side mention a snapshot local?
 // Returns 'balance-left' | 'balance-right' | null.
-function balanceComparisonSides(node, snapshotLocals) {
+// `isBalance` recognizes the raw-balance expression:
+// `address(this).balance` for ETH, or
+// `token.balanceOf(address(this))` for one bound
+// token in the ERC20 form (round 210).
+function balanceComparisonSides(node, snapshotLocals, isBalance = isOwnBalance) {
   if (!node || node.type !== 'BinaryExpression') return null;
   const mentionsSnapshot = (side) => subtreeContains(side, (current) => current.type === 'Identifier'
     && snapshotLocals.has(current.name));
-  if (isOwnBalance(node.left) && mentionsSnapshot(node.right)) return 'balance-left';
-  if (isOwnBalance(node.right) && mentionsSnapshot(node.left)) return 'balance-right';
+  if (isBalance(node.left) && mentionsSnapshot(node.right)) return 'balance-left';
+  if (isBalance(node.right) && mentionsSnapshot(node.left)) return 'balance-right';
   return null;
 }
 
 // A revert guard proving "balance restored": the
 // comparison, read as the revert condition (if-test)
 // or as the required condition (require argument).
-function isRepaymentGuard(node, snapshotLocals, kind) {
-  const sides = balanceComparisonSides(node, snapshotLocals);
+function isRepaymentGuard(node, snapshotLocals, kind, isBalance = isOwnBalance) {
+  const sides = balanceComparisonSides(node, snapshotLocals, isBalance);
   if (!sides) return false;
   const op = node.operator;
   // Normalize to balance OP snapshot.
@@ -437,6 +475,485 @@ function findLoanSites(contract) {
   return sites;
 }
 
+// --- ERC20 form (round 210) ---------------------------------------------
+//
+// The same conjunction with a token bound across the
+// three legs. A token expression resolves to a key:
+// `state:<name>` for a state variable (through a
+// cast or a local alias), or `param` for a
+// caller-chosen parameter — the attacker passes the
+// pool's token to every entry, so a parameter binds
+// to the other legs' token, while two different
+// state-variable tokens never form the conjunction.
+
+const TOKEN_METHODS = new Set([
+  'transfer', 'transferFrom', 'balanceOf', 'approve', 'allowance',
+  'safeTransfer', 'safeTransferFrom',
+]);
+
+function functionContext(contract, fn) {
+  return {
+    stateVars: new Set((contract.stateVars || []).map((v) => v && v.name).filter(Boolean)),
+    params: paramNames(fn),
+    aliases: new Map(),
+  };
+}
+
+function tokenKeyOf(node, ctx) {
+  if (!node) return null;
+  if (node.type === 'Identifier') {
+    if (ctx.aliases.has(node.name)) return ctx.aliases.get(node.name);
+    if (ctx.params.has(node.name)) return 'param';
+    if (ctx.stateVars.has(node.name)) return `state:${node.name}`;
+    return null;
+  }
+  // Cast to a contract/interface type: IERC20(x),
+  // IDVTToken(x). Numeric/address casts are lowercase
+  // and never reach here as a token.
+  if (node.type === 'CallExpression' && node.callee
+    && node.callee.type === 'Identifier' && /^[A-Z]/.test(node.callee.name)
+    && (node.arguments || []).length === 1) {
+    return tokenKeyOf(node.arguments[0], ctx);
+  }
+  return null;
+}
+
+// Local aliases bound to a token expression
+// (`IERC20 t = token;`). A name bound to two
+// different keys is ambiguous and resolves to null.
+function collectAliases(fn, ctx) {
+  for (let pass = 0; pass < 2; pass += 1) {
+    walkExpression(fn.body, (node) => {
+      const bind = (name, value) => {
+        if (!name || !value) return;
+        const key = tokenKeyOf(value, ctx);
+        if (!key) return;
+        if (ctx.aliases.has(name) && ctx.aliases.get(name) !== key) {
+          ctx.aliases.set(name, null);
+        } else if (!ctx.aliases.has(name)) {
+          ctx.aliases.set(name, key);
+        }
+      };
+      if (node.type === 'VariableDeclarationStatement') {
+        for (const declaration of node.declarations || []) {
+          if (declaration) bind(declaration.name, declaration.initialValue);
+        }
+        if (node.initialValue) {
+          for (const declaration of node.declarations || []) {
+            if (declaration) bind(declaration.name, node.initialValue);
+          }
+        }
+      }
+      if (node.type === 'AssignmentExpression' && node.operator === '='
+        && node.left && node.left.type === 'Identifier') {
+        bind(node.left.name, node.right);
+      }
+    });
+  }
+  return ctx;
+}
+
+function contextFor(contract, fn) {
+  return collectAliases(fn, functionContext(contract, fn));
+}
+
+// A token method call, normalized:
+// { method: 'transfer'|'transferFrom'|'balanceOf'|...,
+//   tokenKey, tokenText, args }
+// Member form `token.safeTransferFrom(from, to, amt)`
+// and library form `SafeERC20.safeTransferFrom(token,
+// from, to, amt)` both normalize to transferFrom
+// with args [from, to, amount].
+function tokenCall(node, ctx) {
+  if (!node || node.type !== 'CallExpression' || !node.callee
+    || node.callee.type !== 'MemberExpression' || node.callee.computed) return null;
+  const method = memberName(node.callee);
+  if (!method || !TOKEN_METHODS.has(method)) return null;
+  const normalized = method === 'safeTransfer' ? 'transfer'
+    : method === 'safeTransferFrom' ? 'transferFrom' : method;
+  const object = node.callee.object;
+  const objectKey = tokenKeyOf(object, ctx);
+  if (objectKey) {
+    return {
+      method: normalized, tokenKey: objectKey,
+      tokenText: renderExpression(object), args: node.arguments || [],
+    };
+  }
+  // Library form: SafeERC20.safeTransfer(token, ...)
+  if (object && object.type === 'Identifier' && /SafeERC20/.test(object.name)
+    && (node.arguments || []).length > 0) {
+    const key = tokenKeyOf(node.arguments[0], ctx);
+    if (key) {
+      return {
+        method: normalized, tokenKey: key,
+        tokenText: renderExpression(node.arguments[0]),
+        args: node.arguments.slice(1),
+      };
+    }
+  }
+  return null;
+}
+
+// `token.balanceOf(address(this))` — returns the
+// token key, or null.
+function ownTokenBalanceKey(node, ctx) {
+  const call = tokenCall(node, ctx);
+  if (!call || call.method !== 'balanceOf') return null;
+  return isAddressThis(call.args[0]) ? call.tokenKey : null;
+}
+
+// Token keys form one conjunction when every
+// state-variable key is the same token; parameter
+// keys bind freely.
+function tokensCompatible(keys) {
+  const stateKeys = new Set(keys.filter((key) => key && key.startsWith('state:')));
+  return stateKeys.size <= 1;
+}
+
+// Substitute helper parameters with caller arguments
+// (one level) for amount/key identity checks.
+function substitute(node, subst) {
+  if (!node || typeof node !== 'object') return node;
+  if (node.type === 'Identifier' && subst.has(node.name)) return subst.get(node.name);
+  return node;
+}
+
+function substitutedRender(node, subst) {
+  if (!node) return '';
+  if (node.type === 'Identifier' && subst.has(node.name)) {
+    return renderExpression(subst.get(node.name));
+  }
+  return renderExpression(node);
+}
+
+// Balance-snapshot locals in one function:
+// name -> tokenKey for `x = token.balanceOf(address(this))`.
+function tokenSnapshotLocals(fn, ctx) {
+  const snapshots = new Map();
+  walkExpression(fn.body, (node) => {
+    const bind = (name, value) => {
+      if (!name || !value) return;
+      const key = ownTokenBalanceKey(value, ctx);
+      if (key) snapshots.set(name, key);
+    };
+    if (node.type === 'VariableDeclarationStatement') {
+      for (const declaration of node.declarations || []) {
+        if (declaration) bind(declaration.name, declaration.initialValue);
+      }
+      if (node.initialValue) {
+        for (const declaration of node.declarations || []) {
+          if (declaration) bind(declaration.name, node.initialValue);
+        }
+      }
+    }
+    if (node.type === 'AssignmentExpression' && node.operator === '='
+      && node.left && node.left.type === 'Identifier') {
+      bind(node.left.name, node.right);
+    }
+  });
+  return snapshots;
+}
+
+// Is this credit amount the measured balance delta
+// (`after - before`, or a local bound to it) of one
+// token's own balance? Returns the token key or null.
+// A delta credit still credits the claimable amount
+// the borrower deposited, so it does not break the
+// conjunction; share accounting (crediting a
+// computed share amount) never reaches here because
+// the credited amount is neither the pulled amount
+// nor a raw balance delta.
+function deltaCreditTokenKey(amountNode, fn, ctx, snapshots) {
+  let node = amountNode;
+  if (node && node.type === 'Identifier') {
+    let bound = null;
+    walkExpression(fn.body, (current) => {
+      if (current.type === 'VariableDeclarationStatement') {
+        for (const declaration of current.declarations || []) {
+          if (declaration && declaration.name === node.name && declaration.initialValue) {
+            bound = declaration.initialValue;
+          }
+        }
+      }
+      if (current.type === 'AssignmentExpression' && current.operator === '='
+        && current.left && current.left.type === 'Identifier'
+        && current.left.name === node.name) {
+        bound = current.right;
+      }
+    });
+    node = bound;
+  }
+  if (!node || node.type !== 'BinaryExpression' || node.operator !== '-') return null;
+  const sideKey = (side) => {
+    if (!side) return null;
+    if (side.type === 'Identifier') return snapshots.get(side.name) || null;
+    return ownTokenBalanceKey(side, ctx);
+  };
+  const leftKey = sideKey(node.left);
+  const rightKey = sideKey(node.right);
+  return leftKey && leftKey === rightKey ? leftKey : null;
+}
+
+// ERC20 crediting deposits: [{ mappingName, depositFn,
+// entryFn, tokenKey, tokenText }]. The entry (or one
+// internal helper it calls) pulls the token in with
+// transferFrom to address(this) and credits the
+// mapping by the pulled amount (or the measured
+// delta) under a msg.sender / caller-chosen key.
+function findErc20CreditingDeposits(contract, mappingNames) {
+  const deposits = [];
+  const functions = contract.functions || [];
+  for (const fn of functions) {
+    if (!isEntry(fn) || hasAccessModifier(fn)) continue;
+    const entryParams = paramNames(fn);
+    const scopes = [{ scopeFn: fn, subst: new Map() }];
+    walkExpression(fn.body, (node) => {
+      if (node.type !== 'CallExpression') return;
+      const name = callName(node);
+      if (!name) return;
+      const helper = functions.find((f) => f.name === name && f !== fn && f.body
+        && f.visibility !== 'external' && f.visibility !== 'public');
+      if (!helper) return;
+      const subst = new Map();
+      (helper.params || []).forEach((param, index) => {
+        if (param && param.name && (node.arguments || [])[index]) {
+          subst.set(param.name, node.arguments[index]);
+        }
+      });
+      scopes.push({ scopeFn: helper, subst });
+    });
+
+    // Pull-ins across the entry and its one-hop helpers,
+    // amounts rendered in entry terms.
+    const pullIns = [];
+    for (const scope of scopes) {
+      const ctx = contextFor(contract, scope.scopeFn);
+      walkExpression(scope.scopeFn.body, (node) => {
+        const call = tokenCall(node, ctx);
+        if (!call || call.method !== 'transferFrom') return;
+        if (!isAddressThis(call.args[1])) return;
+        const from = substitute(call.args[0], scope.subst);
+        const fromOk = isMsgSender(from)
+          || (from && from.type === 'Identifier' && entryParams.has(from.name));
+        if (!fromOk) return;
+        pullIns.push({
+          tokenKey: call.tokenKey,
+          tokenText: call.tokenText,
+          amountRender: substitutedRender(call.args[2], scope.subst),
+        });
+      });
+    }
+    if (pullIns.length === 0) continue;
+
+    for (const scope of scopes) {
+      const ctx = contextFor(contract, scope.scopeFn);
+      const snapshots = tokenSnapshotLocals(scope.scopeFn, ctx);
+      for (const credit of creditAssignments(scope.scopeFn, mappingNames)) {
+        const keyNode = substitute(credit.keyNode, scope.subst);
+        const keyOk = isMsgSender(keyNode)
+          || (keyNode && keyNode.type === 'Identifier' && entryParams.has(keyNode.name));
+        if (!keyOk) continue;
+        const amountRender = substitutedRender(credit.amountNode, scope.subst);
+        const deltaKey = deltaCreditTokenKey(credit.amountNode, scope.scopeFn, ctx, snapshots);
+        for (const pullIn of pullIns) {
+          const amountMatches = amountRender !== '' && amountRender === pullIn.amountRender;
+          const deltaMatches = deltaKey !== null
+            && tokensCompatible([deltaKey, pullIn.tokenKey]);
+          if (!amountMatches && !deltaMatches) continue;
+          deposits.push({
+            mappingName: credit.mappingName,
+            depositFn: scope.scopeFn,
+            entryFn: fn,
+            tokenKey: pullIn.tokenKey,
+            tokenText: pullIn.tokenText,
+          });
+        }
+      }
+    }
+  }
+  return deposits;
+}
+
+// ERC20 claimable withdraws: entry functions (other
+// than the deposit entry) that read the mapping and
+// pay a token out. Returns [{ fn, tokenKey }].
+function findErc20Withdraws(contract, mappingName, depositEntryFn) {
+  const withdraws = [];
+  for (const fn of contract.functions || []) {
+    if (!isEntry(fn) || fn === depositEntryFn) continue;
+    const ctx = contextFor(contract, fn);
+    let readsMapping = false;
+    const payOuts = [];
+    walkExpression(fn.body, (node) => {
+      if (isMappingRead(node, mappingName)) readsMapping = true;
+      const call = tokenCall(node, ctx);
+      if (call && call.method === 'transfer') payOuts.push(call.tokenKey);
+    });
+    if (readsMapping) {
+      for (const tokenKey of payOuts) withdraws.push({ fn, tokenKey });
+    }
+  }
+  return withdraws;
+}
+
+// Is this call a borrower callback? An external
+// member call that is not a token method and not a
+// library call: `IReceiver(msg.sender).onFlashLoan()`,
+// `receiver.execute()`, `msg.sender.call(...)`.
+function isCallbackCall(node, ctx) {
+  if (!node || node.type !== 'CallExpression' || !node.callee
+    || node.callee.type !== 'MemberExpression' || node.callee.computed) return false;
+  const name = memberName(node.callee);
+  if (!name || TOKEN_METHODS.has(name)) return false;
+  const object = node.callee.object;
+  if (!object) return false;
+  if (object.type === 'CallExpression') return true; // cast target
+  if (object.type === 'MemberExpression') {
+    // msg.sender.call(...) and kin; msg/block/tx
+    // property reads are not callbacks by themselves,
+    // the member call on them is.
+    return true;
+  }
+  if (object.type === 'Identifier') {
+    if (object.name === 'msg' || object.name === 'block' || object.name === 'tx') return false;
+    // A capitalized identifier that is neither a
+    // parameter nor a state variable nor a local alias
+    // is a library/type name (Math.mulDiv), not a
+    // borrower.
+    if (/^[A-Z]/.test(object.name)
+      && !ctx.params.has(object.name)
+      && !ctx.stateVars.has(object.name)
+      && !ctx.aliases.has(object.name)) return false;
+    return true;
+  }
+  return false;
+}
+
+function findErc20LoanSites(contract) {
+  const sites = [];
+  for (const fn of contract.functions || []) {
+    if (!isEntry(fn) || hasAccessModifier(fn)) continue;
+    const ctx = contextFor(contract, fn);
+    const order = orderIndex(fn.body);
+
+    // Snapshot locals per token key.
+    const snapshots = new Map(); // name -> { tokenKey, order, tokenText }
+    walkExpression(fn.body, (node) => {
+      const bind = (name, value, atNode) => {
+        if (!name || !value) return;
+        const key = ownTokenBalanceKey(value, ctx);
+        if (key) {
+          snapshots.set(name, {
+            tokenKey: key,
+            order: order.get(atNode),
+            tokenText: renderExpression(value.callee.object),
+          });
+        }
+      };
+      if (node.type === 'VariableDeclarationStatement') {
+        for (const declaration of node.declarations || []) {
+          if (declaration) bind(declaration.name, declaration.initialValue, node);
+        }
+        if (node.initialValue) {
+          for (const declaration of node.declarations || []) {
+            if (declaration) bind(declaration.name, node.initialValue, node);
+          }
+        }
+      }
+      if (node.type === 'AssignmentExpression' && node.operator === '='
+        && node.left && node.left.type === 'Identifier') {
+        bind(node.left.name, node.right, node);
+      }
+    });
+    if (snapshots.size === 0) continue;
+
+    // Pull repayment suppresses: the loan is repaid by
+    // transferFrom into the pool (ERC3156/Aave), not
+    // by raw balance.
+    let pullRepayment = false;
+    walkExpression(fn.body, (node) => {
+      const call = tokenCall(node, ctx);
+      if (call && call.method === 'transferFrom' && isAddressThis(call.args[1])) {
+        pullRepayment = true;
+      }
+    });
+    if (pullRepayment) continue;
+
+    // Group snapshot locals by token key; each token
+    // is its own loan site candidate.
+    const byToken = new Map();
+    for (const [name, snapshot] of snapshots) {
+      if (!byToken.has(snapshot.tokenKey)) byToken.set(snapshot.tokenKey, []);
+      byToken.get(snapshot.tokenKey).push({ name, ...snapshot });
+    }
+
+    for (const [tokenKey, tokenSnapshots] of byToken) {
+      const snapshotLocals = new Set(tokenSnapshots.map((s) => s.name));
+      const firstSnapshot = Math.min(...tokenSnapshots.map((s) => s.order));
+      const isBalance = (node) => ownTokenBalanceKey(node, ctx) === tokenKey;
+
+      // Principal out + borrower callback, both after
+      // the snapshot.
+      let principalOrder = null;
+      let callbackOrder = null;
+      walkExpression(fn.body, (node) => {
+        if (node.type !== 'CallExpression') return;
+        const at = order.get(node);
+        if (at === undefined || at <= firstSnapshot) return;
+        const call = tokenCall(node, ctx);
+        if (call && call.method === 'transfer'
+          && tokensCompatible([call.tokenKey, tokenKey])) {
+          if (principalOrder === null || at < principalOrder) principalOrder = at;
+          return;
+        }
+        if (isCallbackCall(node, ctx)
+          && (callbackOrder === null || at < callbackOrder)) {
+          callbackOrder = at;
+        }
+      });
+      if (principalOrder === null || callbackOrder === null) continue;
+      const afterCallback = Math.max(principalOrder, callbackOrder);
+
+      const guards = [];
+      walkExpression(fn.body, (node) => {
+        if (node.type === 'IfStatement' && consequentReverts(node.consequent)) {
+          walkExpression(node.test, (current) => {
+            if (isRepaymentGuard(current, snapshotLocals, 'if-revert', isBalance)
+              && order.get(current) > afterCallback) guards.push(current);
+          });
+        }
+        if (node.type === 'CallExpression' && callName(node) === 'require') {
+          walkExpression((node.arguments || [])[0], (current) => {
+            if (isRepaymentGuard(current, snapshotLocals, 'require', isBalance)
+              && order.get(current) > afterCallback) guards.push(current);
+          });
+        }
+      });
+      for (const guard of guards) {
+        sites.push({
+          loanFn: fn,
+          guard,
+          tokenKey,
+          tokenText: tokenSnapshots[0].tokenText,
+        });
+      }
+    }
+  }
+  return sites;
+}
+
+// A reentrancy guard shared by loan and deposit
+// blocks the deposit inside the callback.
+function sharedReentrancyGuard(loanFn, deposit) {
+  const loanGuards = modifierNames(loanFn)
+    .filter((name) => REENTRANCY_MODIFIER.test(name));
+  const depositGuards = new Set([
+    ...modifierNames(deposit.entryFn),
+    ...modifierNames(deposit.depositFn),
+  ].filter((name) => REENTRANCY_MODIFIER.test(name)));
+  return loanGuards.some((name) => depositGuards.has(name));
+}
+
 // --- contract analysis ---------------------------------------------------
 
 function analyzeContract(contract) {
@@ -445,24 +962,15 @@ function analyzeContract(contract) {
     .map((v) => v.name));
   if (mappingNames.size === 0) return [];
 
-  const deposits = findCreditingDeposits(contract, mappingNames);
-  if (deposits.length === 0) return [];
-  const loanSites = findLoanSites(contract);
-  if (loanSites.length === 0) return [];
-
   const findings = [];
+
+  // Native-ETH form (round 209).
+  const deposits = findCreditingDeposits(contract, mappingNames);
+  const loanSites = deposits.length > 0 ? findLoanSites(contract) : [];
   for (const site of loanSites) {
     for (const deposit of deposits) {
       if (deposit.entryFn === site.loanFn) continue;
-      // A reentrancy guard shared by loan and deposit
-      // blocks the deposit inside the callback.
-      const loanGuards = modifierNames(site.loanFn)
-        .filter((name) => REENTRANCY_MODIFIER.test(name));
-      const depositGuards = new Set([
-        ...modifierNames(deposit.entryFn),
-        ...modifierNames(deposit.depositFn),
-      ].filter((name) => REENTRANCY_MODIFIER.test(name)));
-      if (loanGuards.some((name) => depositGuards.has(name))) continue;
+      if (sharedReentrancyGuard(site.loanFn, deposit)) continue;
       const withdraws = findWithdraws(contract, deposit.mappingName, deposit.entryFn)
         .filter((fn) => fn !== site.loanFn);
       if (withdraws.length === 0) continue;
@@ -477,6 +985,38 @@ function analyzeContract(contract) {
         withdrawFunction: withdraws[0].name,
         mappingName: deposit.mappingName,
         contractName: contract.name,
+        variant: 'eth',
+      }));
+      break; // one finding per loan site
+    }
+  }
+
+  // ERC20 form (round 210): the token must be proven
+  // the same across deposit, withdraw, and loan.
+  const erc20Deposits = findErc20CreditingDeposits(contract, mappingNames);
+  const erc20LoanSites = erc20Deposits.length > 0 ? findErc20LoanSites(contract) : [];
+  for (const site of erc20LoanSites) {
+    for (const deposit of erc20Deposits) {
+      if (deposit.entryFn === site.loanFn) continue;
+      if (!tokensCompatible([site.tokenKey, deposit.tokenKey])) continue;
+      if (sharedReentrancyGuard(site.loanFn, deposit)) continue;
+      const withdraws = findErc20Withdraws(contract, deposit.mappingName, deposit.entryFn)
+        .filter((w) => w.fn !== site.loanFn
+          && tokensCompatible([site.tokenKey, deposit.tokenKey, w.tokenKey]));
+      if (withdraws.length === 0) continue;
+      findings.push(makeFinding({
+        guard: {
+          text: renderExpression(site.guard),
+          line: site.guard.line,
+          column: site.guard.column,
+        },
+        loanFunction: site.loanFn.name,
+        depositFunction: deposit.entryFn.name,
+        withdrawFunction: withdraws[0].fn.name,
+        mappingName: deposit.mappingName,
+        contractName: contract.name,
+        variant: 'erc20',
+        tokenText: site.tokenText || deposit.tokenText,
       }));
       break; // one finding per loan site
     }
