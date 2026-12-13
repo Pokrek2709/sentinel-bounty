@@ -33,7 +33,8 @@ python3 scripts/nim_draft.py draft --finding-file finding.json
 # live: generate 3 variants (default) for human review
 python3 scripts/nim_draft.py draft --finding-file finding.json --nim-draft
 
-# offline tests
+# offline tests (also run by `npm test` via
+# tests/python-scripts.test.js since round 198)
 python3 -m unittest tests.test_nim_draft -v
 ```
 
@@ -57,6 +58,9 @@ report automatically, and pre-submit checklist item 13 requires
 the annotation to be reviewed and discarded by a human before
 submit. Offline tests: `tests/test_track_c_draft_annotate.py`
 (5 tests, mock-response; default-OFF byte-identical asserted).
+Since round 198 both Python suites run under `npm test` through
+the `tests/python-scripts.test.js` wrapper (one Node test per
+Python module; a missing python3 is a hard failure, not a skip).
 
 ## Relation to the AI verifier
 

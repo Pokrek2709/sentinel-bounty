@@ -1,5 +1,6 @@
 # Dependencies and test output
 node_modules/
+__pycache__/
 coverage/
 .nyc_output/
 
