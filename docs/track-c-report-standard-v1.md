@@ -202,6 +202,28 @@ Before any report leaves, the coordinator ticks each item:
 12. [ ] Errored invocations listed apart (count + cause per
     invocation), or zero invocations errored. No "0 findings"
     claim stands while any invocation errored unlisted.
+13. [ ] Variant annotations reviewed and discarded: if
+    `scripts/track_c_draft_annotate.py` was run while drafting,
+    its `<draft>.variants.md` annotation file has been read by a
+    human, any adopted wording rewritten and re-pinned by hand,
+    and the annotation file deleted. No variant text, and no
+    mention of the annotation step, appears in the report. If
+    the tool was not run, this item is ticked as not applicable.
+
+## Optional drafting aid (round 197)
+
+While drafting, the operator MAY run
+`scripts/track_c_draft_annotate.py --draft <draft.md>
+--finding-file <finding.json>` for alternative title/summary/
+impact phrasings of one confirmed finding. Default OFF: without
+`--nim-draft` it only prints the prompt it would send and writes
+nothing. With `--nim-draft` the variants land in a separate
+`<draft>.variants.md` annotation file — never in the draft, which
+the tool never modifies (sha256 checked before/after) — flagged
+against this standard's banned phrases and no-AI-mention rule.
+Variants are advisory: adopted wording is rewritten and re-pinned
+by hand, the annotation is deleted, and checklist item 13 records
+that this happened. Nothing about the aid appears in the report.
 
 ## When there is no confirmed finding
 

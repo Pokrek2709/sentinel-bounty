@@ -42,6 +42,22 @@ Description/evidence are capped at 4,000 chars each; variants cap
 at 5. `--mock-response FILE` replaces the helper call with a canned
 reply for tests.
 
+## Track C integration (round 197)
+
+`scripts/track_c_draft_annotate.py` wires this tool into the
+manual Track C draft flow (`docs/track-c-report-standard-v1.md`):
+given `--draft <draft.md>` and `--finding-file <finding.json>`, the
+default run is the same dry-run (prompt printed, nothing written,
+draft untouched — sha256 verified before/after in every mode).
+With `--nim-draft`, variants are written to a separate
+`<draft>.variants.md` annotation file, scanned against the v2
+banned-phrase list and no-AI-mention rule, with warnings inline.
+The draft itself is never modified, variants never enter the
+report automatically, and pre-submit checklist item 13 requires
+the annotation to be reviewed and discarded by a human before
+submit. Offline tests: `tests/test_track_c_draft_annotate.py`
+(5 tests, mock-response; default-OFF byte-identical asserted).
+
 ## Relation to the AI verifier
 
 `src/verification/ai-verifier.js` (round 117) annotates findings

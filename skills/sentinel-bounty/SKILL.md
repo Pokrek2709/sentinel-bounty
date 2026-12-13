@@ -101,7 +101,7 @@ attached per finding with `--verifier stub|<path>` (`sentinel report --verifier 
 `docs/report-diff-v1.md`, `docs/report-jsonl-v1.md`,
 `docs/report-validate-v1.md`, `docs/report-merge-v1.md`,
 `docs/report-anonymize-v1.md`, `docs/report-split-v1.md`,
-`docs/report-render-v1.md`, `docs/ai-verdict-v1.md`, `docs/reporting-v1.md`,
+`docs/report-render-v1.md`, `docs/ai-verdict-v1.md`, `docs/nim-draft-v1.md`, `docs/reporting-v1.md`,
 `docs/report-templates-v1.md`, `docs/report-filter-v1.md`,
 `docs/report-stats-v1.md`, `docs/report-helpers-export-v1.md`,
 `docs/report-generated-at-helper-v1.md`, `docs/policies-f6-v1.md`, `docs/policy-versioning-v1.md`, and `docs/cvss-vector-v1.md`.
