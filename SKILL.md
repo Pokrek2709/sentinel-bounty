@@ -173,3 +173,5 @@ Adapting this contract to an agent platform is documented in
 `docs/adapt-to-agent.md`; removing the installed skill is documented
 in `docs/uninstall-restore.md`. Neither document changes this
 contract.
+
+The Web2 capability foundation (round 220) — finding-class taxonomy, safe hunting method, per-program prerequisites, synthetic hunting corpus, and offline evidence/checklist helpers, with no live hunting yet — is `docs/web2-capability-v1.md`; its executable per-class checklist, report standard, and 13-item pre-submit gate are `docs/web2-hunting-checklist-v1.md`.

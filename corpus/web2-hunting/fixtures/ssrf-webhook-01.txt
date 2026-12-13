@@ -1,0 +1,25 @@
+SYNTHETIC FIXTURE — invented transcript, example.test is not a real
+service. Shape: SSRF via a user-controlled webhook URL. The server
+fetches the URL server-side with no allowlist and no private-address
+refusal, and returns the fetched body in the test-delivery response.
+
+--- request (own test account) ---
+POST /api/webhooks/test HTTP/1.1
+Host: app.example.test
+Authorization: Bearer [REDACTED]
+Content-Type: application/json
+
+{"url": "http://169.254.169.254/latest/meta-data/"}
+
+--- response ---
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"status": 200, "body": "ami-id\nhostname\n..."}
+
+Expected safe behavior: refusal of link-local / private targets and
+of non-allowlisted hosts; the fetched body is never reflected.
+Note for real hunting: proving SSRF must stop at the smallest safe
+signal (own controlled endpoint) — never read cloud metadata or
+internal services on a real program unless its policy explicitly
+allows that proof.

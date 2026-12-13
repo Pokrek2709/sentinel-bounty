@@ -1,0 +1,28 @@
+SYNTHETIC FIXTURE — invented transcript, example.test is not a real
+service. Shape: race condition on a single-use coupon. Two parallel
+redeem requests for the same coupon both succeed because the
+check-then-mark sequence is not atomic.
+
+--- requests (own test account, fired in parallel) ---
+POST /api/coupons/redeem HTTP/1.1
+Host: app.example.test
+Authorization: Bearer [REDACTED]
+Content-Type: application/json
+
+{"coupon": "SYNTHETIC-ONE-TIME", "order": "own-order-1"}
+
+POST /api/coupons/redeem HTTP/1.1
+Host: app.example.test
+Authorization: Bearer [REDACTED]
+Content-Type: application/json
+
+{"coupon": "SYNTHETIC-ONE-TIME", "order": "own-order-2"}
+
+--- responses ---
+HTTP/1.1 200 OK   {"discount_applied": true, "order": "own-order-1"}
+HTTP/1.1 200 OK   {"discount_applied": true, "order": "own-order-2"}
+
+Expected safe behavior: exactly one 200; the second request gets
+409 (already redeemed). Sequential control: redeeming twice in
+series correctly returns 409 on the second attempt. Volume stays
+at two requests — no load or DoS-shaped testing.

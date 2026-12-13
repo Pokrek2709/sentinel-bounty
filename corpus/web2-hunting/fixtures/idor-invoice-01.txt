@@ -1,0 +1,19 @@
+SYNTHETIC FIXTURE — invented transcript, example.test is not a real
+service. Shape: IDOR / broken object-level authorization. Account A
+(own test account) reads account B's invoice by changing the object
+id; the server checks authentication but not ownership.
+
+--- request (account A session) ---
+GET /api/invoices/1002 HTTP/1.1
+Host: app.example.test
+Authorization: Bearer [REDACTED]
+
+--- response ---
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"id": 1002, "owner": "account-b", "amount": "10.00", "currency": "USD"}
+
+Expected safe behavior: 403 or 404, because invoice 1002 belongs to
+account B. Control: GET /api/invoices/1001 (account A's own invoice)
+returns 200 with owner "account-a".

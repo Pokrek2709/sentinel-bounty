@@ -1,0 +1,121 @@
+'use strict';
+
+// Web2 hunting kit (round 220): offline helpers only — evidence
+// redaction, pre-submit checklist validation, corpus-label
+// validation, and integrity of the synthetic Web2 hunting corpus.
+// No network, no target interaction.
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const {
+  FINDING_CLASSES,
+  CHECKLIST_ITEMS,
+  redactEvidence,
+  validateChecklist,
+  validateCorpusLabel,
+} = require('../src/web2/hunting-kit');
+
+const CORPUS_DIR = path.resolve(__dirname, '..', 'corpus', 'web2-hunting');
+
+test('redactEvidence strips secret headers and keeps the rest', () => {
+  const input = [
+    'GET /api/invoices/1002 HTTP/1.1',
+    'Host: app.example.test',
+    'Authorization: Bearer abc.def.ghi',
+    'Cookie: session=xyz',
+    'X-Api-Key: hunter2',
+  ].join('\n');
+  const out = redactEvidence(input);
+  assert.match(out, /Authorization: \[REDACTED\]/);
+  assert.match(out, /Cookie: \[REDACTED\]/);
+  assert.match(out, /X-Api-Key: \[REDACTED\]/);
+  assert.match(out, /Host: app\.example\.test/);
+  assert.doesNotMatch(out, /hunter2|abc\.def|session=xyz/);
+});
+
+test('redactEvidence strips JSON and form secret fields', () => {
+  const json = '{"username":"own-test","password":"p@ss","amount":"5.00"}';
+  const outJson = redactEvidence(json);
+  assert.match(outJson, /"password":"\[REDACTED\]"/);
+  assert.match(outJson, /"amount":"5\.00"/);
+  assert.doesNotMatch(outJson, /p@ss/);
+
+  const form = 'POST /login\n\nusername=own-test&password=p@ss&next=/home';
+  const outForm = redactEvidence(form);
+  assert.match(outForm, /password=\[REDACTED\]/);
+  assert.match(outForm, /next=\/home/);
+  assert.doesNotMatch(outForm, /p@ss/);
+});
+
+test('redactEvidence strips JWT-shaped and long-hex secrets', () => {
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart';
+  const hex = 'a'.repeat(64);
+  const out = redactEvidence(`token seen: ${jwt} and key ${hex} end`);
+  assert.doesNotMatch(out, /eyJhbGci/);
+  assert.doesNotMatch(out, new RegExp(hex));
+  assert.match(out, /token seen: \[REDACTED\] and key \[REDACTED\] end/);
+});
+
+test('redactEvidence rejects non-strings', () => {
+  assert.throws(() => redactEvidence(null), TypeError);
+  assert.throws(() => redactEvidence(42), TypeError);
+});
+
+test('validateChecklist passes only when every item is true', () => {
+  const full = Object.fromEntries(CHECKLIST_ITEMS.map((i) => [i, true]));
+  assert.deepEqual(validateChecklist(full), { ok: true, missing: [], failed: [] });
+
+  const oneFalse = { ...full, 'duplicate-search-recorded': false };
+  const result = validateChecklist(oneFalse);
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.failed, ['duplicate-search-recorded']);
+  assert.deepEqual(result.missing, []);
+
+  const empty = validateChecklist({});
+  assert.equal(empty.ok, false);
+  assert.deepEqual(empty.missing, [...CHECKLIST_ITEMS]);
+});
+
+test('validateCorpusLabel enforces class, synthetic flag, provenance', () => {
+  const good = {
+    id: 'x-01',
+    class: 'idor-access-control',
+    file: 'fixtures/x-01.txt',
+    flaw: 'shape',
+    synthetic: true,
+    'label-source': 'synthetic fixture',
+  };
+  assert.deepEqual(validateCorpusLabel(good), { ok: true, errors: [] });
+
+  const badClass = validateCorpusLabel({ ...good, class: 'nope' });
+  assert.equal(badClass.ok, false);
+
+  const realNoProvenance = validateCorpusLabel({ ...good, synthetic: false });
+  assert.equal(realNoProvenance.ok, false);
+  assert.match(realNoProvenance.errors.join(' '), /provenance/);
+
+  const escape = validateCorpusLabel({ ...good, file: '../labels.json' });
+  assert.equal(escape.ok, false);
+});
+
+test('synthetic Web2 hunting corpus is internally consistent', () => {
+  const labels = JSON.parse(
+    fs.readFileSync(path.join(CORPUS_DIR, 'labels.json'), 'utf8'),
+  );
+  assert.ok(labels.length >= 6, 'corpus holds at least six labels');
+  const ids = new Set();
+  for (const label of labels) {
+    const { ok, errors } = validateCorpusLabel(label);
+    assert.ok(ok, `${label.id}: ${errors.join('; ')}`);
+    assert.equal(label.synthetic, true, `${label.id} must be labeled synthetic`);
+    assert.ok(FINDING_CLASSES.includes(label.class), label.id);
+    assert.ok(!ids.has(label.id), `duplicate id ${label.id}`);
+    ids.add(label.id);
+    const fixture = fs.readFileSync(path.join(CORPUS_DIR, label.file), 'utf8');
+    assert.match(fixture, /SYNTHETIC FIXTURE/, label.id);
+    assert.match(fixture, /example\.test/, label.id);
+  }
+});

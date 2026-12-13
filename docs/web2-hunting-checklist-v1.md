@@ -1,0 +1,167 @@
+# Web2 hunting checklist v1 (round 220)
+
+Executable companion to `docs/web2-capability-v1.md`. One pass per
+program, per class. The spirit mirrors the Track C standard
+(`docs/track-c-report-standard-v1.md`): evidence pinned, severity
+quoted from the program, reproduction verbatim-followable, a
+"Not checked" section, no mention of AI or tools in the report,
+and a pre-submit gate where failing one item means no submit.
+
+## 1. Pre-flight (before any test request)
+
+- [ ] Program page read live today: scope assets, out-of-scope
+      list, reward bands, submit channel.
+- [ ] Enroll/registration done if the program requires it, for
+      every testing account.
+- [ ] Safe-harbor wording recorded verbatim; if absent or weak,
+      the round's risk decision is the user's, made explicitly.
+- [ ] Automated-tools / AI-assistance rule recorded verbatim.
+- [ ] Blackout windows checked — no testing inside one, findings
+      from one are ineligible anyway.
+- [ ] Kill switch checked (`active: false`); scope registered
+      where the wrapper requires it.
+- [ ] Two own test accounts created (A and B), seeded with own
+      data; no third-party data or funds in any planned proof.
+- [ ] Rate/volume budget written down from the program's limits,
+      or manual pace if none are stated.
+
+## 2. Per-class checks
+
+For each class: what to check, what evidence to capture, and the
+bar for calling it a finding. A control request (the safe
+behavior) is captured alongside every proof request.
+
+### auth-session
+- Check: session rotation at login and at privilege change;
+  logout actually invalidates; password-reset tokens single-use,
+  expiring, bound to the account; session cookie flags
+  (HttpOnly, Secure, SameSite).
+- Evidence: Set-Cookie headers before/after login (redacted),
+  replay of the old session id against own account.
+- Finding bar: a pre-login or logged-out session id still
+  authenticates as the own test account.
+
+### idor-access-control
+- Check: every object id in URLs/bodies (read, update, delete)
+  swapped between account A and B; function-level checks on
+  admin/privileged endpoints with a plain account.
+- Evidence: A-session request for B's object + response, plus
+  the control (A's own object, and B's object with B's session).
+- Finding bar: A reads or mutates B's object. Stop at one object;
+  never enumerate other users' ids.
+
+### ssrf
+- Check: URL-fetching features (webhooks, import-from-URL,
+  preview) against an own controlled endpoint; redirect
+  handling; scheme restrictions.
+- Evidence: own endpoint's log of the server-side fetch, the
+  request that triggered it.
+- Finding bar: server fetches the own endpoint. Internal-address
+  proof only if the program policy explicitly allows it; never
+  read cloud metadata as a first proof.
+
+### injection
+- Check: search/filter/sort parameters, JSON fields reaching
+  queries or shells or templates.
+- Evidence: boolean or time differential on own seeded rows,
+  both branches captured.
+- Finding bar: differential proves interpretation, not literal
+  handling. No extraction, no schema enumeration, no stacked
+  queries.
+
+### xss
+- Check: reflected parameters, stored fields rendered to other
+  views, DOM sinks; context-appropriate encoding.
+- Evidence: payload executing in the own account's page
+  (screenshot or DOM proof), stored vs reflected noted.
+- Finding bar: script executes in a victim context the program
+  counts (not self-XSS only, unless the program pays for it).
+
+### business-logic-funds
+- Check: negative/zero amounts, price and quantity tampering,
+  currency/rounding edges, coupon/referral/points reuse,
+  withdraw-before-deposit-settles ordering.
+- Evidence: balances of both own accounts before/after, the
+  exact request, the control with a valid amount.
+- Finding bar: value created, duplicated, or moved contrary to
+  the stated rules, between own accounts only.
+
+### race-condition
+- Check: single-use redeem, balance-limited withdraw/transfer,
+  limit counters — two parallel requests, then a sequential
+  control.
+- Evidence: both responses, final state, sequential control
+  showing the guard works in series.
+- Finding bar: both parallel requests succeed where one must
+  fail. Two requests is the proof; no burst tooling.
+
+### file-upload-path
+- Check: extension/content-type validation, stored filename
+  handling, path traversal in download/delete parameters.
+- Evidence: own harmless marker file accepted and reachable, or
+  traversal response limited to a known harmless file.
+- Finding bar: executable/active content stored and served, or
+  files outside the intended directory readable. Never upload a
+  working shell to a real program.
+
+### info-disclosure
+- Check: verbose errors/stack traces, exposed config or backup
+  paths the program lists in scope, predictable ids leaking
+  other objects' existence.
+- Evidence: minimal sample response, redacted; one sample, not a
+  harvest.
+- Finding bar: information the program's policy treats as
+  sensitive, beyond what the UI already shows the own account.
+
+### rate-limit-abuse
+- Check: login, OTP, password-reset, and expensive endpoints
+  for throttling/lockout.
+- Evidence: small counted burst with timestamps, stopped as
+  soon as absence of throttling is proven.
+- Finding bar: no throttling where the program's own policy or
+  severity table expects it. Never credential-stuff; own
+  account only.
+
+## 3. Report standard (Web2)
+
+- Title states class + asset + impact in one line.
+- Severity quotes the program's own band definition verbatim,
+  with the reward range as published.
+- Evidence pins: redacted request/response pairs
+  (`redactEvidence`, then eyeballed), account roles labeled
+  (A/B, both ours), timestamps, control requests included.
+- Reproduction: numbered steps a triager can follow verbatim
+  with two fresh accounts; no step depends on our session.
+- Impact: what an attacker gains, bounded by what was actually
+  proven — no extrapolated worst case presented as fact.
+- Duplicate check: searches performed are listed (program
+  disclosures, changelog, known-issue pages) with dates.
+- Verdict per observation: confirmed finding, conditional, or
+  killed by evidence — observations never silently dropped.
+- "Not checked" section: classes/assets not tested and why.
+- No mention of AI, models, or tools. Prose per finding stays
+  under 600 words, as in Track C.
+
+## 4. Pre-submit gate
+
+Validated in code by `validateChecklist`
+(`src/web2/hunting-kit.js`); every item true or no submit:
+
+1. `scope-verified-live` — asset in scope on the live page.
+2. `own-accounts-only` — proof used only our test accounts.
+3. `no-third-party-data-or-funds` — nothing of another user's
+   was read, moved, or altered.
+4. `rate-and-volume-within-policy` — budget respected.
+5. `evidence-pinned-and-redacted` — pins captured and redacted.
+6. `reproduction-verbatim-followable` — triager can replay it.
+7. `severity-quotes-program-band` — band quoted verbatim.
+8. `duplicate-search-recorded` — searches listed with dates.
+9. `verdict-stated` — confirmed/conditional/killed, explicitly.
+10. `not-checked-section-present` — gaps named.
+11. `no-ai-or-tool-mention` — report is tool-silent.
+12. `automated-tools-rule-checked` — method complied.
+13. `blackout-and-enroll-checked` — tested outside blackout,
+    enrolled where required.
+
+Submit itself still needs the user's word, and any fee-charging
+submit needs it separately, exactly as in Track C.

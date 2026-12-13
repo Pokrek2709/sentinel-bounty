@@ -1,0 +1,22 @@
+SYNTHETIC FIXTURE — invented transcript, example.test is not a real
+service. Shape: business-logic funds flaw. A transfer endpoint
+accepts a negative amount and credits the sender instead of
+debiting, because validation checks only that the amount parses.
+
+--- request (own test account A -> own test account B) ---
+POST /api/transfer HTTP/1.1
+Host: app.example.test
+Authorization: Bearer [REDACTED]
+Content-Type: application/json
+
+{"to": "account-b", "amount": "-5.00", "currency": "USD"}
+
+--- response ---
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"balance_a": "105.00", "balance_b": "45.00"}
+
+Expected safe behavior: 400 for amount <= 0; balances unchanged.
+Control: amount "5.00" moves 5.00 from A to B. Both accounts are
+the researcher's own test accounts; no third-party funds involved.

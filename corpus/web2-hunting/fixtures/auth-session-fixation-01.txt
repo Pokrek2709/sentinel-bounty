@@ -1,0 +1,28 @@
+SYNTHETIC FIXTURE — invented transcript, example.test is not a real
+service. Shape: session fixation / no rotation on login. The session
+id issued before authentication is still the session id after login,
+so an attacker who plants a session id keeps a valid session.
+
+--- request (pre-login) ---
+GET /login HTTP/1.1
+Host: app.example.test
+
+--- response ---
+HTTP/1.1 200 OK
+Set-Cookie: session=synthetic-pre-login-id; Path=/; HttpOnly
+
+--- request (login, own test account) ---
+POST /login HTTP/1.1
+Host: app.example.test
+Cookie: session=synthetic-pre-login-id
+Content-Type: application/x-www-form-urlencoded
+
+username=own-test-account&password=[REDACTED]
+
+--- response ---
+HTTP/1.1 302 Found
+Location: /dashboard
+(no Set-Cookie header: session id unchanged)
+
+Expected safe behavior: a fresh session id is issued at login and
+the pre-login id stops working.

