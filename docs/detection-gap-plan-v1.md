@@ -1125,7 +1125,7 @@ same limitation as R7), and a pull in the ENTRY with the op
 in the callee is still not covered — both pinned as known
 limitations.
 
-### F-04 — Remaining no-detector labels (deferred with evidence, round 183; extended round 204; F1/F2 closed round 205)
+### F-04 — Remaining no-detector labels (deferred with evidence, round 183; extended round 204; F1/F2 closed round 205; F3 closed round 206)
 
 **Evidence.** 6 labels stay no-detector after round
 183, each deferred for a stated reason measured or
@@ -1270,6 +1270,24 @@ no-detector 10 → 8, FP sweep unchanged at 11
 invocations). Remaining no-detector: the 6 round-183
 labels plus Chainlink F3 (oracle-answer zero check)
 and F4 (staleness-subtraction underflow).
+
+**Round 206 update.** The F3 class is closed:
+`solidity-oracle-zero-answer`
+(`docs/detection-solidity-oracle-zero-answer-v1.md`)
+proves the feed answer reaches a divisor with no
+dominating zero-excluding check — value flow from the
+`latestRoundData` tuple through the `_getFeedData`
+return and the three unchecked callers into the
+division in `_calculateRequestPrice`, where the
+helper's `require(weiPerUnitLink >= 0)` does not
+exclude zero. The label now carries
+`detector-expected: solidity-oracle-zero-answer` and is
+caught; measured recall 37/37 → 38/38 (100%),
+no-detector 8 → 7, FP sweep unchanged at 11 (identical
+finding_id set, 57 detectors, 6,726 invocations).
+Remaining no-detector: the 6 round-183 labels plus
+Chainlink F4 (staleness-subtraction underflow), which
+the zero-answer detector deliberately does not claim.
 
 ## Target summary
 

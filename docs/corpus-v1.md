@@ -844,6 +844,28 @@ finding_id set to the pre-change baseline — the new
 detector adds zero findings on the audited-clean sweep.
 F3/F4 stay no-detector.
 
+Round 206 built `solidity-oracle-zero-answer`
+(`docs/detection-solidity-oracle-zero-answer-v1.md`) for
+the F3 oracle-answer zero-check class and set
+`detector-expected` on `chainlink-f3-zero-link-price`:
+the feed answer read in `_getFeedData` (whose
+`require(weiPerUnitLink >= 0)` does not exclude zero)
+flows unchecked through `calculateRequestPrice`,
+`estimateRequestPrice`, and `onTokenTransfer` into the
+division by `uint256(_weiPerUnitLink)` in
+`_calculateRequestPrice` — one finding at the division
+site naming the source and the three unchecked callers.
+The coordinator file stays silent (the caller reverts on
+`weiPerUnitLink <= 0` before dividing), and F4
+(staleness-subtraction underflow) is a different class,
+not claimed. Harness run (round 206, post-change): 45
+labels, 38 measured, 7 no-detector, 38 caught, 0 missed,
+recall 100.0% (38/38), unknown 0. FP sweep post-change:
+118 files, 57 detectors, 6,726 invocations, 11 findings,
+identical finding_id set to the pre-change baseline —
+the new detector adds zero findings on the audited-clean
+sweep. F4 stays no-detector.
+
 ## DVD flaw-shape notes (round 173, G-22)
 
 G-22 closes the "8 DVD labels carry no detector" gap from

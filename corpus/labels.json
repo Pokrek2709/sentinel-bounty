@@ -474,13 +474,13 @@
   },
   {
     "cwe": "CWE-369",
-    "detector-expected": null,
+    "detector-expected": "solidity-oracle-zero-answer",
     "file": "chainlink-vrf/VRFV2PlusWrapper.sol",
     "flaw": "_getFeedData requires only weiPerUnitLink >= 0, so a zero LINK/Native feed answer (or a zero fallback accepted by setConfig) reaches the division at calculateRequestPrice and every LINK-priced call reverts with a division-by-zero panic. Confirmed by Foundry PoC test_zero_link_price_reverts.",
     "function": "_getFeedData",
     "id": "chainlink-f3-zero-link-price",
     "label-source": "Audit doc docs/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F3; PoC r192-work/poc-d test_zero_link_price_reverts",
-    "note": "No detector models oracle-answer zero validation before division; solidity-oracle-dependence is silent on this file. Round-204 probe: all 18 solidity detectors run over the labeled file; findings are the round-192 sweep false positives, none matches this flaw, so detector-expected stays null (counted apart, never a miss).",
+    "note": "Round 206: solidity-oracle-zero-answer catches this \u2014 the feed answer read in _getFeedData (require >= 0 does not exclude zero) flows unchecked through calculateRequestPrice, estimateRequestPrice, and onTokenTransfer into the division by uint256(_weiPerUnitLink) in _calculateRequestPrice; one finding at the division site. The sibling coordinator stays silent (caller reverts on weiPerUnitLink <= 0 before dividing). Round-204 probe history: all 18 then-existing solidity detectors produced only the round-192 sweep false positives, none matching this flaw.",
     "source": "chainlink-vrf"
   },
   {
