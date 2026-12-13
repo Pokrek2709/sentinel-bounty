@@ -1,4 +1,4 @@
-# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169; digest-scope label added round 171); fee-cap label changed round 172; DVD flaw-shape notes added round 173; uniswap-c1 caught round 174; modifyLiquidities verdict round 176; round-182 detector labels (G-22)
+# Corpus sources (round 149; Python/PHP added round 168; Solidity synthetic added round 169; digest-scope label added round 171); fee-cap label changed round 172; DVD flaw-shape notes added round 173; uniswap-c1 caught round 174; modifyLiquidities verdict round 176; round-182 detector labels (G-22); Chainlink VRF labels added round 204
 
 Ground-truth labelled corpus for Sentinel detectors. All fetches done
 2026-12-02 via proxy `http://hatch-egress-proxy:3128` unless noted.
@@ -413,6 +413,30 @@ Label sources (read first):
   both write `pending`), both matching the `settle` label, so
   neither is unknown; this is the detector's designed behavior,
   not a file artifact.
+
+## 9. Chainlink VRF — 4 labels, 3 files (round 204)
+
+- Label source (read first): `docs/chainlink-vrf-audit-r192.md`
+  F1–F4 — four findings confirmed by local Foundry PoCs in
+  round 192 (F1/F4 `r192-work/poc-c1/`, F2/F3
+  `r192-work/poc-d/`).
+- Repo: https://github.com/smartcontractkit/chainlink-evm,
+  develop commit `871514cabfc82f7cd5a44b5e495f82a69052266f`
+  (the round-192 audit pin). No new fetch in round 204: the
+  three files were copied from the round-192 local tree
+  (`~/workspace/sentinel-bounty/r192-work/chainlink-evm/`)
+  and verified byte-identical with `cmp`.
+- Files taken: `contracts/src/v0.8/vrf/SubscriptionAPI.sol`
+  (19,887 bytes), `VRFV2PlusWrapper.sol` (30,291 bytes),
+  `VRFCoordinatorV2_5.sol` (31,390 bytes) — copied to
+  `corpus/chainlink-vrf/` under their bare names.
+- All 4 labels carry `detector-expected: null`: a round-204
+  probe ran all 18 solidity detectors over each file; the
+  findings are the round-192 sweep false positives and none
+  matches the labeled flaw (see `docs/corpus-v1.md`,
+  "Chainlink VRF labels (round 204)").
+- Corpus total after round 204: 294,853 bytes (208,207 +
+  81,568 Chainlink files + 5,078 labels.json growth).
 
 ## Detector-name verification
 

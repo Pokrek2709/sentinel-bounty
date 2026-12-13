@@ -449,5 +449,49 @@
     "label-source": "Submit text ~/workspace/bugbounty-defi/relay/SUBMISSION-R-E1.txt (relay-settlement, main @ b2f3e0e5fba9381293f030ef340ffb4872687fcf, 2026-09-11; file contracts/RelayExecutor.sol) + repo https://github.com/relayprotocol/relay-settlement @ b2f3e0e5fba9381293f030ef340ffb4872687fcf (local copy ~/workspace/bugbounty-defi/relay/source/smart-contracts/contracts/RelayExecutor.sol verified byte-identical to that commit)",
     "note": "Round r171 (G-20) correction/addition: this is a SECOND finding on relay-r-e1 under a different rule for a different flaw \u2014 the relay-r-e1 label (solidity-access-control, G-07) is UNCHANGED and still measures cross-function tracking; this label measures digest-scope. CWE-347 (Improper Verification of Cryptographic Signature) chosen because the flaw is incomplete coverage of the signed data in the EIP-712 digest; CWE-347 confirmed aligned with the detector (docs/detection-solidity-digest-scope-v1.md, Builder A) \u2014 both chose CWE-347, verified by the coordinator. Harness match: Solidity labels match via name-text only, so the label function pins the digest helper name _executeAndWithdrawRequestDigest (defined at :364, called at :178 and :201), not execute.",
     "source": "relay"
+  },
+  {
+    "cwe": "CWE-754",
+    "detector-expected": null,
+    "file": "chainlink-vrf/SubscriptionAPI.sol",
+    "flaw": "addConsumer accepts an address with no code as a consumer; fulfillment then always reverts on the extcodesize check in the coordinator callback, pendingReqCount never falls, and cancelSubscription/removeConsumer/migrate all revert, locking the subscription funds until ownerCancelSubscription. Confirmed by Foundry PoC (100 LINK locked, 0 recoverable owner-side).",
+    "function": "addConsumer",
+    "id": "chainlink-f1-eoa-consumer",
+    "label-source": "Audit doc docs/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F1; PoC r192-work/poc-c1 testEoaConsumerFulfillRevertsAndLocksSubscription",
+    "note": "No detector models a missing callback-target code check (extcodesize) at registration time. Round-204 probe: all 18 solidity detectors run over the labeled file; findings are the round-192 sweep false positives, none matches this flaw, so detector-expected stays null (counted apart, never a miss).",
+    "source": "chainlink-vrf"
+  },
+  {
+    "cwe": "CWE-754",
+    "detector-expected": null,
+    "file": "chainlink-vrf/VRFV2PlusWrapper.sol",
+    "flaw": "Direct-funding entry points onTokenTransfer and requestRandomWordsInNative accept payment from an externally owned account and store it as callbackAddress without a code check; fulfillment always reverts on extcodesize and the fee stays in the wrapper with no refund path. Confirmed by Foundry PoC (1.094 LINK locked).",
+    "function": "onTokenTransfer",
+    "id": "chainlink-f2-eoa-direct-funding",
+    "label-source": "Audit doc docs/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F2; PoC r192-work/poc-d test_eoa_request_fulfillment_always_reverts",
+    "note": "Same missing code-check class as chainlink-f1-eoa-consumer, different entry point. solidity-access-control flags requestRandomWordsInNative on this file, but that finding is the public-by-design direct-funding shape (round-192 FP verdict), not this flaw, so it is not claimed as a catch. Round-204 probe: all 18 solidity detectors run over the labeled file; findings are the round-192 sweep false positives, none matches this flaw, so detector-expected stays null (counted apart, never a miss).",
+    "source": "chainlink-vrf"
+  },
+  {
+    "cwe": "CWE-369",
+    "detector-expected": null,
+    "file": "chainlink-vrf/VRFV2PlusWrapper.sol",
+    "flaw": "_getFeedData requires only weiPerUnitLink >= 0, so a zero LINK/Native feed answer (or a zero fallback accepted by setConfig) reaches the division at calculateRequestPrice and every LINK-priced call reverts with a division-by-zero panic. Confirmed by Foundry PoC test_zero_link_price_reverts.",
+    "function": "_getFeedData",
+    "id": "chainlink-f3-zero-link-price",
+    "label-source": "Audit doc docs/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F3; PoC r192-work/poc-d test_zero_link_price_reverts",
+    "note": "No detector models oracle-answer zero validation before division; solidity-oracle-dependence is silent on this file. Round-204 probe: all 18 solidity detectors run over the labeled file; findings are the round-192 sweep false positives, none matches this flaw, so detector-expected stays null (counted apart, never a miss).",
+    "source": "chainlink-vrf"
+  },
+  {
+    "cwe": "CWE-191",
+    "detector-expected": null,
+    "file": "chainlink-vrf/VRFCoordinatorV2_5.sol",
+    "flaw": "_getFeedData computes block.timestamp - timestamp with checked arithmetic; a feed round carrying a future timestamp underflows and panics, so every LINK-paid fulfillment reverts until a newer round is published. Confirmed by Foundry PoC testFeedFutureTimestampBricksLinkFulfill.",
+    "function": "_getFeedData",
+    "id": "chainlink-f4-future-feed-timestamp",
+    "label-source": "Audit doc docs/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F4; PoC r192-work/poc-c1 testFeedFutureTimestampBricksLinkFulfill",
+    "note": "No detector models staleness-check timestamp underflow. Round-204 probe: all 18 solidity detectors run over the labeled file; findings are the round-192 sweep false positives, none matches this flaw, so detector-expected stays null (counted apart, never a miss).",
+    "source": "chainlink-vrf"
   }
 ]

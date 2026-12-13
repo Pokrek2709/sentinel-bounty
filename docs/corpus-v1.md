@@ -58,6 +58,11 @@ file, no new label) — `dvd-selfie-governance` to
 `solidity-vote-gated-action` — taking the corpus to 41 labels
 over 39 files, 208,207 bytes, recall 100% (35/35), unknown 0,
 no-detector 6 — see "Round-183 detectors (round 183, G-22)".
+Round 204 added 4 labels over 3 new files (the confirmed
+Chainlink VRF v2.5 findings F1–F4 from the round-192 audit, all
+no-detector), taking the corpus to 45 labels over 42 files,
+294,853 bytes, recall 100% (35/35), unknown 0, no-detector 10 —
+see "Chainlink VRF labels (round 204)".
 
 ## Directory layout
 
@@ -73,6 +78,7 @@ corpus/
   python/                # 2 synthetic Python files (.py, labeled as such; round 168)
   php/                   # 2 synthetic PHP files (.php, labeled as such; round 168)
   synthetic/             # 8 synthetic Solidity files (.sol, labeled as such; round 169)
+  chainlink-vrf/         # 3 files: SubscriptionAPI.sol, VRFV2PlusWrapper.sol, VRFCoordinatorV2_5.sol; 4 labels (round 204)
 ```
 
 Each label's `file` is a path relative to `corpus/`, for
@@ -85,13 +91,13 @@ mini `labels.json`, used by `tests/measure-recall.test.js`).
 
 ## Label counts
 
-Counts checked by the coordinator against `corpus/labels.json`
-(41 labels, every `file` present, every non-null
-`detector-expected` in the detector registry).
+Counts checked against `corpus/labels.json` (45 labels, every
+`file` present, every non-null `detector-expected` in the
+detector registry; round 204).
 
 | Source | Labels | Files | Measured (detector-expected set) | No-detector |
 | --- | --- | --- | --- | --- |
-| damn-vulnerable-defi | 8 | 8 | 3 | 5 |
+| damn-vulnerable-defi | 8 | 8 | 4 | 4 |
 | ethernaut | 8 | 8 | 6 | 2 |
 | uniswap-c1 | 2 | 1 | 2 | 0 |
 | relay | 5 | 4 | 5 | 0 |
@@ -99,7 +105,8 @@ Counts checked by the coordinator against `corpus/labels.json`
 | cve-python | 2 | 2 | 2 | 0 |
 | dvwa | 2 | 2 | 2 | 0 |
 | synthetic | 8 | 8 | 8 | 0 |
-| **Total** | **41** | **39** | **34** | **7** |
+| chainlink-vrf | 4 | 3 | 0 | 4 |
+| **Total** | **45** | **42** | **35** | **10** |
 
 Honesty notes (from the labels themselves): 16 labels carry
 `function: null` (all DVD + Ethernaut — the challenge prompt
@@ -145,6 +152,7 @@ provenance per source is in `corpus/SOURCES.md`.
 | cve-python | CVE records CVE-2024-50050 (pickle) and CVE-2023-24816 (os.system) | NVD records; synthetic reproductions, not project source — see `corpus/SOURCES.md` §6 |
 | dvwa | DVWA low.php patterns `vulnerabilities/sqli/source/low.php`, `vulnerabilities/exec/source/low.php` | digininja/DVWA @ 502ac150 (main HEAD 2026-11-17, via GitHub API); synthetic reproductions, not DVWA source — see `corpus/SOURCES.md` §7 |
 | synthetic | documented patterns per file (SWC/CWE/advisory text) | synthetic reproductions, not project source — see `corpus/SOURCES.md` §8 |
+| chainlink-vrf | audit doc `docs/chainlink-vrf-audit-r192.md` F1–F4 + local Foundry PoCs | smartcontractkit/chainlink-evm develop @ 871514ca (files copied byte-identical from the round-192 local tree, `cmp`-verified round 204) — see `corpus/SOURCES.md` §9 |
 
 CWE values are best-match judgements from the label source
 (the README or advisory text), not from reading the contract
@@ -772,6 +780,44 @@ evidence in `docs/detection-gap-plan-v1.md` (F-04):
 `dvd-naive-receiver`, `dvd-side-entrance`,
 `dvd-selfie-pool`, `dvd-climber-vault`,
 `ethernaut-delegation`, and `ethernaut-force`.
+
+## Chainlink VRF labels (round 204)
+
+Round 204 adds the four confirmed findings from the round-192
+Chainlink VRF v2.5 audit (F1–F4, each confirmed by a local
+Foundry PoC) as corpus labels: 4 labels over 3 new files
+copied byte-identical from the round-192 local tree at
+`chainlink-evm` develop `871514ca` (`cmp`-verified). No
+detector was built and no existing label changed. All four
+labels are no-detector, measured honestly: a round-204 probe
+ran all 18 solidity detectors over each labeled file, and the
+findings are the round-192 sweep false positives (13 findings,
+all FP) — none matches the labeled flaw. In particular
+`solidity-access-control` flags `requestRandomWordsInNative`
+on the wrapper, but that is the public-by-design
+direct-funding shape, not F2's missing code check, so it is
+not claimed as a catch.
+
+| Label | File | Function | CWE | Flaw class |
+| --- | --- | --- | --- | --- |
+| chainlink-f1-eoa-consumer | chainlink-vrf/SubscriptionAPI.sol | addConsumer | CWE-754 | missing callback-target code check at registration |
+| chainlink-f2-eoa-direct-funding | chainlink-vrf/VRFV2PlusWrapper.sol | onTokenTransfer | CWE-754 | missing payer code check, fee locked, no refund |
+| chainlink-f3-zero-link-price | chainlink-vrf/VRFV2PlusWrapper.sol | _getFeedData | CWE-369 | oracle answer zero reaches division |
+| chainlink-f4-future-feed-timestamp | chainlink-vrf/VRFCoordinatorV2_5.sol | _getFeedData | CWE-191 | staleness subtraction underflow |
+
+Harness run (round 204, post-change):
+`node scripts/measure-recall.cjs` — 45 labels, 35 measured,
+10 no-detector, 35 caught, 0 missed, recall 100.0% (35/35),
+unknown 0. Unknown stays 0 because the harness only runs each
+label's expected detector; the known false-positive findings
+on the Chainlink files enter no measured label and are
+recorded here and in the label notes instead. FP sweep
+post-change: 118 files, 55 detectors, 6,490 invocations, 11
+findings, identical finding_id set to the pre-change baseline.
+
+The 10 no-detector labels are recorded with evidence in
+`docs/detection-gap-plan-v1.md` (F-04): the 6 round-183
+labels plus these 4.
 
 ## DVD flaw-shape notes (round 173, G-22)
 

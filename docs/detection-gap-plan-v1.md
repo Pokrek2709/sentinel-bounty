@@ -1125,7 +1125,7 @@ same limitation as R7), and a pull in the ENTRY with the op
 in the callee is still not covered — both pinned as known
 limitations.
 
-### F-04 — Remaining no-detector labels (deferred with evidence, round 183)
+### F-04 — Remaining no-detector labels (deferred with evidence, round 183; extended round 204)
 
 **Evidence.** 6 labels stay no-detector after round
 183, each deferred for a stated reason measured or
@@ -1135,18 +1135,27 @@ G-22)", and the detector docs for the shapes that DID
 land. Round 183 caught `dvd-selfie-governance` with
 `solidity-vote-gated-action`
 (`docs/detection-solidity-vote-gated-action-v1.md`);
-the entry below records the split.
+the entry below records the split. Round 204 adds 4
+more no-detector labels (the confirmed Chainlink VRF
+F1–F4 findings), taking the no-detector count to 10 —
+see the round-204 entry at the end of this section.
 
 - `dvd-naive-receiver`
-  (`NaiveReceiverPool.sol`): the file does not parse
+  (`NaiveReceiverPool.sol`): the file did not parse
   under the subset parser — slice syntax
-  `msg.data[msg.data.length - 20:]` at :88 — so no
-  AST detector can be measured on it (a parser gap,
-  G-04/G-05 class, not a detector gap). The flaw
+  `msg.data[msg.data.length - 20:]` at :88 — until
+  round 192 added `SliceExpression` support. Round-204
+  probe: the file now parses and detectors fire
+  (access-control on `flashLoan`/`withdraw`/`deposit`,
+  reentrancy and unchecked-erc20 on `flashLoan`), but
+  none of those findings is the labeled flaw. The flaw
   shape itself (a fixed fee pulled from a parameter
   receiver) is indistinguishable from legitimate
   ERC3156 pull-repayment, which the pool's own
-  `transferFrom(receiver, ...)` performs by design.
+  `transferFrom(receiver, ...)` performs by design, so
+  the label stays no-detector — claiming the generic
+  access-control hit as a catch would score recall for
+  the wrong reason.
 - `dvd-side-entrance`
   (`SideEntranceLenderPool.sol`): the flaw needs
   cross-function reasoning — a balance-based
@@ -1221,9 +1230,28 @@ access control.
 
 **Done when (TARGET).** A design round records the
 rule, the label's `detector-expected` is set, recall
-is re-measured (34/34 must hold), and the FP sweep
-does not move. Until then the 7 labels stay
+is re-measured (35/35 must hold), and the FP sweep
+does not move. Until then the labels stay
 no-detector, counted apart and never restated as 0%.
+
+**Round 204 addition.** The four confirmed Chainlink
+VRF v2.5 findings from the round-192 audit join the
+corpus as no-detector labels (`chainlink-f1-eoa-consumer`,
+`chainlink-f2-eoa-direct-funding`,
+`chainlink-f3-zero-link-price`,
+`chainlink-f4-future-feed-timestamp`; see
+`docs/corpus-v1.md`, "Chainlink VRF labels (round
+204)"). Each was confirmed by a local Foundry PoC; a
+round-204 probe of all 18 solidity detectors over the
+three labeled files produced only the round-192 sweep
+false positives, none matching the labeled flaws. The
+missing classes: a callback-target/payer code check
+(`extcodesize`) at registration/payment time (F1/F2 —
+a rule would need to prove the stored address is
+later used as a callback target, cross-function), an
+oracle-answer zero check before division (F3), and a
+staleness-subtraction underflow check (F4). No-detector
+count: 6 → 10; measured recall unchanged at 35/35.
 
 ## Target summary
 
