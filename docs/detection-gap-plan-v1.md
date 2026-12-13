@@ -1125,7 +1125,7 @@ same limitation as R7), and a pull in the ENTRY with the op
 in the callee is still not covered — both pinned as known
 limitations.
 
-### F-04 — Remaining no-detector labels (deferred with evidence, round 183; extended round 204)
+### F-04 — Remaining no-detector labels (deferred with evidence, round 183; extended round 204; F1/F2 closed round 205)
 
 **Evidence.** 6 labels stay no-detector after round
 183, each deferred for a stated reason measured or
@@ -1252,6 +1252,24 @@ later used as a callback target, cross-function), an
 oracle-answer zero check before division (F3), and a
 staleness-subtraction underflow check (F4). No-detector
 count: 6 → 10; measured recall unchanged at 35/35.
+
+**Round 205 update.** The F1/F2 class is closed:
+`solidity-missing-code-check`
+(`docs/detection-solidity-missing-code-check-v1.md`)
+proves the stored address is later used as a callback
+target two ways — the stored-callback-target shape
+(cross-function: the slot is read back and called
+through an extcodesize-reverting path, F2) and the
+consumer-registry shape (push plus active flag with
+callback semantics, for a registry whose use lives in
+a sibling contract, F1). Both labels now carry
+`detector-expected: solidity-missing-code-check` and
+are caught; measured recall 35/35 → 37/37 (100%),
+no-detector 10 → 8, FP sweep unchanged at 11
+(identical finding_id set, 56 detectors, 6,608
+invocations). Remaining no-detector: the 6 round-183
+labels plus Chainlink F3 (oracle-answer zero check)
+and F4 (staleness-subtraction underflow).
 
 ## Target summary
 

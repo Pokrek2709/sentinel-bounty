@@ -62,7 +62,11 @@ Round 204 added 4 labels over 3 new files (the confirmed
 Chainlink VRF v2.5 findings F1–F4 from the round-192 audit, all
 no-detector), taking the corpus to 45 labels over 42 files,
 294,853 bytes, recall 100% (35/35), unknown 0, no-detector 10 —
-see "Chainlink VRF labels (round 204)".
+see "Chainlink VRF labels (round 204)". Round 205 built
+`solidity-missing-code-check` and set `detector-expected` for
+the F1/F2 labels (no new file, no new label), taking measured
+recall to 100% (37/37), unknown 0, no-detector 8 — see
+"Chainlink VRF labels (round 204)".
 
 ## Directory layout
 
@@ -93,7 +97,7 @@ mini `labels.json`, used by `tests/measure-recall.test.js`).
 
 Counts checked against `corpus/labels.json` (45 labels, every
 `file` present, every non-null `detector-expected` in the
-detector registry; round 204).
+detector registry; round 205).
 
 | Source | Labels | Files | Measured (detector-expected set) | No-detector |
 | --- | --- | --- | --- | --- |
@@ -105,8 +109,8 @@ detector registry; round 204).
 | cve-python | 2 | 2 | 2 | 0 |
 | dvwa | 2 | 2 | 2 | 0 |
 | synthetic | 8 | 8 | 8 | 0 |
-| chainlink-vrf | 4 | 3 | 0 | 4 |
-| **Total** | **45** | **42** | **35** | **10** |
+| chainlink-vrf | 4 | 3 | 2 | 2 |
+| **Total** | **45** | **42** | **37** | **8** |
 
 Honesty notes (from the labels themselves): 16 labels carry
 `function: null` (all DVD + Ethernaut — the challenge prompt
@@ -818,6 +822,27 @@ findings, identical finding_id set to the pre-change baseline.
 The 10 no-detector labels are recorded with evidence in
 `docs/detection-gap-plan-v1.md` (F-04): the 6 round-183
 labels plus these 4.
+
+Round 205 built `solidity-missing-code-check`
+(`docs/detection-solidity-missing-code-check-v1.md`) for the
+F1/F2 missing-code-check class and set `detector-expected`
+on `chainlink-f1-eoa-consumer` and
+`chainlink-f2-eoa-direct-funding`: F1 is caught by the
+consumer-registry shape (`addConsumer` push plus active
+flag, callback semantics from the consumer naming and
+`ConsumerConfig.pendingReqCount`), F2 by the
+stored-callback-target shape (both direct-funding entries
+store the payer into `s_callbacks[requestId].callbackAddress`
+unchecked; `fulfillRandomWords` calls the slot through
+`_callWithExactGas`, whose assembly reverts on
+`extcodesize(target) == 0` — one finding naming both
+entries). Harness run (round 205, post-change): 45 labels,
+37 measured, 8 no-detector, 37 caught, 0 missed, recall
+100.0% (37/37), unknown 0. FP sweep post-change: 118 files,
+56 detectors, 6,608 invocations, 11 findings, identical
+finding_id set to the pre-change baseline — the new
+detector adds zero findings on the audited-clean sweep.
+F3/F4 stay no-detector.
 
 ## DVD flaw-shape notes (round 173, G-22)
 
