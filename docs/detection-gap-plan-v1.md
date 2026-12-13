@@ -1125,7 +1125,7 @@ same limitation as R7), and a pull in the ENTRY with the op
 in the callee is still not covered — both pinned as known
 limitations.
 
-### F-04 — Remaining no-detector labels (deferred with evidence, round 183; extended round 204; F1/F2 closed round 205; F3 closed round 206; side-entrance closed round 209)
+### F-04 — Remaining no-detector labels (deferred with evidence, round 183; extended round 204; F1/F2 closed round 205; F3 closed round 206; side-entrance closed round 209; extended round 213)
 
 **Evidence.** 6 labels stay no-detector after round
 183, each deferred for a stated reason measured or
@@ -1332,6 +1332,32 @@ an array. Remaining no-detector: `dvd-naive-receiver`,
 `ethernaut-delegation`, `ethernaut-force` — each stays
 deferred for the reasons recorded above; no sound
 narrow rule is known for any of the five.
+
+**Round 213 update.** Five confirmed manual-class
+findings from the local Across and SparkLend audits join
+the corpus as no-detector labels (50 labels, 40 measured,
+10 no-detector, recall 40/40, unknown 0; probe of all 22
+Solidity detectors over the four new files found only
+generic shapes, none matching the labeled flaws — see
+`docs/corpus-v1.md`, "Manual-class labels (round 213)"):
+`across-b-f1-unbounded-bundle-lp-fees` (missing leaf-value
+bound against reserves + downstream checked-arithmetic
+overflow; a bound rule would need reserve-relative
+semantics no detector models),
+`across-b-f4-leaf-array-length-mismatch` (cross-field
+array-length validation of a hashed struct),
+`across-d-01-noop-sp1-verifier` (empty `verifyProof`;
+indistinguishable from a stub without deployment
+context), `sparklend-c7-stale-sdai-oracle`
+(lazy-accumulator staleness without `drip()`; the
+oracle-dependence hit on the same function is a
+different class and not claimed), and
+`sparklend-b-f1-almproxy-delegatecall-persistence`
+(delegatecall into own storage surviving role
+revocation; role-gated, so arbitrary-call stays silent).
+No sound narrow rule is known for any of the five; they
+are the backlog a future manual-class detector round
+would have to beat without FP growth.
 
 ## Target summary
 

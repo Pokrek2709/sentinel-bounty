@@ -438,6 +438,37 @@ Label sources (read first):
 - Corpus total after round 204: 294,853 bytes (208,207 +
   81,568 Chainlink files + 5,078 labels.json growth).
 
+## 10. Across + SparkLend manual-class — 5 labels, 4 files (round 213)
+
+- Label sources (read first): local audits
+  `~/workspace/bugbounty-defi/across/AUDIT.md` (B-F1, B-F4
+  PoC-confirmed in `poc-b1/test/PocB1.t.sol` 3/3; D-01
+  confirmed by reading + broadcast deployment artifacts)
+  and `~/workspace/bugbounty-defi/sparklend/AUDIT.md`
+  (F-03/C-7 PoC 2/2 `poc/test/C7_SavingsDaiOracle.t.sol`;
+  F-05/B-F1 PoC 2/2 `poc/test/B_F1_ALMProxyDelegateCall.t.sol`).
+- Repos + pins: across-protocol/contracts @
+  `fc2edbd3dc417ab6e640e2925e745da7b469aaa6` (local clone
+  HEAD re-verified round 213); sparkdotfi/sparklend-deployments
+  @ `416c57f6bc08b05a03c6a193a0491bdc252740d6` and
+  sparkdotfi/spark-alm-controller @
+  `9c7dffe3c1171428684bc63cbbfb17e23b8a7bf3` (commit table
+  in the SparkLend audit; local trees carry no `.git`).
+  No new fetch in round 213: files copied from the local
+  audit trees and verified byte-identical with `cmp`.
+- Files taken: `contracts/hub-pool/HubPool.sol` (56,894
+  bytes) and `contracts/sp1-helios/SP1AutoVerifier.sol`
+  (453 bytes) to `corpus/across/`; `src/SavingsDaiOracle.sol`
+  (1,705 bytes) and `src/ALMProxy.sol` (2,434 bytes) to
+  `corpus/sparklend/`, all under their bare names.
+- All 5 labels carry `detector-expected: null`: a round-213
+  probe ran all 22 Solidity detectors over each file; the
+  findings are generic shapes that do not match the labeled
+  flaws (see `docs/corpus-v1.md`, "Manual-class labels
+  (round 213)").
+- Corpus total after round 213: 366,768 bytes over 48 files
+  (46 labeled code files + `labels.json` + `SOURCES.md`).
+
 ## Detector-name verification
 
 Every non-null `detector-expected` in `labels.json` was checked against

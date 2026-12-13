@@ -66,7 +66,14 @@ see "Chainlink VRF labels (round 204)". Round 205 built
 `solidity-missing-code-check` and set `detector-expected` for
 the F1/F2 labels (no new file, no new label), taking measured
 recall to 100% (37/37), unknown 0, no-detector 8 — see
-"Chainlink VRF labels (round 204)".
+"Chainlink VRF labels (round 204)". Rounds 206/207/209
+closed the remaining Chainlink and side-entrance labels
+(recall 40/40, no-detector 5). Round 213 added 5 labels
+over 4 new files (confirmed manual-class findings from
+the local Across and SparkLend audits, all no-detector),
+taking the corpus to 50 labels over 46 files, 366,768
+bytes, recall 100% (40/40), unknown 0, no-detector 10 —
+see "Manual-class labels (round 213)".
 
 ## Directory layout
 
@@ -83,6 +90,8 @@ corpus/
   php/                   # 2 synthetic PHP files (.php, labeled as such; round 168)
   synthetic/             # 8 synthetic Solidity files (.sol, labeled as such; round 169)
   chainlink-vrf/         # 3 files: SubscriptionAPI.sol, VRFV2PlusWrapper.sol, VRFCoordinatorV2_5.sol; 4 labels (round 204)
+  across/                # 2 files: HubPool.sol, SP1AutoVerifier.sol; 3 labels (round 213)
+  sparklend/             # 2 files: SavingsDaiOracle.sol, ALMProxy.sol; 2 labels (round 213)
 ```
 
 Each label's `file` is a path relative to `corpus/`, for
@@ -95,9 +104,9 @@ mini `labels.json`, used by `tests/measure-recall.test.js`).
 
 ## Label counts
 
-Counts checked against `corpus/labels.json` (45 labels, every
+Counts checked against `corpus/labels.json` (50 labels, every
 `file` present, every non-null `detector-expected` in the
-detector registry; round 205).
+detector registry; round 213).
 
 | Source | Labels | Files | Measured (detector-expected set) | No-detector |
 | --- | --- | --- | --- | --- |
@@ -109,8 +118,10 @@ detector registry; round 205).
 | cve-python | 2 | 2 | 2 | 0 |
 | dvwa | 2 | 2 | 2 | 0 |
 | synthetic | 8 | 8 | 8 | 0 |
-| chainlink-vrf | 4 | 3 | 2 | 2 |
-| **Total** | **45** | **42** | **37** | **8** |
+| chainlink-vrf | 4 | 3 | 4 | 0 |
+| across | 3 | 2 | 0 | 3 |
+| sparklend | 2 | 2 | 0 | 2 |
+| **Total** | **50** | **46** | **40** | **10** |
 
 Honesty notes (from the labels themselves): 16 labels carry
 `function: null` (all DVD + Ethernaut — the challenge prompt
@@ -157,6 +168,8 @@ provenance per source is in `corpus/SOURCES.md`.
 | dvwa | DVWA low.php patterns `vulnerabilities/sqli/source/low.php`, `vulnerabilities/exec/source/low.php` | digininja/DVWA @ 502ac150 (main HEAD 2026-11-17, via GitHub API); synthetic reproductions, not DVWA source — see `corpus/SOURCES.md` §7 |
 | synthetic | documented patterns per file (SWC/CWE/advisory text) | synthetic reproductions, not project source — see `corpus/SOURCES.md` §8 |
 | chainlink-vrf | audit doc `docs/chainlink-vrf-audit-r192.md` F1–F4 + local Foundry PoCs | smartcontractkit/chainlink-evm develop @ 871514ca (files copied byte-identical from the round-192 local tree, `cmp`-verified round 204) — see `corpus/SOURCES.md` §9 |
+| across | local audit `~/workspace/bugbounty-defi/across/AUDIT.md` B-F1/B-F4/D-01 + Foundry PoCs | across-protocol/contracts @ fc2edbd3 (files copied byte-identical from the local audit tree, `cmp`-verified round 213) — see `corpus/SOURCES.md` §10 |
+| sparklend | local audit `~/workspace/bugbounty-defi/sparklend/AUDIT.md` F-03/F-05 + Foundry PoCs | sparkdotfi/sparklend-deployments @ 416c57f6, sparkdotfi/spark-alm-controller @ 9c7dffe3 (files copied byte-identical from the local audit tree, `cmp`-verified round 213) — see `corpus/SOURCES.md` §10 |
 
 CWE values are best-match judgements from the label source
 (the README or advisory text), not from reading the contract
@@ -922,6 +935,48 @@ lives in the timelock, caught round 183),
 `ethernaut-delegation` (fallback delegatecall is the
 shape of every proxy), and `ethernaut-force` (empty
 contract; the flaw is the absence of code).
+
+## Manual-class labels (round 213)
+
+Round 213 adds five confirmed findings from local audits
+that were not yet labeled, all manual-class and all
+no-detector, measured honestly: a round-213 probe ran all
+22 Solidity detectors over each labeled file, and no
+finding matches the labeled flaw. Generic hits are
+recorded in the label notes, not claimed as catches —
+HubPool draws access-control/reentrancy/unchecked-erc20
+shapes on permissionless-by-design entries, and
+`solidity-oracle-dependence` flags `SavingsDaiOracle`
+`latestAnswer` as single-source price, a different class
+from the labeled stale-`chi` flaw. Files were copied
+byte-identical from the local audit trees (`cmp`-verified);
+no new public target was downloaded.
+
+| Label | File | Function | CWE | Flaw class |
+| --- | --- | --- | --- | --- |
+| across-b-f1-unbounded-bundle-lp-fees | across/HubPool.sol | _allocateLpAndProtocolFees | CWE-770 | unbounded leaf fee bricks LP pool / inflates rate (business logic; PoC 3/3) |
+| across-b-f4-leaf-array-length-mismatch | across/HubPool.sol | executeRootBundle | CWE-20 | leaf array-length mismatch bricks bundle (input validation; PoC test 3) |
+| across-d-01-noop-sp1-verifier | across/SP1AutoVerifier.sol | verifyProof | CWE-347 | no-op proof verifier deployed on Tron (auth bypass; reading + deployment artifacts) |
+| sparklend-c7-stale-sdai-oracle | sparklend/SavingsDaiOracle.sol | latestAnswer | CWE-829 | lazy-accumulator oracle staleness, no drip() (oracle; PoC 2/2) |
+| sparklend-b-f1-almproxy-delegatecall-persistence | sparklend/ALMProxy.sol | doDelegateCall | CWE-862 | delegatecall persistence across role revocation (auth; PoC 2/2) |
+
+Inventory honesty: the remaining local confirmed material
+was already labeled (Relay 5, Uniswap C-1 2, Chainlink
+F1–F4 4) or is not label-grade — honestly-empty audits
+(Merkl, Aave, Symbiotic, Ethena, Usual, SSV, Lido,
+Coinbase/Base, Agglayer, Crypto.com, CoW), the
+unconfirmed Usual O-1, refuted SparkLend claims
+(C-1 headline, C-6 duplicate flash loan), and
+self-harm-only Low behaviors were not labeled. No
+MEV or rate-limit-bypass label exists in local verified
+material; none was invented.
+
+Harness run (round 213, post-change):
+`node scripts/measure-recall.cjs` — 50 labels, 40
+measured, 10 no-detector, 40 caught, 0 missed, recall
+100.0% (40/40), unknown 0. The 10 no-detector labels are
+the 5 round-209 F-04 labels plus these 5, recorded with
+evidence in `docs/detection-gap-plan-v1.md` (F-04).
 
 ## DVD flaw-shape notes (round 173, G-22)
 
