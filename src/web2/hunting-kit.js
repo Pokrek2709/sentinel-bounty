@@ -165,6 +165,14 @@ function validateCorpusLabel(label) {
   if (typeof label.file === 'string' && label.file.includes('..')) {
     errors.push('file must stay inside the corpus directory');
   }
+  // Optional since round 221: negative fixtures (looks like a finding,
+  // killed by evidence) carry expected-verdict 'not-a-finding' so the
+  // corpus teaches the verdict, not only the flaw shape. Absent means
+  // a plain finding label, as in the round-220 seed.
+  if (label['expected-verdict'] !== undefined &&
+      !['finding', 'not-a-finding'].includes(label['expected-verdict'])) {
+    errors.push("expected-verdict must be 'finding' or 'not-a-finding'");
+  }
   return { ok: errors.length === 0, errors };
 }
 

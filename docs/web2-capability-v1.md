@@ -117,9 +117,19 @@ generic. Neither was tested in this round.
 `corpus/labels.json` so smart-contract recall metrics cannot move
 when Web2 labels grow. Round 220 seeds it with six synthetic
 fixtures (IDOR, session fixation, SSRF, negative-amount business
-logic, SQL injection differential, coupon race), each labeled
-`synthetic: true` with an invented `example.test` transcript and
-the expected safe behavior. There is no local material of real
+logic, SQL injection differential, coupon race); round 221
+completes all ten taxonomy classes with stored XSS, unrestricted
+upload plus path traversal, verbose-error/backup info disclosure,
+and unthrottled OTP verification. Round 221 also adds two honest
+negative fixtures — an HTML-encoded reflection and a login lockout
+that engages after five failures — labeled
+`expected-verdict: not-a-finding`, so the corpus teaches the
+killed-by-evidence verdict in the two most false-positive-prone
+shapes, not only flaw shapes. Every fixture is labeled
+`synthetic: true` with an invented `example.test` transcript, a
+control request, the checklist finding bar, and the expected
+verdict; a corpus-integrity test asserts every taxonomy class has
+at least one finding fixture. There is no local material of real
 Web2 findings to seed from — claiming otherwise would be
 inventing ground truth. Real labels enter only from our own
 confirmed findings (with provenance) or clearly-licensed public
@@ -139,7 +149,15 @@ behavior changed.
 - No live hunting has happened; the checklist is unvalidated in
   the field. First validation should be a local synthetic lab
   (a deliberately vulnerable app we run ourselves) before any
-  real program.
+  real program. Round 221 prepares that round without building
+  the lab: it needs a local app we run ourselves with one planted
+  flaw per taxonomy class plus the two negative shapes (encoded
+  reflection, engaging lockout) as controls, two seeded own
+  accounts, the corpus fixtures as the expected-verdict key, and
+  a checklist pass per class scored against that key — that score
+  is the first honest Web2 hunting metric. Nothing in the lab
+  round touches a real program; Hookdeck-shaped hunting still
+  waits for its blackout to end and the user's word.
 - No Web2 recall/FP metric exists for hunting; the synthetic
   corpus measures label integrity, not skill.
 - No scanner, crawler, or fuzzing tooling is built or approved;

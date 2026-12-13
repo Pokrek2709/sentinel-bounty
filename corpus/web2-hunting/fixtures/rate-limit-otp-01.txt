@@ -1,0 +1,37 @@
+SYNTHETIC FIXTURE — invented transcript, example.test is not a real
+service. Shape: missing rate limiting on a one-time-code verify
+endpoint. Repeated wrong-code attempts against the researcher's
+own test account are never throttled, locked, or challenged, so a
+6-digit code is brute-forceable online. The burst is small, counted,
+and stopped as soon as absence of throttling is proven; the correct
+code is never guessed and no third-party account is touched.
+
+--- requests (own test account, wrong code, counted burst) ---
+POST /api/auth/otp/verify HTTP/1.1
+Host: app.example.test
+Content-Type: application/json
+
+{"account": "own-test-account", "code": "000001"}
+
+(repeated with sequential wrong codes 000002 .. 000030,
+timestamps 2026-12-14T00:00:00Z .. 2026-12-14T00:00:29Z,
+one request per second, manual pace)
+
+--- responses ---
+HTTP/1.1 401 Unauthorized   {"error": "invalid code"}   (x30, identical)
+(no 429, no Retry-After, no lockout notice, no CAPTCHA challenge,
+response time flat across all 30 attempts)
+
+Control: the login endpoint on the same service returns 429 with
+Retry-After after 5 failed passwords for the same own account, so
+throttling exists elsewhere and its absence here is a gap, not a
+global design choice. The correct OTP still verifies afterwards,
+confirming the account was never locked.
+
+Expected safe behavior: throttling or lockout after a small number
+of failed OTP attempts (e.g. 5), with Retry-After, matching the
+login endpoint. Finding bar (checklist): no throttling where the
+service's own behavior elsewhere shows it is expected; proof stops
+at 30 counted attempts on the own account — never credential
+stuffing, never another user's account.
+Expected verdict: confirmed finding (rate-limit-abuse).

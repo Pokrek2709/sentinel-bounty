@@ -99,6 +99,19 @@ test('validateCorpusLabel enforces class, synthetic flag, provenance', () => {
 
   const escape = validateCorpusLabel({ ...good, file: '../labels.json' });
   assert.equal(escape.ok, false);
+
+  const negative = validateCorpusLabel({
+    ...good,
+    'expected-verdict': 'not-a-finding',
+  });
+  assert.deepEqual(negative, { ok: true, errors: [] });
+
+  const badVerdict = validateCorpusLabel({
+    ...good,
+    'expected-verdict': 'maybe',
+  });
+  assert.equal(badVerdict.ok, false);
+  assert.match(badVerdict.errors.join(' '), /expected-verdict/);
 });
 
 test('synthetic Web2 hunting corpus is internally consistent', () => {
@@ -117,5 +130,28 @@ test('synthetic Web2 hunting corpus is internally consistent', () => {
     const fixture = fs.readFileSync(path.join(CORPUS_DIR, label.file), 'utf8');
     assert.match(fixture, /SYNTHETIC FIXTURE/, label.id);
     assert.match(fixture, /example\.test/, label.id);
+    if (label['expected-verdict'] === 'not-a-finding') {
+      assert.match(fixture, /Expected verdict: not a finding/, label.id);
+    } else if (label['expected-verdict'] === 'finding') {
+      assert.match(fixture, /Expected verdict: confirmed finding/, label.id);
+    }
   }
+});
+
+test('synthetic Web2 hunting corpus covers all ten finding classes', () => {
+  const labels = JSON.parse(
+    fs.readFileSync(path.join(CORPUS_DIR, 'labels.json'), 'utf8'),
+  );
+  const covered = new Set(
+    labels
+      .filter((label) => label['expected-verdict'] !== 'not-a-finding')
+      .map((label) => label.class),
+  );
+  for (const findingClass of FINDING_CLASSES) {
+    assert.ok(covered.has(findingClass), `no finding fixture for ${findingClass}`);
+  }
+  const negatives = labels.filter(
+    (label) => label['expected-verdict'] === 'not-a-finding',
+  );
+  assert.ok(negatives.length >= 2, 'corpus holds negative fixtures');
 });

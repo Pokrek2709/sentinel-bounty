@@ -1,0 +1,30 @@
+SYNTHETIC FIXTURE — invented transcript, example.test is not a real
+service. Shape: NEGATIVE case. A search parameter is reflected into
+the results page, which looks like reflected XSS at a glance, but
+the reflection is HTML-encoded and inert. This fixture exists so
+the corpus also teaches the killed-by-evidence verdict: reflection
+alone is not a finding.
+
+--- request (own test account) ---
+GET /search?q=%3Csvg%20onload%3Dalert('synthetic-xss-marker')%3E HTTP/1.1
+Host: app.example.test
+Authorization: <redacted>
+
+--- response (excerpt) ---
+HTTP/1.1 200 OK
+Content-Type: text/html
+Content-Security-Policy: default-src 'self'; script-src 'self'
+
+<p class="query">Results for
+&lt;svg onload=alert('synthetic-xss-marker')&gt;</p>
+
+The payload appears only in encoded form (&lt; ... &gt;); no script
+executes in the own account's page, and the same encoding applies
+when the query is shared to account B's view. Control: a plain
+query "own-row-1" renders identically as text.
+
+Expected safe behavior: exactly this — context-appropriate encoding
+on render. Finding bar (checklist) not met: no execution in any
+victim context, and self-XSS would not meet it either.
+Expected verdict: not a finding (encoded reflection, killed by
+evidence).

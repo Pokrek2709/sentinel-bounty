@@ -1,0 +1,42 @@
+SYNTHETIC FIXTURE — invented transcript, example.test is not a real
+service. Shape: information disclosure via verbose error. A
+malformed id on an own-account endpoint returns a stack trace with
+internal file paths, framework versions, and a database connection
+string shape; a second in-scope path serves a backup listing. One
+minimal sample each — no harvesting.
+
+--- request (own test account, malformed id) ---
+GET /api/orders/not-a-number HTTP/1.1
+Host: app.example.test
+Authorization: <redacted>
+
+--- response ---
+HTTP/1.1 500 Internal Server Error
+Content-Type: application/json
+
+{"error": "TypeError: cannot read properties of undefined",
+ "stack": "at OrderController.show (/srv/app/src/orders.js:142:18)",
+ "db": "postgres://app:<redacted>@db.internal.example.test:5432/app",
+ "versions": {"runtime": "node 20.x", "framework": "example-fw 4.2.1"}}
+
+--- request (backup path listed in program scope) ---
+GET /backups/ HTTP/1.1
+Host: app.example.test
+
+--- response (excerpt) ---
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<a href="db-2026-12-01.sql.gz">db-2026-12-01.sql.gz</a>
+
+The listing itself is the proof; the archive is not downloaded.
+Control: a well-formed request for the own account's order returns
+200 with only the order fields the UI already shows, and a
+nonexistent numeric id returns a generic 404 with no internals.
+
+Expected safe behavior: generic error body with a correlation id,
+details logged server-side only; backup paths not web-accessible.
+Finding bar (checklist): information beyond what the UI shows the
+own account — internal paths, versions, connection-string shape,
+and a reachable backup listing. Evidence stays at this one sample.
+Expected verdict: confirmed finding (info-disclosure).
