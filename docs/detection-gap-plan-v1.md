@@ -1289,6 +1289,22 @@ Remaining no-detector: the 6 round-183 labels plus
 Chainlink F4 (staleness-subtraction underflow), which
 the zero-answer detector deliberately does not claim.
 
+**Round 207 update.** The F4 class is closed:
+`solidity-oracle-staleness-underflow`
+(`docs/detection-solidity-oracle-staleness-underflow-v1.md`)
+proves the feed `updatedAt` reaches `block.timestamp -
+timestamp` with no dominating not-in-the-future check —
+value flow from the `latestRoundData` tuple element 3
+into subtrahend position in `_getFeedData`, where the
+maximum-age comparison does not exclude a future
+timestamp. The label now carries
+`detector-expected: solidity-oracle-staleness-underflow`
+and is caught; measured recall 38/38 → 39/39 (100%),
+no-detector 7 → 6, FP sweep unchanged at 11 (identical
+finding_id set, 58 detectors, 6,844 invocations). All
+four Chainlink F1–F4 labels are now caught. Remaining
+no-detector: the 6 round-183 F-04 labels.
+
 ## Target summary
 
 All targets are TARGETS to be measured by re-run, not promises.

@@ -485,13 +485,13 @@
   },
   {
     "cwe": "CWE-191",
-    "detector-expected": null,
+    "detector-expected": "solidity-oracle-staleness-underflow",
     "file": "chainlink-vrf/VRFCoordinatorV2_5.sol",
     "flaw": "_getFeedData computes block.timestamp - timestamp with checked arithmetic; a feed round carrying a future timestamp underflows and panics, so every LINK-paid fulfillment reverts until a newer round is published. Confirmed by Foundry PoC testFeedFutureTimestampBricksLinkFulfill.",
     "function": "_getFeedData",
     "id": "chainlink-f4-future-feed-timestamp",
     "label-source": "Audit doc docs/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F4; PoC r192-work/poc-c1 testFeedFutureTimestampBricksLinkFulfill",
-    "note": "No detector models staleness-check timestamp underflow. Round-204 probe: all 18 solidity detectors run over the labeled file; findings are the round-192 sweep false positives, none matches this flaw, so detector-expected stays null (counted apart, never a miss).",
+    "note": "Round 207: solidity-oracle-staleness-underflow catches this \u2014 the feed updatedAt read in _getFeedData reaches block.timestamp - timestamp at VRFCoordinatorV2_5.sol:622 with no not-in-the-future check; one finding at the subtraction site. The sibling wrapper carries the identical subtraction (VRFV2PlusWrapper.sol:675) and flags too. Round-204 probe history: all 18 then-existing solidity detectors produced only the round-192 sweep false positives, none matching this flaw.",
     "source": "chainlink-vrf"
   }
 ]

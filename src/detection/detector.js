@@ -134,6 +134,7 @@ const solidityPushPaymentDosDetector = require('./solidity-push-payment-dos');
 const solidityVoteGatedActionDetector = require('./solidity-vote-gated-action');
 const solidityMissingCodeCheckDetector = require('./solidity-missing-code-check');
 const solidityOracleZeroAnswerDetector = require('./solidity-oracle-zero-answer');
+const solidityOracleStalenessUnderflowDetector = require('./solidity-oracle-staleness-underflow');
 
 // The skill root: src/detection/detector.js sits two levels below it.
 const DEFAULT_SKILL_ROOT = path.resolve(__dirname, '..', '..');
@@ -617,6 +618,15 @@ function runDetector(detector, input, defaults) {
 //     feed answer that reaches a divisor with no
 //     dominating zero-excluding check (CWE-369), source
 //     'solidity-oracle-zero-answer'.
+//   - 'solidity-oracle-staleness-underflow' -> the
+//     fifty-seventh real detector (round 207), the
+//     TWENTY-FIRST SOLIDITY detector — it runs a
+//     separate analysis over the Solidity subset AST
+//     (sol-parser.js), NOT the JavaScript taint
+//     engine, flagging a Chainlink feed updatedAt
+//     subtracted from block.timestamp with no
+//     dominating not-in-the-future check (CWE-191),
+//     source 'solidity-oracle-staleness-underflow'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -680,6 +690,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'solidity-vote-gated-action') return { detector: solidityVoteGatedActionDetector, source: 'solidity-vote-gated-action' };
   if (spec === 'solidity-missing-code-check') return { detector: solidityMissingCodeCheckDetector, source: 'solidity-missing-code-check' };
   if (spec === 'solidity-oracle-zero-answer') return { detector: solidityOracleZeroAnswerDetector, source: 'solidity-oracle-zero-answer' };
+  if (spec === 'solidity-oracle-staleness-underflow') return { detector: solidityOracleStalenessUnderflowDetector, source: 'solidity-oracle-staleness-underflow' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');

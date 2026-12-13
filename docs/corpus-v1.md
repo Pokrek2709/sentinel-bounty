@@ -866,6 +866,29 @@ identical finding_id set to the pre-change baseline —
 the new detector adds zero findings on the audited-clean
 sweep. F4 stays no-detector.
 
+Round 207 built `solidity-oracle-staleness-underflow`
+(`docs/detection-solidity-oracle-staleness-underflow-v1.md`)
+for the F4 staleness-subtraction underflow class and set
+`detector-expected` on
+`chainlink-f4-future-feed-timestamp`: the feed `updatedAt`
+read in `_getFeedData` reaches `block.timestamp -
+timestamp` at `VRFCoordinatorV2_5.sol:622` with no
+not-in-the-future check — one finding at the subtraction
+site. The sibling wrapper carries the identical
+subtraction (`VRFV2PlusWrapper.sol:675`) and flags too,
+pinned honestly in the detector tests. A maximum-age
+check alone does not sanitize; a staleness comparison
+without subtraction, an own stored-timestamp duration,
+and an `unchecked` subtraction stay silent. Harness run
+(round 207, post-change): 45 labels, 39 measured, 6
+no-detector, 39 caught, 0 missed, recall 100.0% (39/39),
+unknown 0. FP sweep post-change: 118 files, 58 detectors,
+6,844 invocations, 11 findings, identical finding_id set
+to the pre-change baseline — the new detector adds zero
+findings on the audited-clean sweep. All four Chainlink
+labels are now caught; the 6 round-183 F-04 labels remain
+no-detector.
+
 ## DVD flaw-shape notes (round 173, G-22)
 
 G-22 closes the "8 DVD labels carry no detector" gap from
