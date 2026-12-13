@@ -73,15 +73,20 @@
 //     which is correct for general sensitive functions (it is
 //     not authorization, it is unreachability as an entry
 //     point).
-//   - the one-shot boolean-flag narrowing (round 179):
-//     `if (<bool state flag>) revert ...;` + `<flag> =
-//     true;` in the same body, check before set, IS
-//     counted as protection (hasOneShotFlagGuard) —
-//     the second call reverts exactly as the
-//     `initializer` modifier would make it. A
-//     `require(!<flag>)` guard, a nested check or set,
-//     a check without the set, or a set before the
-//     check are NOT excused.
+//   - the one-shot boolean-flag narrowing (round 179,
+//     require form round 199): `if (<bool state flag>)
+//     revert ...;` or `require(!<bool state flag>, ...);`
+//     + `<flag> = true;` in the same body, check before
+//     set, IS counted as protection
+//     (hasOneShotFlagGuard) — the second call reverts
+//     exactly as the `initializer` modifier would make
+//     it. The require form is the LidoLend / IrmRouter
+//     shape (round 145 audit, FP sweep rounds 153-198):
+//     `bool public isInitialized;` locked true in the
+//     constructor, `require(!isInitialized, ...)` then
+//     `isInitialized = true;` in initialize(). A nested
+//     check or set, a check without the set, or a set
+//     before the check are NOT excused.
 //   - constructors on upgradeable contracts (a
 //     constructor that sets state in an upgradeable
 //     contract is a different class — the constructor
@@ -198,20 +203,25 @@ function isRevertOnly(node) {
 // Does this initialize() carry a manual one-shot guard: a
 // `bool` state variable (e.g. `bool internal initialized;`)
 // that the body checks with a top-level `if (<flag>) revert
-// ...;` BEFORE a top-level assignment `<flag> = true;`?
-// The second call then reverts exactly as the `initializer`
-// modifier would make it — the FaultDisputeGame shape
-// (op-contracts anchor e50f6546, round 179), where
+// ...;` or `require(!<flag>, ...);` BEFORE a top-level
+// assignment `<flag> = true;`? The second call then
+// reverts exactly as the `initializer` modifier would make
+// it — the FaultDisputeGame shape (op-contracts anchor
+// e50f6546, round 179) and the LidoLend / IrmRouter shape
+// (round 199: `require(!isInitialized, ...)`), where
 // initialize() has no `initializer` modifier and no access
 // control, yet re-initialization is impossible.
 //
 // Excused only when ALL of these hold:
 //   - the flag is a `bool` state variable declared in THIS
 //     contract (stateVars, typeText `bool`);
-//   - a top-level IfStatement in the body tests the BARE
-//     flag identifier in positive position (no negation,
-//     no `== true` wrapper) with a revert-only consequent
-//     and NO else branch;
+//   - a top-level check in the body: either an IfStatement
+//     testing the BARE flag identifier in positive position
+//     (no negation, no `== true` wrapper) with a
+//     revert-only consequent and NO else branch, or a
+//     `require(...)` call whose FIRST argument is exactly
+//     `!<flag>` (round 199 — a compound require argument
+//     such as `require(!flag && x)` is not this shape);
 //   - a top-level assignment `<flag> = true;` exists in
 //     the body, AFTER the check (a set before the check
 //     would revert the first call too);
@@ -220,10 +230,8 @@ function isRevertOnly(node) {
 // Deliberately NOT excused: a flag check without the set
 // (broken guard — the flag never flips); a set without
 // the check (no protection at all); a check or set nested
-// inside a branch or loop (it may not run); a
-// `require(!<flag>)` guard (same idiom, left for a later
-// round — pinned as still flagged); a check on a flag
-// that is not a bool state variable of this contract
+// inside a branch or loop (it may not run); a check on a
+// flag that is not a bool state variable of this contract
 // (a parameter or a shadowed local is not the guard).
 function hasOneShotFlagGuard(fn, contract) {
   if (!fn.body || fn.body.type !== 'BlockStatement') return false;
@@ -246,6 +254,23 @@ function hasOneShotFlagGuard(fn, contract) {
       && checkIndex === -1) {
       checkIndex = i;
       checkFlag = stmt.test.name;
+    }
+    // Round 199: the require form of the same check —
+    // a top-level `require(!<flag>, ...);` statement.
+    // The first argument must be exactly the negated
+    // bare flag; anything compound stays flagged.
+    if (stmt.type === 'ExpressionStatement' && stmt.expression
+      && stmt.expression.type === 'CallExpression'
+      && stmt.expression.callee && stmt.expression.callee.type === 'Identifier'
+      && stmt.expression.callee.name === 'require'
+      && checkIndex === -1) {
+      const arg = (stmt.expression.arguments || [])[0];
+      if (arg && arg.type === 'UnaryExpression' && arg.operator === '!'
+        && arg.argument && arg.argument.type === 'Identifier'
+        && boolFlags.has(arg.argument.name)) {
+        checkIndex = i;
+        checkFlag = arg.argument.name;
+      }
     }
     if (stmt.type === 'ExpressionStatement' && stmt.expression
       && stmt.expression.type === 'AssignmentExpression'
@@ -361,8 +386,9 @@ function analyzeSolidity(source, fileIndex, file) {
       // counts as a guard.
       const guard = hasAccessControl(fn, { contract, byName });
       if (guard.guarded) continue;
-      // Round 179: a manual one-shot boolean flag
-      // (`if (initialized) revert ...;` + `initialized =
+      // Round 179/199: a manual one-shot boolean flag
+      // (`if (initialized) revert ...;` or
+      // `require(!initialized, ...);` + `initialized =
       // true;` in the same body, check before set) is the
       // same one-shot protection as the `initializer`
       // modifier — see hasOneShotFlagGuard.

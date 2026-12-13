@@ -594,7 +594,14 @@ not repeated):
   `_pullTokens` bound the damage (a campaign can only spend
   the creator's own or approved tokens), but they are
   allowance logic in a second internal call, not an access
-  rule this detector can state. Stays.
+  rule this detector can state. Stays. (Round 199 adds an
+  identity-registry conjunction guard to `sol-guards.js` —
+  an if-revert whose every conjunct is a negative registry
+  check keyed by `msg.sender`, `whitelist[msg.sender] == 0`
+  / `signatures[msg.sender] != hash` — but a `tx.origin`
+  conjunct breaks the shape, so `hasSigned` stays flagged
+  by design and the tx-origin detector keeps flagging the
+  modifier.)
 - `syncQuorumFrontier` (1 finding): the write raises a
   stored frontier only to the quorum-th largest guardian
   heartbeat — a monotonic ratchet. Proving that needs

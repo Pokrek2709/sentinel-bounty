@@ -108,10 +108,11 @@ function initialize(address next) external onlyOwner {
 }
 ```
 
-## Narrowing (round 179, one-shot boolean flag)
+## Narrowing (round 179, one-shot boolean flag; require form round 199)
 
 A manual one-shot guard — a `bool` state variable checked with
-a top-level `if (<flag>) revert ...;` before a top-level
+a top-level `if (<flag>) revert ...;` or (round 199)
+`require(!<flag>, ...);` before a top-level
 assignment `<flag> = true;` in the same `initialize()` body —
 is the same one-shot protection as the `initializer` modifier:
 the second call reverts. The detector excuses it
@@ -127,9 +128,15 @@ The rule is strict — all four conditions must hold:
 
 - the flag is a `bool` state variable declared in THIS contract
   (`stateVars`, `typeText` `bool`);
-- a top-level `IfStatement` in the body tests the BARE flag
-  identifier in positive position (no negation, no `== true`
-  wrapper) with a revert-only consequent and NO else branch;
+- a top-level check in the body: either an `IfStatement`
+  testing the BARE flag identifier in positive position
+  (no negation, no `== true` wrapper) with a revert-only
+  consequent and NO else branch, or (round 199) a
+  `require(...)` call whose FIRST argument is exactly
+  `!<flag>` — the LidoLend / IrmRouter shape
+  (`require(!isInitialized, ...)` + `isInitialized = true;`,
+  constructor-locked), closing both round-145 findings in
+  the FP sweep;
 - a top-level assignment `<flag> = true;` exists in the body,
   AFTER the check (a set before the check would revert the
   first call too);
@@ -138,8 +145,9 @@ The rule is strict — all four conditions must hold:
 Deliberately NOT excused (pinned by tests): a flag check
 without the set (broken guard); a set without the check (no
 protection); a check or set nested inside a branch or loop (it
-may not run); a `require(!<flag>)` guard (same idiom, left for
-a later round); a check on a flag that is not a `bool` state
+may not run); a compound `require(!<flag> && ...)` (the first
+argument must be exactly `!<flag>`); a `require(<flag>)` with
+the polarity backwards; a check on a flag that is not a `bool` state
 variable of this contract (a parameter, a shadowed local, or a
 non-bool variable is not the guard). A cross-function
 delegation — `initialize()` calling `super.initialize()`,
@@ -163,7 +171,10 @@ round 179): 3 excused shapes (bare if-revert, block-form
 revert, other statements between check and set) and 8
 still-flagged pins (check without set, set without check, set
 before check, nested set, different flags for check and set,
-`require(!flag)`, non-bool flag, parameter flag).
+`require(!flag)`, non-bool flag, parameter flag). Round 199
+inverts the `require(!flag)` pin into an excused shape and
+adds 4 pins (require without set, backwards polarity, set
+before require, compound require).
 
 ## Narrowing (round 180, onlyInitializing)
 

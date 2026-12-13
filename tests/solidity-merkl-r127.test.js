@@ -114,6 +114,13 @@ test('merkl-r127: DistributionCreator findings match the round-127 manual review
   // `!isGovernor(msg.sender)` exemption). The three
   // campaign creates stay flagged (tx.origin
   // whitelist only).
+  // Round 199: the identity-registry conjunction guard
+  // in sol-guards.js recognizes sender-keyed registry
+  // conjunctions, but `hasSigned` also admits tx.origin
+  // conjuncts — recognizing it would bless tx.origin
+  // authorization, so the round-181 decision stands and
+  // the three campaign creates stay flagged here (and
+  // the modifier stays flagged by tx-origin below).
   assert.deepEqual(
     functionsOf(results['solidity-access-control']),
     ['createCampaign', 'createCampaigns', 'signAndCreateCampaign'],

@@ -863,3 +863,81 @@ test('sol-guards: a branch chain after a declaration WITH an initializer is not 
     { guarded: false, via: null },
   );
 });
+
+// --- identity-registry conjunction guard (round 199) ---------------------
+
+test('sol-guards: sender-keyed identity-registry conjunction is a guard (round 199)', () => {
+  // Revert unless the caller is whitelisted AND has
+  // signed the current terms: every conjunct is a
+  // negative registry check keyed by msg.sender.
+  const guarded = fn(`
+  function f() external {
+    if (
+      whitelist[msg.sender] == 0 &&
+      signatures[msg.sender] != messageHash
+    ) revert NotSigned();
+    owner = msg.sender;
+  }`);
+  assert.deepEqual(
+    hasAccessControl(guarded),
+    { guarded: true, via: 'if-revert:identity-registry' },
+  );
+});
+
+test('sol-guards: hasSigned shape with tx.origin conjuncts is not a guard (round 199)', () => {
+  // The Merkl DistributionCreator shape admits the
+  // origin as an alternative identity; recognizing it
+  // would bless tx.origin authorization (deliberate
+  // round-181 decision, kept). The tx-origin detector
+  // flags the modifier separately.
+  const unguarded = fn(`
+  function f() external {
+    if (
+      whitelist[msg.sender] == 0 &&
+      whitelist[tx.origin] == 0 &&
+      signatures[msg.sender] != messageHash &&
+      signatures[tx.origin] != messageHash
+    ) revert NotSigned();
+    owner = msg.sender;
+  }`);
+  assert.deepEqual(hasAccessControl(unguarded), { guarded: false, via: null });
+});
+
+test('sol-guards: single sender-keyed registry check is a guard (round 199)', () => {
+  const guarded = fn(`
+  function f() external {
+    if (whitelist[msg.sender] == 0) revert NotWhitelisted();
+    owner = msg.sender;
+  }`);
+  assert.equal(hasAccessControl(guarded).guarded, true);
+});
+
+test('sol-guards: tx.origin-only registry conjunction is not a guard (round 199)', () => {
+  const unguarded = fn(`
+  function f() external {
+    if (whitelist[tx.origin] == 0 && signatures[tx.origin] != messageHash) revert NotSigned();
+    owner = msg.sender;
+  }`);
+  assert.deepEqual(hasAccessControl(unguarded), { guarded: false, via: null });
+});
+
+test('sol-guards: registry conjunction with a non-registry conjunct is not a guard (round 199)', () => {
+  // Passing could be arranged via the boolean conjunct
+  // without any registry entry.
+  const unguarded = fn(`
+  function f(bool flag) external {
+    if (whitelist[msg.sender] == 0 && flag) revert NotWhitelisted();
+    owner = msg.sender;
+  }`);
+  assert.deepEqual(hasAccessControl(unguarded), { guarded: false, via: null });
+});
+
+test('sol-guards: backwards registry polarity is not a guard (round 199)', () => {
+  // Reverts for REGISTERED callers — the opposite gate.
+  const unguarded = fn(`
+  function f() external {
+    if (whitelist[msg.sender] != 0) revert AlreadyWhitelisted();
+    owner = msg.sender;
+  }`);
+  assert.deepEqual(hasAccessControl(unguarded), { guarded: false, via: null });
+});

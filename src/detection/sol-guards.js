@@ -291,6 +291,70 @@ function containsSenderInequality(node) {
   return found;
 }
 
+// Identity-registry conjunction guard (round 199): an
+// if-revert whose test is a conjunction (`&&`, one or
+// more conjuncts) where EVERY conjunct is a negative
+// identity-registry check keyed by `msg.sender` — a
+// mapping keyed by the caller compared `== 0` (no
+// entry) or `!= <non-zero>` (entry is not the expected
+// value). Passing the guard therefore requires a
+// positive registry entry for the caller: the
+// whitelist / signed-terms gate shape. Strict on
+// purpose: a conjunct that is anything else (a
+// caller-chosen parameter comparison, a plain boolean)
+// breaks the shape, because passing could then be
+// arranged without any registry entry; and a conjunct
+// keyed by `tx.origin` breaks it too — the Merkl
+// `hasSigned` modifier (round 129 audit) admits the
+// origin as an alternative identity, and treating it
+// as a guard would bless tx.origin authorization
+// (deliberate round-181 decision, kept: those three
+// findings stay open, and the tx-origin detector flags
+// the modifier separately). This proves the caller is
+// registered, not that the registration is sufficient
+// authorization — the human reviewer judges
+// sufficiency, as with every guard here.
+function identityRegistryKey(node) {
+  if (!node || node.type !== 'MemberExpression' || !node.computed) return null;
+  if (isMsgSender(node.property)) return 'sender';
+  if (isTxOrigin(node.property)) return 'origin';
+  return null;
+}
+
+function isNegativeIdentityCheck(node) {
+  if (!node || node.type !== 'BinaryExpression') return null;
+  if (node.operator !== '==' && node.operator !== '!=') return null;
+  const leftKey = identityRegistryKey(node.left);
+  const rightKey = identityRegistryKey(node.right);
+  const key = leftKey || rightKey;
+  if (!key) return null;
+  const other = leftKey ? node.right : node.left;
+  // `registry[identity] == 0`: no entry. `registry[identity]
+  // != <non-zero>`: entry is not the expected value.
+  // The opposite polarities (`!= 0`, `== <non-zero>`)
+  // revert for REGISTERED callers — backwards, no guard.
+  if (node.operator === '==' && isZeroValue(other)) return key;
+  if (node.operator === '!=' && !isZeroValue(other)) return key;
+  return null;
+}
+
+function isIdentityRegistryConjunction(test) {
+  if (!test) return false;
+  const conjuncts = [];
+  (function flatten(node) {
+    if (node && node.type === 'BinaryExpression' && node.operator === '&&') {
+      flatten(node.left);
+      flatten(node.right);
+    } else {
+      conjuncts.push(node);
+    }
+  })(test);
+  for (const conjunct of conjuncts) {
+    if (isNegativeIdentityCheck(conjunct) !== 'sender') return false;
+  }
+  return conjuncts.length > 0;
+}
+
 // Does this expression tree mention msg.sender at all?
 function mentionsSender(node) {
   let found = false;
@@ -831,6 +895,15 @@ function directBodyGuard(body, opts) {
     if (senderHelpers.size > 0 && containsNegatedCall(statement.test, senderHelpers)
       && containsRevertCall(statement.consequent)) {
       revertGuard = { guarded: true, via: 'if-revert' };
+      return;
+    }
+    // Identity-registry conjunction (round 199): every
+    // conjunct a negative registry check keyed by
+    // msg.sender. Revert must sit in the consequent,
+    // with no else branch.
+    if (!statement.alternate && isIdentityRegistryConjunction(statement.test)
+      && containsRevertCall(statement.consequent)) {
+      revertGuard = { guarded: true, via: 'if-revert:identity-registry' };
     }
   });
   if (revertGuard) return revertGuard;

@@ -123,6 +123,15 @@ randomness context — one of four:
   The evidence pins all three lines: source line,
   division line (`divisionLine`), branch line
   (`branchLine`); `kind` is `block-entropy-division`.
+  Round 199: a clock source (`block.timestamp` /
+  `block.number`) as the MINUEND of a subtraction is a
+  duration, not entropy (`elapsed = block.timestamp -
+  lastUpdate` feeding interest math, the
+  AdaptiveCurveMathLib shape) and does not taint the
+  division context; the subtrahend is still scanned,
+  and hash sources (`blockhash`, `block.prevrandao`)
+  keep tainting through subtraction. Hash, modulo and
+  seed contexts are unchanged.
 
 When more than one context applies (a hash inside a
 modulo, a seed that is a hash), the evidence names the

@@ -298,16 +298,46 @@ function walkNodes(node, visit) {
   for (const value of Object.values(node)) walkNodes(value, visit);
 }
 
+// Is this node `block.timestamp` or `block.number` —
+// the two monotonic scheduling sources whose DIFFERENCE
+// from a stored value is a duration, not entropy?
+function isBlockClock(node) {
+  return !!node && node.type === 'MemberExpression' && !node.computed
+    && node.object && node.object.type === 'Identifier' && node.object.name === 'block'
+    && node.property && node.property.type === 'Identifier'
+    && (node.property.name === 'timestamp' || node.property.name === 'number');
+}
+
 // Every block-entropy source inside an expression subtree.
 // A blockhash call counts as one source and its arguments
 // are NOT descended into: the argument is a block selector,
 // not entropy (same rule as the context walk above).
+//
+// Round 199: a block clock used as the minuend of a
+// subtraction (`block.timestamp - market.lastUpdate`,
+// `block.number - startBlock`) is a DURATION — elapsed
+// time / block count, the interest-accrual shape in
+// AdaptiveCurveMathLib.computeBorrowRate (round 145
+// audit, FP sweep rounds 153-198) — not an entropy
+// source, so it does not seed division taint. Only the
+// minuend position is excused, and only for the two
+// clock sources: `blockhash(...) - x` and
+// `block.prevrandao - x` stay entropy (subtracting from
+// a hash does not sanitize it), and a clock anywhere
+// else in the expression still counts. The subtrahend
+// is still visited, so `block.timestamp - block.number`
+// keeps the subtrahend as a source.
 function collectEntropySources(node) {
   const sources = [];
   (function visit(current) {
     if (!current || typeof current !== 'object') return;
     if (Array.isArray(current)) {
       for (const item of current) visit(item);
+      return;
+    }
+    if (current.type === 'BinaryExpression' && current.operator === '-'
+      && isBlockClock(current.left)) {
+      visit(current.right);
       return;
     }
     if (isBlockEntropy(current)) {

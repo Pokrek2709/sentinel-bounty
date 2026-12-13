@@ -232,12 +232,59 @@ test('unprotected-initializer: check and set on DIFFERENT flags are still flagge
   assert.equal(f.evidence[0].function, 'initialize');
 });
 
-test('unprotected-initializer: require(!flag) guard is NOT excused (round 179)', () => {
-  // Same idiom as the if-revert shape, deliberately left
-  // for a later round — pinned as still flagged.
+test('unprotected-initializer: require(!flag) one-shot guard is not flagged (round 199)', () => {
+  // The LidoLend / IrmRouter shape (round 145 audit, FP
+  // sweep rounds 153-198): the require form of the
+  // round-179 if-revert idiom, left for a later round
+  // then and recognized now. Check before set, same
+  // flag — the second call reverts.
+  const result = run(flagContract(`
+  function initialize(address next) external {
+    require(!initialized, "already initialized");
+    owner = next;
+    initialized = true;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('unprotected-initializer: require(!flag) WITHOUT the set is still flagged (round 199)', () => {
   const f = finding(flagContract(`
   function initialize(address next) external {
     require(!initialized, "already initialized");
+    owner = next;
+  }`));
+  assert.equal(f.evidence[0].function, 'initialize');
+});
+
+test('unprotected-initializer: require(flag) wrong polarity is still flagged (round 199)', () => {
+  // Demanding the flag already be true is not a
+  // one-shot guard — it proves nothing about the
+  // second call.
+  const f = finding(flagContract(`
+  function initialize(address next) external {
+    require(initialized, "not initialized");
+    owner = next;
+    initialized = true;
+  }`));
+  assert.equal(f.evidence[0].function, 'initialize');
+});
+
+test('unprotected-initializer: flag set BEFORE require(!flag) is still flagged (round 199)', () => {
+  const f = finding(flagContract(`
+  function initialize(address next) external {
+    initialized = true;
+    require(!initialized, "already initialized");
+    owner = next;
+  }`));
+  assert.equal(f.evidence[0].function, 'initialize');
+});
+
+test('unprotected-initializer: compound require(!flag && x) is still flagged (round 199)', () => {
+  // Only the exact negated bare flag as the first
+  // require argument is the recognized shape.
+  const f = finding(flagContract(`
+  function initialize(address next) external {
+    require(!initialized && next != address(0), "already initialized");
     owner = next;
     initialized = true;
   }`));

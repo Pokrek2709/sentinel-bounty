@@ -405,3 +405,64 @@ test('weak-randomness: non-object input throws DETECTOR_INVALID_INPUT (round 110
   assert.throws(() => detect(null), /DETECTOR_INVALID_INPUT/);
   assert.throws(() => detect('nope'), /DETECTOR_INVALID_INPUT/);
 });
+
+// --- duration subtraction is not entropy (round 199) ----------------------
+
+test('weak-randomness: elapsed-time division used in a branch is not flagged (round 199)', () => {
+  // The AdaptiveCurveMathLib.computeBorrowRate shape:
+  // block.timestamp minus a stored update time is a
+  // duration feeding interest math, not randomness —
+  // even though the derived value is divided and the
+  // result reaches a branch.
+  const result = run(contract(`
+  function accrue(uint256 rate) external returns (uint256) {
+    uint256 elapsed = block.timestamp - start;
+    uint256 adaptation = rate * elapsed;
+    uint256 avg = adaptation / 4;
+    if (avg > total) {
+      return avg;
+    }
+    return total;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('weak-randomness: block.number minus start block is not flagged (round 199)', () => {
+  const result = run(contract(`
+  function accrue(uint256 rate) external returns (uint256) {
+    uint256 elapsed = block.number - start;
+    uint256 avg = rate * elapsed / 4;
+    if (avg > total) {
+      return avg;
+    }
+    return total;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('weak-randomness: blockhash minus a value divided into a branch is still flagged (round 199)', () => {
+  // Subtracting from a hash does not sanitize it —
+  // only the two clock sources get the duration shape.
+  const f = finding(contract(`
+  function draw() external returns (uint256) {
+    uint256 value = uint256(blockhash(block.number - 1)) - start;
+    uint256 half = value / 2;
+    if (half > total) {
+      return half;
+    }
+    return total;
+  }`));
+  assert.equal(f.evidence[0].context, 'division');
+});
+
+test('weak-randomness: bare block.timestamp divided into a branch is still flagged (round 199)', () => {
+  const f = finding(contract(`
+  function draw() external returns (uint256) {
+    uint256 half = block.timestamp / 2;
+    if (half > total) {
+      return half;
+    }
+    return total;
+  }`));
+  assert.equal(f.evidence[0].context, 'division');
+});
