@@ -988,3 +988,29 @@ test('parser: state-variable qualifiers are recorded (round 200)', () => {
   assert.deepEqual(vars[1].qualifiers, ['immutable']);
   assert.deepEqual(vars[2].qualifiers, []);
 });
+
+test('parser: `error` usable as tuple-declaration name (round 216)', () => {
+  const ast = parse(`
+    contract C {
+      function f(bytes32 h, bytes memory sig) public pure returns (bool) {
+        (address recovered, ECDSA.RecoverError error,) = ECDSA.tryRecover(h, sig);
+        return error == ECDSA.RecoverError.NoError && recovered != address(0);
+      }
+    }
+  `);
+  const fn = ast.body[0].functions[0];
+  assert.equal(fn.body.body[0].declarations[1].name, 'error');
+});
+
+test('parser: `error` usable as variable name and identifier (round 216)', () => {
+  const ast = parse(`
+    contract C {
+      function f() public pure returns (uint256) {
+        uint256 error = 1;
+        return error + 1;
+      }
+    }
+  `);
+  const fn = ast.body[0].functions[0];
+  assert.equal(fn.body.body[0].declarations[0].name, 'error');
+});

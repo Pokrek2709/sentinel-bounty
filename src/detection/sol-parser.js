@@ -89,6 +89,15 @@ const RESERVED = new Set([
   'constant', 'immutable', 'transient', 'override',
 ]);
 
+// `error` is a contextual keyword in Solidity (error definitions),
+// so it remains usable as an ordinary identifier — Circle's
+// SponsorPaymaster declares `(address recovered,
+// ECDSA.RecoverError error,) = ECDSA.tryRecover(...)` (round 216).
+function isDeclName(token) {
+  return token.type === 'name'
+    && (!RESERVED.has(token.value) || token.value === 'error');
+}
+
 // Storage-location / visibility / mutability keywords that
 // may appear between a type and a variable name (or after a
 // function parameter list). They are name tokens; the
@@ -1263,7 +1272,7 @@ class Parser {
         }
         this.parseType();
         while (this.peek().type === 'name' && TYPE_QUALIFIERS.has(this.peek().value)) this.next();
-        if (this.peek().type !== 'name' || RESERVED.has(this.peek().value)) {
+        if (!isDeclName(this.peek())) {
           this.pos = saved;
           return null;
         }
@@ -1304,7 +1313,7 @@ class Parser {
       const start = this.peek();
       this.parseType();
       while (this.peek().type === 'name' && TYPE_QUALIFIERS.has(this.peek().value)) this.next();
-      if (this.peek().type !== 'name' || RESERVED.has(this.peek().value)) {
+      if (!isDeclName(this.peek())) {
         this.pos = saved;
         return null;
       }
@@ -1320,7 +1329,7 @@ class Parser {
         if (!this.match(',')) break;
         // A further declarator is a bare name (`uint a = 1,
         // b = 2;`) — no repeated type.
-        if (this.peek().type !== 'name' || RESERVED.has(this.peek().value)) {
+        if (!isDeclName(this.peek())) {
           this.pos = saved;
           return null;
         }
@@ -1593,7 +1602,8 @@ class Parser {
       // / meta-type expressions, so they are usable as
       // primaries even though both words are keywords.
       // Every other reserved word is an error here.
-      if (RESERVED.has(token.value) && token.value !== 'payable' && token.value !== 'type') {
+      if (RESERVED.has(token.value) && token.value !== 'payable' && token.value !== 'type'
+        && token.value !== 'error') {
         this.error(`unexpected keyword ${JSON.stringify(token.value)}`, token);
       }
       this.next();
