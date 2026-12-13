@@ -352,7 +352,9 @@ test('sol-hash-commitment: a writer that computes its own key fails H4 (round 19
     stateVarNodes,
   });
   assert.equal(result.proved, false);
-  assert.match(result.reason, /key that is not one of its parameters/);
+  // Round 203: the reason names both legitimate shapes;
+  // `sneaky` has neither (its own id, but no slot guard).
+  assert.match(result.reason, /neither one of its parameters nor its own hash-bound id behind a slot guard/);
 });
 
 test('sol-hash-commitment: a writer reachable from an unguarded entry fails H4 (round 190)', () => {
@@ -588,4 +590,145 @@ test('sol-hash-commitment: the hashed parameter reassigned in the entry fails H1
   });
   assert.equal(result.proved, false);
   assert.match(result.reason, /entry parameter p is reassigned/);
+});
+
+// --- round 203 (F-01): V10 coverage gaps --------------------------------
+// The direct entry write (no hop), compound/delete
+// guard-field writers, and a second direct entry writer.
+
+test('sol-hash-commitment: a write directly in the entry proves with opPosition (round 203)', () => {
+  // supply writes the guard field itself, behind the slot
+  // guard — no hop toward a callee. H2 is proved against
+  // the write's position, and H4 accepts supply as a
+  // direct entry writer.
+  const source = SAME_FILE.replace(
+    '        _accrueInterest(p, mid);',
+    '        markets[mid].lastUpdate = uint128(block.timestamp);',
+  ).replace(`    function _accrueInterest(Params memory p, bytes32 mid) internal {
+        uint256 rate = markets[mid].totalBorrowAssets;
+        markets[mid].totalBorrowAssets += rate;
+        markets[mid].lastUpdate = uint128(block.timestamp);
+    }
+`, '');
+  const { functionsByName, stateVars, stateVarNodes } = parseContract(source, 'Lend');
+  const lines = source.split('\n');
+  const supplyAt = lines.findIndex((x) => x.includes('function supply'));
+  const writeLine = lines.findIndex((l, i) => i > supplyAt
+    && l.includes('markets[mid].lastUpdate = uint128(block.timestamp);')) + 1;
+  const result = proveHashCommitmentBound({
+    ...sameFileOptions(),
+    entryFn: functionsByName.get('supply'),
+    functionsByName,
+    stateVars,
+    stateVarNodes,
+    firstHopFunction: null,
+    opPosition: { line: writeLine, column: 9 },
+  });
+  assert.equal(result.proved, true, result.reason);
+  assert.deepEqual(result.details.directWriters, [{ function: 'supply', key: 'mid' }]);
+});
+
+test('sol-hash-commitment: a direct write before the slot guard fails H2 (round 203)', () => {
+  const source = SAME_FILE.replace(
+    '        require(markets[mid].lastUpdate != 0);\n        _accrueInterest(p, mid);',
+    '        markets[mid].lastUpdate = uint128(block.timestamp);\n        require(markets[mid].lastUpdate != 0);',
+  );
+  const { functionsByName, stateVars, stateVarNodes } = parseContract(source, 'Lend');
+  const lines = source.split('\n');
+  const supplyAt = lines.findIndex((x) => x.includes('function supply'));
+  const writeLine = lines.findIndex((l, i) => i > supplyAt
+    && l.includes('markets[mid].lastUpdate = uint128(block.timestamp);')) + 1;
+  const result = proveHashCommitmentBound({
+    ...sameFileOptions(),
+    entryFn: functionsByName.get('supply'),
+    functionsByName,
+    stateVars,
+    stateVarNodes,
+    firstHopFunction: null,
+    opPosition: { line: writeLine, column: 9 },
+  });
+  assert.equal(result.proved, false);
+  assert.match(result.reason, /entry guard does not precede the write in the entry/);
+});
+
+test('sol-hash-commitment: a second direct entry writer behind its own guard is legitimate (round 203)', () => {
+  const source = SAME_FILE.replace(
+    '    function _accrueInterest(Params memory p, bytes32 mid) internal {',
+    `    function touch(Params memory p) external {
+        bytes32 mid = id(p);
+        require(markets[mid].lastUpdate != 0);
+        markets[mid].lastUpdate = uint128(block.timestamp);
+    }
+    function _accrueInterest(Params memory p, bytes32 mid) internal {`,
+  );
+  const { functionsByName, stateVars, stateVarNodes } = parseContract(source, 'Lend');
+  const result = proveHashCommitmentBound({
+    ...sameFileOptions(),
+    entryFn: functionsByName.get('supply'),
+    functionsByName,
+    stateVars,
+    stateVarNodes,
+  });
+  assert.equal(result.proved, true, result.reason);
+  assert.deepEqual(result.details.directWriters, [{ function: 'touch', key: 'mid' }]);
+});
+
+test('sol-hash-commitment: a compound guard-field writer without a guard fails H4 (round 203)', () => {
+  // Before round 203 findGuardFieldWrites collected only
+  // `=` writes, so this `+=` mint was invisible to H4.
+  const source = SAME_FILE.replace(
+    '    function _accrueInterest(Params memory p, bytes32 mid) internal {',
+    `    function sneaky(Params memory p) external {
+        bytes32 mid = id(p);
+        markets[mid].lastUpdate += 1;
+    }
+    function _accrueInterest(Params memory p, bytes32 mid) internal {`,
+  );
+  const { functionsByName, stateVars, stateVarNodes } = parseContract(source, 'Lend');
+  const result = proveHashCommitmentBound({
+    ...sameFileOptions(),
+    entryFn: functionsByName.get('supply'),
+    functionsByName,
+    stateVars,
+    stateVarNodes,
+  });
+  assert.equal(result.proved, false);
+  assert.match(result.reason, /neither one of its parameters nor its own hash-bound id behind a slot guard/);
+});
+
+test('sol-hash-commitment: a delete of the guard field fails H4 (round 203)', () => {
+  const source = SAME_FILE.replace(
+    '    function _accrueInterest(Params memory p, bytes32 mid) internal {',
+    `    function wipe(bytes32 mid) external {
+        delete markets[mid].lastUpdate;
+    }
+    function _accrueInterest(Params memory p, bytes32 mid) internal {`,
+  );
+  const { functionsByName, stateVars, stateVarNodes } = parseContract(source, 'Lend');
+  const result = proveHashCommitmentBound({
+    ...sameFileOptions(),
+    entryFn: functionsByName.get('supply'),
+    functionsByName,
+    stateVars,
+    stateVarNodes,
+  });
+  assert.equal(result.proved, false);
+  assert.match(result.reason, /operator delete, which can zero or reopen the slot/);
+});
+
+test('sol-hash-commitment: a -= guard-field write in the accrual fails H4 (round 203)', () => {
+  const source = SAME_FILE.replace(
+    '        markets[mid].lastUpdate = uint128(block.timestamp);\n    }\n}\n',
+    '        markets[mid].lastUpdate -= 1;\n    }\n}\n',
+  );
+  const { functionsByName, stateVars, stateVarNodes } = parseContract(source, 'Lend');
+  const result = proveHashCommitmentBound({
+    ...sameFileOptions(),
+    entryFn: functionsByName.get('supply'),
+    functionsByName,
+    stateVars,
+    stateVarNodes,
+  });
+  assert.equal(result.proved, false);
+  assert.match(result.reason, /operator -=, which can zero or reopen the slot/);
 });

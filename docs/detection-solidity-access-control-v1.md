@@ -1127,8 +1127,8 @@ a new slot, never overwrite another user's entry.
   behavior exactly, with no file index passed to their
   traces.
 
-- **V10 — a `=` or `+=` write under a hash-bound id
-  with a bound value is not a finding.** The LidoLend
+- **V10 — a `=`, `+=`, or `-=` write under a hash-bound
+  id with a bound value is not a finding.** The LidoLend
   `_accrueInterest` shape. The entry hashes its whole
   struct parameter into a local id
   (`MarketParamsLib.id()`, assembly `keccak256` over 5
@@ -1151,9 +1151,17 @@ a new slot, never overwrite another user's entry.
   parameter must never be reassigned there — a later
   reassignment could swap the bound id for a
   caller-chosen one between the guard and the call.
-  Deliberate limits: `-=` writes are not covered (no
-  live case); a write directly in the entry (no hop) is
-  not covered — the bound needs a first hop; the
+  Round 203 closes the two coverage gaps left here:
+  `-=` writes take the same bound-value proof on the
+  subtrahend (checked arithmetic reverts an underflow),
+  and a write directly in the entry (no hop) proves H2
+  against the write's own position, with H4 accepting a
+  direct entry writer that computes the id through the
+  same hash behind its own slot guard; H4 also now sees
+  compound and `delete` guard-field writes (only `=`,
+  `+=`, `++` are legitimate — `-=`, `--`, and `delete`
+  can zero the slot and reopen it, so they fail closed).
+  Deliberate limits: the
   creation-guard predicate is the detector's own guard
   check (a wiring bug where the adapter returned the
   guard object instead of its `guarded` boolean made

@@ -1448,12 +1448,17 @@ function proveKeyFresh(keyNode, holderFn, holder, entryFn, via,
 // written slot is the bound id or traces STATE with
 // the same seeds (a protocol-owned state variable
 // such as the owner-set fee recipient — see
-// lvalueKeysAreBound below). Covers `=` and `+=` (the
-// live shapes); `-=` is not covered (no live case),
-// and an op in the entry itself (no hop) is not
-// covered — the bound needs a first hop to check the
-// entry guard against. All three proofs must hold;
-// anything else fails closed (the finding stays).
+// lvalueKeysAreBound below). Covers `=`, `+=`, and
+// (round 203) `-=` — the subtrahend is held to the
+// same bound-value proof as an addend, and checked
+// arithmetic reverts an underflow, so a decrement
+// under a bound id with a bound subtrahend is the
+// accrual shape with the sign flipped. An op in the
+// entry itself (no hop) is also covered since round
+// 203: H2 then requires the slot guard to precede the
+// write itself instead of the first call toward a
+// callee. All three proofs must hold; anything else
+// fails closed (the finding stays).
 
 // The entry-side names a callee parameter denotes,
 // carried forward along the op's hop chain: a Map
@@ -1512,7 +1517,7 @@ function carryEntryNames(entryFn, via, functionsByName) {
 function proveHashCommitmentForOp(op, entryFn, functionsByName, stateVars, fileIndex, file, contract, byName) {
   if (!fileIndex || typeof fileIndex.getContract !== 'function') return null;
   if (!op || !op.lvalueNode || !op.valueNode) return null;
-  if (!Array.isArray(op.via) || op.via.length === 0) return null;
+  if (!Array.isArray(op.via)) return null;
   if (!entryFn || !entryFn.body) return null;
   // Cheap shape pre-filter: the written key must be a
   // computed member key that is a bare identifier (the
@@ -1525,8 +1530,13 @@ function proveHashCommitmentForOp(op, entryFn, functionsByName, stateVars, fileI
     }
   });
   if (!hasComputedIdentKey) return null;
-  const firstHop = op.via[0].function;
-  if (typeof firstHop !== 'string' || firstHop === '') return null;
+  // Round 203: a direct op (no hop) proves H2 against
+  // the write's own position; a callee op against the
+  // first call toward it, as before.
+  const direct = op.via.length === 0;
+  const firstHop = direct ? null : op.via[0].function;
+  if (!direct && (typeof firstHop !== 'string' || firstHop === '')) return null;
+  if (direct && (typeof op.line !== 'number' || typeof op.column !== 'number')) return null;
   // Candidate id locals: identifiers assigned from a
   // call in the entry.
   const idCandidates = new Set();
@@ -1568,7 +1578,9 @@ function proveHashCommitmentForOp(op, entryFn, functionsByName, stateVars, fileI
       const bound = proveHashCommitmentBound({
         fileIndex, file, contractName: contract.name, entryFn,
         functionsByName, stateVars, stateVarNodes,
-        paramName, idName, firstHopFunction: firstHop, isGuarded,
+        paramName, idName, firstHopFunction: firstHop,
+        opPosition: direct ? { line: op.line, column: op.column } : null,
+        isGuarded,
       });
       if (bound.proved) return { paramName, idName };
     }
@@ -3243,10 +3255,10 @@ function analyzeSolidity(source, fileIndex, file) {
               functionsByName, stateVars, fileIndex)) return false;
           }
         }
-        // V10 (round 190, F-01): a `=` or `+=` write
-        // under a hash-bound key with a bound value —
-        // the LidoLend `_accrueInterest` shape (see
-        // proveHashCommitmentForOp above and
+        // V10 (round 190, F-01): a `=`, `+=`, or `-=`
+        // write under a hash-bound key with a bound
+        // value — the LidoLend `_accrueInterest` shape
+        // (see proveHashCommitmentForOp above and
         // src/detection/sol-hash-commitment.js). The
         // entry-side names are carried to the target
         // function through the hop chain; the value
@@ -3254,16 +3266,24 @@ function analyzeSolidity(source, fileIndex, file) {
         // and id seeded as protocol state, and every
         // computed key of the written slot must be the
         // bound id or trace STATE with the same seeds
-        // (see lvalueKeysAreBound). `-=` is not covered
-        // (no live case); a direct op in the entry
-        // itself (no hop) is not covered — the bound
-        // needs a first hop.
-        if ((op.assignOp === '=' || op.assignOp === '+=') && op.lvalueNode && op.valueNode && fileIndex) {
+        // (see lvalueKeysAreBound). Round 203 closes
+        // the two coverage gaps: `-=` (the subtrahend
+        // takes the same bound-value proof; checked
+        // arithmetic reverts an underflow) and a direct
+        // op in the entry itself (no hop — the target
+        // function is the entry, the carried names are
+        // the entry's own, and H2 is proved against the
+        // write's position).
+        if ((op.assignOp === '=' || op.assignOp === '+=' || op.assignOp === '-=')
+          && op.lvalueNode && op.valueNode && fileIndex) {
           const v10 = proveHashCommitmentForOp(op, fn, functionsByName, stateVars, fileIndex, file, contract, byName);
           if (v10) {
-            const ctx = hopContext(op);
+            const direct = (op.via || []).length === 0;
+            const ctx = direct ? { targetFn: fn } : hopContext(op);
             if (ctx && ctx.targetFn) {
-              const carried = carryEntryNames(fn, op.via || [], functionsByName);
+              const carried = direct
+                ? new Map([[v10.paramName, v10.paramName], [v10.idName, v10.idName]])
+                : carryEntryNames(fn, op.via || [], functionsByName);
               if (carried) {
                 const targetParam = [...carried.entries()]
                   .find(([, entryName]) => entryName === v10.paramName);

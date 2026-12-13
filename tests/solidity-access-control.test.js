@@ -2657,3 +2657,108 @@ test('access-control: unguarded setter stays flagged with interfaces in the bund
   assert.equal(result.findings.length, 1, JSON.stringify(result.findings));
   assert.match(result.findings[0].title, /setOwner/);
 });
+
+// --- hash-commitment coverage gaps (round 203, F-01) --------------------
+// `-=` writes and a write directly in the entry (no hop)
+// take the same V10 proof; the controls stay flagged.
+
+test('access-control: V10 — a -= accrual under a hash-bound id is not flagged (round 203)', () => {
+  const source = V10_SOURCE.replace(
+    '        markets[mid].totalBorrowAssets += rate;',
+    '        markets[mid].totalBorrowAssets -= rate;',
+  );
+  const result = run(source);
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});
+
+test('access-control: V10 — a -= with a caller-chosen subtrahend stays flagged (round 203)', () => {
+  const source = V10_SOURCE
+    .replace(
+      '    function supply(Params memory p) external {',
+      '    function supply(Params memory p, uint256 bonus) external {',
+    )
+    .replace(
+      '        _accrueInterest(p, mid);',
+      '        _accrueInterest(p, mid, bonus);',
+    )
+    .replace(
+      '    function _accrueInterest(Params memory p, bytes32 mid) internal {',
+      '    function _accrueInterest(Params memory p, bytes32 mid, uint256 bonus) internal {',
+    )
+    .replace(
+      '        markets[mid].totalBorrowAssets += rate;',
+      '        markets[mid].totalBorrowAssets -= bonus;',
+    );
+  const f = finding(source);
+  assert.equal(f.evidence[0].function, 'supply');
+  assert.equal(f.evidence[0].operation.variable, 'markets');
+});
+
+test('access-control: V10 — a write directly in the entry behind the slot guard is not flagged (round 203)', () => {
+  const source = V10_SOURCE.replace(
+    '        _accrueInterest(p, mid);',
+    `        uint256 rate = markets[mid].totalBorrowAssets;
+        markets[mid].totalBorrowAssets += rate;
+        markets[mid].lastUpdate = uint128(block.timestamp);`,
+  ).replace(`    function _accrueInterest(Params memory p, bytes32 mid) internal {
+        uint256 rate = markets[mid].totalBorrowAssets;
+        markets[mid].totalBorrowAssets += rate;
+        markets[mid].lastUpdate = uint128(block.timestamp);
+    }
+`, '');
+  const result = run(source);
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});
+
+test('access-control: V10 — a direct entry write without the slot guard stays flagged (round 203)', () => {
+  const source = V10_SOURCE
+    .replace('        require(markets[mid].lastUpdate != 0);\n', '')
+    .replace(
+      '        _accrueInterest(p, mid);',
+      `        uint256 rate = markets[mid].totalBorrowAssets;
+        markets[mid].totalBorrowAssets += rate;`,
+    );
+  const f = finding(source);
+  assert.equal(f.evidence[0].function, 'supply');
+});
+
+test('access-control: V10 — a direct entry write before the slot guard stays flagged (round 203)', () => {
+  const source = V10_SOURCE.replace(
+    '        require(markets[mid].lastUpdate != 0);\n        _accrueInterest(p, mid);',
+    `        uint256 rate = markets[mid].totalBorrowAssets;
+        markets[mid].totalBorrowAssets += rate;
+        require(markets[mid].lastUpdate != 0);`,
+  );
+  const f = finding(source);
+  assert.equal(f.evidence[0].function, 'supply');
+});
+
+test('access-control: V10 — a direct entry -= with a bound subtrahend is not flagged (round 203)', () => {
+  const source = V10_SOURCE.replace(
+    '        _accrueInterest(p, mid);',
+    `        uint256 rate = markets[mid].totalBorrowAssets;
+        markets[mid].totalBorrowAssets -= rate;`,
+  ).replace(`    function _accrueInterest(Params memory p, bytes32 mid) internal {
+        uint256 rate = markets[mid].totalBorrowAssets;
+        markets[mid].totalBorrowAssets += rate;
+        markets[mid].lastUpdate = uint128(block.timestamp);
+    }
+`, '');
+  const result = run(source);
+  assert.equal(result.findings.length, 0, JSON.stringify(result.findings));
+});
+
+test('access-control: V10 — a direct entry write of an unbound parameter stays flagged (round 203)', () => {
+  const source = V10_SOURCE
+    .replace(
+      '    function supply(Params memory p) external {',
+      '    function supply(Params memory p, uint256 bonus) external {',
+    )
+    .replace(
+      '        _accrueInterest(p, mid);',
+      '        markets[mid].totalBorrowAssets += bonus;',
+    );
+  const f = finding(source);
+  assert.equal(f.evidence[0].function, 'supply');
+  assert.equal(f.evidence[0].operation.variable, 'markets');
+});

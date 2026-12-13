@@ -359,9 +359,10 @@ and who did what:
   STATE-derived), V6 (a fund call paying `msg.sender`
   an amount that is STATE-derived), V9 (a plain `=` write
   under a protocol-fresh key — the key's STATE cross-check
-  runs through this module), and V10 (a `=` or `+=` write
-  under a hash-bound id with a bound value — the value
-  proof seeds the bound parameter and id as STATE). See
+  runs through this module), and V10 (a `=`, `+=`, or `-=`
+  write under a hash-bound id with a bound value, in a
+  callee or directly in the entry since round 203 — the
+  value proof seeds the bound parameter and id as STATE). See
   `docs/detection-solidity-access-control-v1.md`.
 - The FP corpus (`docs/fp-regression-corpus-v1.md`):
   pattern 13 closes under V3, pattern 32's cross-call

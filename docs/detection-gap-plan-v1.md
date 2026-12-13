@@ -1060,6 +1060,29 @@ reports state both numbers. What stays open from F-01:
 only the V10 coverage gaps above (`-=` writes, write
 directly in the entry, fixture 39).
 
+**Round 203 — V10 coverage gaps CLOSED; F-01 closed.**
+`-=` writes take the same bound-value proof on the
+subtrahend (checked arithmetic reverts an underflow),
+and a write directly in the entry (no hop) proves H2
+against the write's own position (`opPosition`), with
+H4 accepting a direct entry writer that computes the
+id through the same hash behind its own slot guard.
+H4 also now collects compound and `delete`
+guard-field writes — before this round only `=` was
+collected, so a `+=` mint of an empty slot was
+invisible to H4; only `=`, `+=`, `++` are legitimate
+guard-field writes, `-=` / `--` / `delete` fail
+closed. Fixture 39 is reclassified from open gap to
+honest negative: it omits the guard and the creation
+by construction, so closing it would mean excusing a
+write with nothing to bind to — it stays failing, by
+design. Measured: FP 11 → 11 under the round-201
+bundle definition (after-set identical to before-set,
+0 removed, 0 added — no live sweep site uses the new
+shapes), recall 35/35 (100%, 0 missed) before and
+after, suite 3,260 → 3,273 (+13 tests). F-01 has no
+remaining tracked work.
+
 ### F-02 — Guard-set-before-call reentrancy (deferred, round 178)
 
 **Evidence.** `CrossDomainMessenger.relayMessage`

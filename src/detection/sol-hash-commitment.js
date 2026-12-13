@@ -31,7 +31,9 @@
 //     prove the claim: two param sets could share the id
 //     while differing in the unhashed field.
 //   H2 (entry guard): E contains, as a top-level statement
-//     BEFORE the first call toward the op's function, a
+//     BEFORE the first call toward the op's function — or,
+//     for a write directly in E (round 203, no hop), before
+//     the write itself — a
 //     `require(<map>[id].<field> != 0)` — the slot must
 //     already be filled. The map and field names are read
 //     off the guard, never assumed.
@@ -49,12 +51,19 @@
 //     must exist; zero, or two, fails closed.
 //   H4 (no other writer): no other function writes the
 //     binding map, and any other function that writes the
-//     guard field `<map>[·].<field>` must take the written
-//     key as a parameter AND must be reachable only from
+//     guard field `<map>[·].<field>` must either take the
+//     written key as a parameter AND be reachable only from
 //     entries that themselves pass H1+H2 for the same hash
 //     function and the same map/field (checked by re-running
-//     the entry-guard check on each reaching entry). A
-//     writer that computes its own id from its own params
+//     the entry-guard check on each reaching entry), or be
+//     itself an external entry that computes the id through
+//     the same hash and requires the slot non-empty before
+//     the write (round 203, the direct entry write). Only
+//     `=`, `+=`, and `++` guard-field writes are legitimate:
+//     `-=`, `--`, and `delete` can zero a filled slot and
+//     reopen it, so they fail closed wherever they appear
+//     outside the creation function. A writer that computes
+//     its own id from its own params WITHOUT the slot guard
 //     fails: it could mint a fresh slot for unregistered
 //     params.
 //
@@ -535,20 +544,50 @@ function analyzeHashCallee(shape, ctx) {
 // --- writes --------------------------------------------------------------
 
 // All writes to `<map>[<key>].<field>` in a function body:
-// [{ key, value, line, column }] — `key` is the key
-// expression node, `value` the assigned value node.
+// [{ key, value, operator, line, column }] — `key` is the
+// key expression node, `value` the assigned value node
+// (null for `delete`). Round 203: every assignment
+// operator and `delete` are collected, not just `=` — a
+// `+=` on an empty slot mints it non-zero exactly like a
+// plain store, and a `-=` / `delete` can zero a filled
+// slot and reopen it, so H4 must see all of them. The
+// creation check still requires a plain `=` store (see
+// proveHashCommitmentBound).
 function findGuardFieldWrites(fn, mapName, fieldName) {
   const found = [];
   if (!fn || !fn.body) return found;
-  walkExpression(fn.body, (node) => {
-    if (!node || node.type !== 'AssignmentExpression' || node.operator !== '=') return;
-    const left = node.left;
-    if (!left || left.type !== 'MemberExpression' || left.computed) return;
-    if (!isIdentifier(left.property, fieldName)) return;
+  const slotOf = (left) => {
+    if (!left || left.type !== 'MemberExpression' || left.computed) return null;
+    if (!isIdentifier(left.property, fieldName)) return null;
     const slot = left.object;
-    if (!slot || slot.type !== 'MemberExpression' || !slot.computed) return;
-    if (!isIdentifier(slot.object, mapName)) return;
-    found.push({ key: slot.property, value: node.right, line: node.line, column: node.column });
+    if (!slot || slot.type !== 'MemberExpression' || !slot.computed) return null;
+    if (!isIdentifier(slot.object, mapName)) return null;
+    return slot;
+  };
+  walkExpression(fn.body, (node) => {
+    if (!node) return;
+    if (node.type === 'AssignmentExpression') {
+      const slot = slotOf(node.left);
+      if (!slot) return;
+      found.push({
+        key: slot.property, value: node.right, operator: node.operator,
+        line: node.line, column: node.column,
+      });
+    } else if (node.type === 'UnaryExpression' && node.operator === 'delete') {
+      const slot = slotOf(node.argument);
+      if (!slot) return;
+      found.push({
+        key: slot.property, value: null, operator: 'delete',
+        line: node.line, column: node.column,
+      });
+    } else if (node.type === 'UpdateExpression') {
+      const slot = slotOf(node.argument);
+      if (!slot) return;
+      found.push({
+        key: slot.property, value: null, operator: node.operator,
+        line: node.line, column: node.column,
+      });
+    }
   });
   return found;
 }
@@ -672,9 +711,12 @@ function hashCallParamName(call) {
 
 // Check that `entryFn` computes an id through the same hash
 // function (`hashIdentity`), then requires the same slot
-// non-empty before its first call toward `firstHopName`.
+// non-empty before its first call toward `firstHopName` —
+// or, when `opPosition` ({ line, column }) is given instead
+// (round 203, a write directly in the entry, no hop),
+// before that write's position.
 // Returns { ok, reason, idName, guard }.
-function checkEntryGuard(entryFn, hashIdentityValue, mapName, fieldName, firstHopName, ctx) {
+function checkEntryGuard(entryFn, hashIdentityValue, mapName, fieldName, firstHopName, ctx, opPosition) {
   if (!entryFn || !entryFn.body) return { ok: false, reason: 'entry function has no body' };
   const entryCtx = { ...ctx, entryFnParams: entryFn.params || [] };
   // Find the entry's id assignment: any local assigned from
@@ -701,6 +743,12 @@ function checkEntryGuard(entryFn, hashIdentityValue, mapName, fieldName, firstHo
       ok: false,
       reason: `entry guard reads ${guard.map}.${guard.field}, not ${mapName}.${fieldName}`,
     };
+  }
+  if (opPosition) {
+    if (!posBefore(guard, opPosition)) {
+      return { ok: false, reason: 'entry guard does not precede the write in the entry' };
+    }
+    return { ok: true, reason: 'entry guard proved', idName, guard };
   }
   const callSite = findFirstCallSite(entryFn, firstHopName);
   if (!callSite) {
@@ -732,6 +780,10 @@ function checkEntryGuard(entryFn, hashIdentityValue, mapName, fieldName, firstHo
 //   idName         — the local holding the hash id.
 //   firstHopFunction — the op function's name as called
 //     from the entry (op.via[0].function).
+//   opPosition — { line, column } of a write directly in
+//     the entry (round 203, no hop): given instead of
+//     firstHopFunction, H2 then requires the slot guard
+//     to precede the write itself.
 //   isGuarded      — (entryFunctionName) => boolean, the
 //     caller's access-guard check for external entries.
 //     REQUIRED: without it H3 cannot be proved.
@@ -752,11 +804,14 @@ function proveHashCommitmentBound(options) {
   const paramName = opts.paramName;
   const idName = opts.idName;
   const firstHopFunction = opts.firstHopFunction;
+  const opPosition = (opts.opPosition
+    && typeof opts.opPosition.line === 'number'
+    && typeof opts.opPosition.column === 'number') ? opts.opPosition : null;
   if (!entryFn || !entryFn.body) return fail('entry function has no body');
   if (typeof paramName !== 'string' || paramName === '') return fail('no struct parameter name given');
   if (typeof idName !== 'string' || idName === '') return fail('no id local name given');
-  if (typeof firstHopFunction !== 'string' || firstHopFunction === '') {
-    return fail('no first-hop function given');
+  if (!opPosition && (typeof firstHopFunction !== 'string' || firstHopFunction === '')) {
+    return fail('no first-hop function or op position given');
   }
   const record = fileIndex && typeof file === 'string' && typeof contractName === 'string'
     ? fileIndex.getContract(file, contractName) : null;
@@ -839,10 +894,16 @@ function proveHashCommitmentBound(options) {
   if (!stateVars.has(guard.map)) {
     return fail(`entry guard reads ${guard.map}, which is not a state variable`);
   }
-  const callSite = findFirstCallSite(entryFn, firstHopFunction);
-  if (!callSite) return fail(`entry never calls ${firstHopFunction}`);
-  if (!posBefore(guard, callSite)) {
-    return fail('entry guard does not precede the call toward the op function');
+  if (opPosition) {
+    if (!posBefore(guard, opPosition)) {
+      return fail('entry guard does not precede the write in the entry');
+    }
+  } else {
+    const callSite = findFirstCallSite(entryFn, firstHopFunction);
+    if (!callSite) return fail(`entry never calls ${firstHopFunction}`);
+    if (!posBefore(guard, callSite)) {
+      return fail('entry guard does not precede the call toward the op function');
+    }
   }
   details.guard = guard;
   const mapName = guard.map;
@@ -874,7 +935,8 @@ function proveHashCommitmentBound(options) {
     if (!empty || empty.map !== mapName || empty.field !== fieldName) continue;
     const writes = findGuardFieldWrites(candidate, mapName, fieldName)
       .filter((w) => isIdentifier(w.key, creationId));
-    const slotWrite = writes.find((w) => !isLiteral(w.value, 0)
+    const slotWrite = writes.find((w) => w.operator === '='
+      && !isLiteral(w.value, 0)
       && posBefore(empty, { line: w.line, column: w.column }));
     if (!slotWrite) continue;
     // The binding write: `<binding>[<id>] = <params>` where
@@ -918,9 +980,19 @@ function proveHashCommitmentBound(options) {
   details.creation.entries = reaching.entries;
 
   // H4 — no other writer of the binding map, and any other
-  // writer of the guard field takes the key as a parameter
-  // and is reachable only from entries that pass H1+H2.
+  // writer of the guard field either takes the key as a
+  // parameter and is reachable only from entries that pass
+  // H1+H2, or is itself an external entry that computes
+  // the id through the same hash and requires the slot
+  // non-empty before the write (round 203, the direct
+  // entry write). Only `=`, `+=`, and `++` writes are
+  // legitimate guard-field writes: under a proved
+  // non-empty slot they keep it non-empty, while `-=`,
+  // `--`, and `delete` can zero the slot and reopen it
+  // for a re-creation, and any other compound operator
+  // is unmodeled — all fail closed.
   const otherWriters = [];
+  const directWriters = [];
   for (const [name, fn] of functionsByName) {
     if (name === creation.function) continue;
     if (!fn || !fn.body) continue;
@@ -929,14 +1001,35 @@ function proveHashCommitmentBound(options) {
       return fail(`second writer of the binding map ${creation.bindingMap} in ${name}`);
     }
     const writes = findGuardFieldWrites(fn, mapName, fieldName);
+    if (writes.length === 0) continue;
     for (const write of writes) {
-      const params = new Set((fn.params || []).map((p) => p.name).filter(Boolean));
-      if (!isIdentifier(write.key) || !params.has(write.key.name)) {
-        return fail(`writer ${name} writes ${mapName}[<key>].${fieldName} with a key that is not one of its parameters`);
+      if (write.operator !== '=' && write.operator !== '+=' && write.operator !== '++') {
+        return fail(`writer ${name} writes ${mapName}[<key>].${fieldName} with operator ${write.operator}, which can zero or reopen the slot`);
       }
-      otherWriters.push({ function: name, key: write.key.name });
     }
+    const params = new Set((fn.params || []).map((p) => p.name).filter(Boolean));
+    if (writes.every((w) => isIdentifier(w.key) && params.has(w.key.name))) {
+      for (const write of writes) {
+        otherWriters.push({ function: name, key: write.key.name });
+      }
+      continue;
+    }
+    // Direct entry writer: the function is itself an
+    // external entry, every write's key is the id local it
+    // computes through the same hash, and its slot guard
+    // precedes its earliest guard-field write.
+    const earliest = writes.reduce((a, b) => (posBefore(b, a) ? b : a));
+    const checked = (fn.visibility === 'external' || fn.visibility === 'public')
+      ? checkEntryGuard(fn, identity, mapName, fieldName, null, ctx,
+        { line: earliest.line, column: earliest.column })
+      : { ok: false, reason: 'writer is not an external entry' };
+    if (!checked.ok
+      || !writes.every((w) => isIdentifier(w.key, checked.idName))) {
+      return fail(`writer ${name} writes ${mapName}[<key>].${fieldName} with a key that is neither one of its parameters nor its own hash-bound id behind a slot guard: ${checked.reason}`);
+    }
+    directWriters.push({ function: name, key: checked.idName });
   }
+  details.directWriters = directWriters;
   for (const writer of otherWriters) {
     const entries = reachingEntries(functionsByName, writer.function);
     if (entries.entries.length === 0) {
