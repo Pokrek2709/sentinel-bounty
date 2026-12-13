@@ -1209,7 +1209,11 @@ function renderExpression(node) {
     case 'Identifier':
       return node.name;
     case 'Literal':
-      return String(node.value);
+      // A unit-scaled literal renders WITH its unit (round
+      // 200): `1 ether` is 1e18, and evidence that read
+      // `x / 1` for `x / 1 ether` misdescribed the division
+      // (the SSV rounding false positives).
+      return node.unit ? `${String(node.value)} ${node.unit}` : String(node.value);
     case 'MemberExpression': {
       const object = renderExpression(node.object);
       if (node.computed) return `${object}[...]`;

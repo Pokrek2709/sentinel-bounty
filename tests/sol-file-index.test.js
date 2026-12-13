@@ -161,3 +161,41 @@ test('sol-file-index: resolveQualifiedCall resolves Lib.fn(...) through imports'
   assert.equal(index.resolveQualifiedCall('a/A.sol', 'Math', 'missing'), null);
   assert.equal(index.resolveQualifiedCall('a/A.sol', 'Nope', 'max'), null);
 });
+
+// --- round 200: file-level constants --------------------------------------
+
+test('sol-file-index: resolveFileConstant follows named imports (round 200)', () => {
+  const index = buildFileIndex([
+    { file: 'ssv/libraries/ClusterLib.sol', content: 'import {DEFAULT_EB_PER_VALIDATOR} from "../libraries/SSVCoreTypes.sol"; library ClusterLib {}' },
+    { file: 'ssv/libraries/SSVCoreTypes.sol', content: 'uint256 constant DEFAULT_EB_PER_VALIDATOR = 32 ether;' },
+  ]);
+  const resolved = index.resolveFileConstant('ssv/libraries/ClusterLib.sol', 'DEFAULT_EB_PER_VALIDATOR');
+  assert.equal(resolved.file, 'ssv/libraries/SSVCoreTypes.sol');
+  assert.equal(resolved.declaration.name, 'DEFAULT_EB_PER_VALIDATOR');
+});
+
+test('sol-file-index: resolveFileConstant own file wins, non-constant not indexed (round 200)', () => {
+  const index = buildFileIndex([
+    { file: 'a/A.sol', content: 'uint256 constant K = 1; uint256 notConst = 2; contract A {}' },
+  ]);
+  assert.equal(index.resolveFileConstant('a/A.sol', 'K').file, 'a/A.sol');
+  assert.equal(index.resolveFileConstant('a/A.sol', 'notConst'), null);
+  assert.equal(index.resolveFileConstant('a/A.sol', 'missing'), null);
+});
+
+test('sol-file-index: resolveFileConstant fails closed on ambiguity and unresolvable imports (round 200)', () => {
+  const ambiguous = buildFileIndex([
+    { file: 'a/A.sol', content: 'import "./B.sol"; import "./C.sol"; contract A {}' },
+    { file: 'a/B.sol', content: 'uint256 constant K = 1;' },
+    { file: 'a/C.sol', content: 'uint256 constant K = 2;' },
+  ]);
+  assert.equal(ambiguous.resolveFileConstant('a/A.sol', 'K'), null);
+  const unresolvable = buildFileIndex([
+    { file: 'a/A.sol', content: 'import {K} from "./Missing.sol"; contract A {}' },
+  ]);
+  assert.equal(unresolvable.resolveFileConstant('a/A.sol', 'K'), null);
+  const vetoed = buildFileIndex([
+    { file: 'a/A.sol', content: 'import "./Missing.sol"; contract A {}' },
+  ]);
+  assert.equal(vetoed.resolveFileConstant('a/A.sol', 'K'), null);
+});

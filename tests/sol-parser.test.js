@@ -929,3 +929,62 @@ test('parser: plain index access still parses to MemberExpression, not a slice (
   assert.equal(ret.computed, true);
   assert.equal(ret.property.name, 'i');
 });
+
+// --- round 200: unit scaling + state-variable qualifiers ------------------
+
+const { scaledLiteralValue } = require('../src/detection/sol-parser.js');
+
+function literalOf(expr) {
+  const ast = parse(`contract C { uint256 x = ${expr}; }`);
+  return ast.body[0].stateVars[0].initialValue;
+}
+
+test('parser: scaledLiteralValue applies ether denominations (round 200)', () => {
+  assert.equal(scaledLiteralValue(literalOf('1 wei')), 1n);
+  assert.equal(scaledLiteralValue(literalOf('2 gwei')), 2n * 10n ** 9n);
+  assert.equal(scaledLiteralValue(literalOf('1 ether')), 10n ** 18n);
+  assert.equal(scaledLiteralValue(literalOf('32 ether')), 32n * 10n ** 18n);
+  assert.equal(scaledLiteralValue(literalOf('1.5 ether')), 15n * 10n ** 17n);
+  assert.equal(scaledLiteralValue(literalOf('0.5 gwei')), 5n * 10n ** 8n);
+});
+
+test('parser: scaledLiteralValue applies time units (round 200)', () => {
+  assert.equal(scaledLiteralValue(literalOf('30 seconds')), 30n);
+  assert.equal(scaledLiteralValue(literalOf('2 minutes')), 120n);
+  assert.equal(scaledLiteralValue(literalOf('1 hours')), 3600n);
+  assert.equal(scaledLiteralValue(literalOf('1 days')), 86400n);
+  assert.equal(scaledLiteralValue(literalOf('1 weeks')), 604800n);
+  assert.equal(scaledLiteralValue(literalOf('1 years')), 31536000n);
+});
+
+test('parser: scaledLiteralValue handles plain, exponent, hex, separators (round 200)', () => {
+  assert.equal(scaledLiteralValue(literalOf('42')), 42n);
+  assert.equal(scaledLiteralValue(literalOf('1e18')), 10n ** 18n);
+  assert.equal(scaledLiteralValue(literalOf('1_000_000')), 1000000n);
+  assert.equal(scaledLiteralValue(literalOf('0x10')), 16n);
+  assert.equal(scaledLiteralValue(literalOf('2.5e2')), 250n);
+});
+
+test('parser: scaledLiteralValue fails closed on non-integer values (round 200)', () => {
+  assert.equal(scaledLiteralValue(literalOf('1.5')), null);
+  assert.equal(scaledLiteralValue(literalOf('1.5 wei')), null);
+  assert.equal(scaledLiteralValue(literalOf('1e-3')), null);
+  assert.equal(scaledLiteralValue(null), null);
+  assert.equal(scaledLiteralValue({ type: 'Identifier', name: 'x' }), null);
+});
+
+test('parser: state-variable qualifiers are recorded (round 200)', () => {
+  const ast = parse(`
+    uint256 constant FILE_CONST = 32 ether;
+    contract C {
+      uint256 public constant K = 1 ether;
+      uint256 immutable imm;
+      uint256 plain;
+    }
+  `);
+  assert.deepEqual(ast.body[0].qualifiers, ['constant']);
+  const vars = ast.body[1].stateVars;
+  assert.deepEqual(vars[0].qualifiers, ['public', 'constant']);
+  assert.deepEqual(vars[1].qualifiers, ['immutable']);
+  assert.deepEqual(vars[2].qualifiers, []);
+});

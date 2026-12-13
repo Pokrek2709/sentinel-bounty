@@ -55,11 +55,14 @@
 // src/detection/detector.js. The language field is left unset,
 // exactly as in the recall harness.
 //
-// Record bundling (round 190, F-01): the two detectors that
+// Record bundling (round 190, F-01): the detectors that
 // consume a live file index (solidity-access-control and
 // solidity-unprotected-initializer — the V9 fresh-key and V10
 // hash-commitment rules need sibling files to resolve base
-// contracts and library calls) receive the target's whole
+// contracts and library calls; solidity-rounding since
+// round 200 — its constant folder resolves imported
+// file-level constants, e.g. SSV's DEFAULT_EB_PER_VALIDATOR
+// = 32 ether divided by 1 ether) receive the target's whole
 // file set as a serializable `files: [{ filename, content }]`
 // bundle on the record, with filenames in the same
 // '<target>/<relpath>' display form so relative imports
@@ -115,11 +118,13 @@ const EXPECTED_TOTAL = 118;
 
 // Detectors that consume a live file index and therefore
 // receive the target's `files` bundle on the record
-// (round 190, F-01 — see the header). Every other
-// detector gets the single-file record as before.
+// (round 190, F-01; solidity-rounding added round 200 —
+// see the header). Every other detector gets the
+// single-file record as before.
 const INDEX_CONSUMING_DETECTORS = new Set([
   'solidity-access-control',
   'solidity-unprotected-initializer',
+  'solidity-rounding',
 ]);
 
 // Per-target expected counts. The reconstruction for each target
@@ -421,7 +426,7 @@ function measureFp(fileSet, detectors) {
     // never adds).
     record_bundling: {
       bundled_detectors: [...INDEX_CONSUMING_DETECTORS].sort(),
-      note: 'solidity-access-control and solidity-unprotected-initializer received record.files (the target file set); all other detectors ran single-file as before.',
+      note: 'solidity-access-control, solidity-rounding, and solidity-unprotected-initializer received record.files (the target file set); all other detectors ran single-file as before.',
     },
     totals: {
       files: fileSet.total,

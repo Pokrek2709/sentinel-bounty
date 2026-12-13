@@ -242,3 +242,39 @@ in `VRFCoordinatorV2_5.sol:232` previously failed every detector with
 `expected ']' after computed member but found ":"`. Tests in
 `tests/sol-parser.test.js` (all four forms, slice in `abi.decode`,
 chained slice-then-index, plain index unchanged).
+
+## Unit scaling and state-variable qualifiers (round 200)
+
+A numeric literal's unit (`1 ether`, `30 days`) was recorded
+on the Literal node since round 108, but nothing downstream
+applied the scale: `DEFAULT_EB_PER_VALIDATOR / 1 ether`
+rendered — and read — as a division by 1, which is why the
+rounding detector could not safely exempt exact constant
+division (round 199). Round 200 adds the one place the scale
+is applied: `scaledLiteralValue(node)` in `sol-parser.js`
+returns the literal's exact integer value as a BigInt, or
+null when no exact integer value can be proven (a bare
+fraction, a fraction the unit does not make whole, a
+negative exponent that does not divide evenly). Scales:
+`wei` 1, `gwei` 1e9, `ether` 1e18; `seconds` 1, `minutes`
+60, `hours` 3600, `days` 86400, `weeks` 604800, `years`
+31536000 (365 days, per the language definition).
+`1.5 ether` folds to 15e17 exactly. Detectors that need a
+literal's VALUE must use `scaledLiteralValue`, never the raw
+token text; the shared evidence renderer
+(`renderExpression` in `sol-guards.js`) now renders the unit
+too (`1 ether`, not `1`).
+
+State-variable declarations also record their `qualifiers`
+(visibility, mutability, `override`) on the
+StateVariableDeclaration node — previously skipped. The
+rounding detector's constant folder trusts only declarations
+whose qualifiers include `constant`; an `immutable` is set
+in the constructor and a plain state variable can change, so
+neither proves a value. The sol-file-index indexes file-level
+`constant` declarations and resolves them import-aware
+(`resolveFileConstant`, same selection rules as
+`resolveStruct`: named imports win, an unresolvable
+side-effect import vetoes, ambiguity is null). Tests in
+`tests/sol-parser.test.js`, `tests/sol-file-index.test.js`,
+and `tests/solidity-rounding.test.js` (round 200 sections).

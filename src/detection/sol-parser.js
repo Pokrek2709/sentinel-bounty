@@ -115,6 +115,65 @@ const NUMBER_UNITS = new Set([
   'weeks', 'years',
 ]);
 
+// The scale each unit multiplies its literal by (round 200):
+// ether denominations are powers of 1000 (wei 1, gwei 1e9,
+// ether 1e18); time units are seconds (1 minute = 60, 1 hour
+// = 3600, 1 day = 86400, 1 week = 604800, 1 year = 365 days
+// = 31536000, per the Solidity language definition). Before
+// this round the parser recorded the unit name on the
+// Literal node but nothing downstream applied the scale, so
+// `DEFAULT_EB_PER_VALIDATOR / 1 ether` rendered — and read —
+// as a division by 1 (the three SSV rounding false
+// positives). scaledLiteralValue below is the one place the
+// scale is applied; detectors that need a literal's VALUE
+// must use it, never the raw token text.
+const UNIT_SCALES = {
+  wei: 1n,
+  gwei: 10n ** 9n,
+  ether: 10n ** 18n,
+  seconds: 1n,
+  minutes: 60n,
+  hours: 3600n,
+  days: 86400n,
+  weeks: 604800n,
+  years: 31536000n,
+};
+
+// The exact integer value of a numeric Literal node, unit
+// scale applied, as a BigInt — or null when the literal has
+// no exact integer value this parser can prove: a bare
+// fraction (`1.5`), a fraction the unit does not make whole
+// (`1.5 wei`), a negative exponent that does not divide
+// evenly, or text outside the tokenizer's number grammar.
+// Hex literals carry no unit in Solidity; a unit on one is
+// not scaled (null — fail closed, never guess). `_`
+// separators are stripped. The result is exact by
+// construction: numerator and denominator are BigInts and
+// the division must come out even.
+function scaledLiteralValue(node) {
+  if (!node || node.type !== 'Literal' || node.kind !== 'number') return null;
+  if (typeof node.value !== 'string') return null;
+  const text = node.value.replace(/_/g, '');
+  const unit = node.unit || null;
+  if (unit !== null && !Object.prototype.hasOwnProperty.call(UNIT_SCALES, unit)) return null;
+  const scale = unit === null ? 1n : UNIT_SCALES[unit];
+  if (/^0[xX][0-9a-fA-F]+$/.test(text)) {
+    return unit === null ? BigInt(text) : null;
+  }
+  const match = /^(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(text);
+  if (!match || (match[1] === '' && (match[2] === undefined || match[2] === ''))) return null;
+  const intPart = match[1] || '';
+  const fracPart = match[2] || '';
+  let numerator = BigInt((intPart + fracPart) || '0') * scale;
+  let denominator = 10n ** BigInt(fracPart.length);
+  const exponent = match[3] === undefined ? 0 : Number(match[3]);
+  if (!Number.isSafeInteger(exponent) || exponent > 1000 || exponent < -1000) return null;
+  if (exponent >= 0) numerator *= 10n ** BigInt(exponent);
+  else denominator *= 10n ** BigInt(-exponent);
+  if (numerator % denominator !== 0n) return null;
+  return numerator / denominator;
+}
+
 // Punctuation, longest first — the tokenizer tries them in
 // this order at each position.
 const PUNCTUATORS = [
@@ -675,20 +734,25 @@ class Parser {
 
   // A state variable: `Type [qualifiers...] name [= expr];`
   // Qualifiers (visibility, mutability, location) are
-  // skipped — only the name matters for the analysis.
+  // recorded on the node since round 200 — the rounding
+  // detector's constant folder may only trust a declaration
+  // whose qualifiers include `constant` (an `immutable` is
+  // set in the constructor and a plain state variable can
+  // change, so neither proves a value). Before this round
+  // they were skipped: only the name mattered.
   parseStateVariable() {
     const start = this.peek();
     const type = this.parseType();
-    // Qualifiers (visibility, mutability, location) are
-    // skipped — only the name matters for the analysis.
-    // `override` is skipped here too, with an optional
+    // `override` is consumed here too, with an optional
     // base list (`address public override(Base) owner;`).
     // (Round 156, G-05c: OwnerManagerBase.sol:19,22 — the
     // third `override` position found in the r153 set, after
     // functions and modifiers.)
+    const qualifiers = [];
     while (this.peek().type === 'name'
       && (TYPE_QUALIFIERS.has(this.peek().value) || this.peek().value === 'override')) {
       const qualifier = this.next();
+      qualifiers.push(qualifier.value);
       if (qualifier.value === 'override' && this.at('(')) this.skipParens();
     }
     const name = this.parseName('state variable name');
@@ -700,7 +764,7 @@ class Parser {
     this.expect(';', "';' after state variable declaration");
     return {
       type: 'StateVariableDeclaration', name: name.name, typeText: type.text,
-      initialValue, line: start.line, column: start.column,
+      qualifiers, initialValue, line: start.line, column: start.column,
     };
   }
 
@@ -1714,3 +1778,5 @@ module.exports = parseSolidity;
 module.exports.parseSolidity = parseSolidity;
 module.exports.tokenize = tokenize;
 module.exports.SolParseError = SolParseError;
+module.exports.scaledLiteralValue = scaledLiteralValue;
+module.exports.UNIT_SCALES = UNIT_SCALES;

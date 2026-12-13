@@ -49,14 +49,33 @@
 // function bodies are scanned).
 // A finding here is a candidate for manual review — the
 // same posture as every detector in this repo: a precise,
-// evidence-backed signal, not a verdict. A division that
-// divides evenly (a constant denominator that always
-// divides the numerator) is still flagged — the detector
-// cannot prove divisibility statically.
+// evidence-backed signal, not a verdict.
+//
+// EXCEPTION (round 200): a division PROVEN exact by
+// constant folding is not a finding. The folder evaluates
+// numeric literals with their unit scale applied (`1
+// ether` = 1e18, via sol-parser's scaledLiteralValue —
+// before round 200 the unit was recorded but never
+// applied downstream, so `DEFAULT_EB_PER_VALIDATOR / 1
+// ether` read as a division by 1 and an exempt-`/1` rule
+// would have waved through real `amount / 1 ether *
+// price` truncation), `constant` declarations (contract-
+// level, inherited, file-level in the same file, and
+// file-level imported through the record's file index),
+// and constant arithmetic over those. A site is exempt
+// only when exactness is proven from the folded VALUES:
+// both sides fold and the divisor divides the dividend
+// evenly, or the divisor folds to 1 / -1, or the dividend
+// folds to 0. Anything unprovable — a variable, a
+// non-`constant` state variable, an `immutable`, a
+// shadowed name, an ambiguous or unresolvable import, an
+// inexact constant quotient (`3 ether / 2 ether`) — stays
+// flagged, exactly as before.
 'use strict';
 
 const parseSolidity = require('./sol-parser.js');
-const { SolParseError } = require('./sol-parser.js');
+const { SolParseError, scaledLiteralValue } = require('./sol-parser.js');
+const { fileIndexForRecord } = require('./sol-file-index.js');
 const {
   MAX_CONTENT_CHARS,
   MAX_FINDINGS_PER_RECORD,
@@ -108,6 +127,214 @@ function makeFinding({ division, multiplication, functionName, contractName }) {
   };
 }
 
+// --- constant folding (round 200) ----------------------------------------
+
+// Fold a constant expression to its exact BigInt value, or
+// null when the value cannot be PROVEN constant. Scope:
+//   contractNode / contractName — the contract whose
+//     `constant` state variables are in scope (null at
+//     file level);
+//   file — the file the expression sits in (import
+//     resolution for file-level constants);
+//   shadowed — names bound by parameters/locals of the
+//     enclosing function; a shadowed name never resolves
+//     to a constant (whole-function veto — Solidity scopes
+//     are block-level, so this is the safe direction);
+//   env — record-level context { ownContracts,
+//     ownFileConstants, fileIndex }.
+// Initializers fold in their DEFINING scope with an empty
+// shadow set (a constant initializer cannot see function
+// locals). Cycles and deep chains fail closed (null).
+const MAX_CONST_DEPTH = 16;
+
+function isConstantDecl(node) {
+  return !!node && node.type === 'StateVariableDeclaration'
+    && (node.qualifiers || []).includes('constant')
+    && !!node.initialValue;
+}
+
+function foldDeclaration(decl, scope, seen, depth) {
+  return constValue(decl.initialValue, { ...scope, shadowed: new Set() }, seen, depth + 1);
+}
+
+function constValue(expr, scope, seen, depth) {
+  if (!expr || typeof expr !== 'object' || depth > MAX_CONST_DEPTH) return null;
+  switch (expr.type) {
+    case 'Literal':
+      return scaledLiteralValue(expr);
+    case 'UnaryExpression': {
+      if (expr.operator !== '-' && expr.operator !== '+') return null;
+      const value = constValue(expr.argument, scope, seen, depth + 1);
+      if (value === null) return null;
+      return expr.operator === '-' ? -value : value;
+    }
+    case 'BinaryExpression': {
+      const left = constValue(expr.left, scope, seen, depth + 1);
+      if (left === null) return null;
+      const right = constValue(expr.right, scope, seen, depth + 1);
+      if (right === null) return null;
+      switch (expr.operator) {
+        case '+': return left + right;
+        case '-': return left - right;
+        case '*': return left * right;
+        // Solidity constant evaluation truncates toward
+        // zero, exactly like BigInt division — the folded
+        // value is the value the compiler computes.
+        case '/': return right === 0n ? null : left / right;
+        case '%': return right === 0n ? null : left % right;
+        case '**': {
+          if (right < 0n || right > 512n) return null;
+          const bits = left === 0n ? 1 : left.toString(2).replace('-', '').length;
+          if (Number(right) * bits > 4096) return null;
+          return left ** right;
+        }
+        default: return null;
+      }
+    }
+    case 'CallExpression': {
+      // A numeric type cast of a constant is that constant
+      // (`uint256(32 ether)`); any other call is unprovable.
+      const callee = expr.callee;
+      if (!callee || callee.type !== 'Identifier') return null;
+      if (!/^(u?int\d*)$/.test(callee.name)) return null;
+      if (!Array.isArray(expr.arguments) || expr.arguments.length !== 1) return null;
+      return constValue(expr.arguments[0], scope, seen, depth + 1);
+    }
+    case 'Identifier':
+      return constIdentifierValue(expr.name, scope, seen, depth);
+    case 'MemberExpression': {
+      // `Lib.CONST` — a constant of a contract/library
+      // visible from this file.
+      if (expr.computed || !expr.object || expr.object.type !== 'Identifier'
+        || !expr.property || expr.property.type !== 'Identifier') return null;
+      const ownerName = expr.object.name;
+      if (scope.shadowed.has(ownerName)) return null;
+      const owner = resolveContractNode(ownerName, scope);
+      if (!owner) return null;
+      const decl = (owner.node.stateVars || []).find(
+        (v) => v.name === expr.property.name && isConstantDecl(v),
+      );
+      if (!decl) return null;
+      const key = `${owner.file}:${ownerName}.${decl.name}`;
+      if (seen.has(key)) return null;
+      seen.add(key);
+      return foldDeclaration(decl, {
+        ...scope, contractNode: owner.node, contractName: ownerName, file: owner.file,
+      }, seen, depth);
+    }
+    default:
+      return null;
+  }
+}
+
+// The contract/library node a name refers to from this
+// scope: a contract defined in the same file first, then
+// the file index's import-aware resolution. Returns
+// { node, file } | null. The index record carries
+// stateVarNodes but not the full node; a synthetic node
+// with stateVars is enough for the folder.
+function resolveContractNode(name, scope) {
+  const own = scope.env.ownContracts.get(name);
+  if (own) return { node: own, file: scope.file };
+  const index = scope.env.fileIndex;
+  if (index && typeof index.resolveSymbol === 'function' && scope.file) {
+    const resolved = index.resolveSymbol(scope.file, name);
+    if (resolved && resolved.contract) {
+      return {
+        node: { name, bases: resolved.contract.bases, stateVars: resolved.contract.stateVarNodes },
+        file: resolved.file,
+      };
+    }
+  }
+  return null;
+}
+
+function constIdentifierValue(name, scope, seen, depth) {
+  if (scope.shadowed.has(name)) return null;
+  // 1. A `constant` of the enclosing contract, or of a
+  //    base contract (same file, else through the index).
+  const chain = [];
+  if (scope.contractNode) chain.push({ node: scope.contractNode, file: scope.file, name: scope.contractName });
+  const bases = (scope.contractNode && scope.contractNode.bases) || [];
+  for (const baseName of bases) {
+    const base = resolveContractNode(baseName, scope);
+    if (base) chain.push({ node: base.node, file: base.file, name: baseName });
+  }
+  for (const link of chain) {
+    const decl = (link.node.stateVars || []).find((v) => v.name === name);
+    if (!decl) continue;
+    // Declared here but not `constant`: the name IS this
+    // state variable, whose value is not proven — stop,
+    // never fall through to a same-named file constant.
+    if (!isConstantDecl(decl)) return null;
+    const key = `${link.file}:${link.name}.${name}`;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    return foldDeclaration(decl, {
+      ...scope, contractNode: link.node, contractName: link.name, file: link.file,
+    }, seen, depth);
+  }
+  // 2. A file-level `constant` in this file.
+  const ownDecl = scope.env.ownFileConstants.get(name);
+  if (ownDecl && scope.file === scope.env.ownFile) {
+    const key = `${scope.file}::${name}`;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    return foldDeclaration(ownDecl, {
+      ...scope, contractNode: null, contractName: null,
+    }, seen, depth);
+  }
+  // 3. A file-level `constant` imported through the index.
+  const index = scope.env.fileIndex;
+  if (index && typeof index.resolveFileConstant === 'function' && scope.file) {
+    const resolved = index.resolveFileConstant(scope.file, name);
+    if (resolved && isConstantDecl(resolved.declaration)) {
+      const key = `${resolved.file}::${name}`;
+      if (seen.has(key)) return null;
+      seen.add(key);
+      return foldDeclaration(resolved.declaration, {
+        ...scope, contractNode: null, contractName: null, file: resolved.file,
+      }, seen, depth);
+    }
+  }
+  return null;
+}
+
+// Is this `/` node proven exact — its truncation cannot
+// lose anything? Proven from folded values only (see the
+// header): divisor folds to 1/-1 (divides everything; a
+// literal `1` is really 1 now that units scale — `1
+// ether` folds to 1e18, not 1), dividend folds to 0, or
+// both fold and the division comes out even.
+function isExactDivision(division, scope) {
+  const right = constValue(division.right, scope, new Set(), 0);
+  if (right === 1n || right === -1n) return true;
+  const left = constValue(division.left, scope, new Set(), 0);
+  if (left === 0n) return true;
+  return left !== null && right !== null && right !== 0n && left % right === 0n;
+}
+
+// Names a function binds itself — parameters, named
+// returns, and every local declaration in the body. A
+// constant reference under one of these names is the
+// local, not the constant.
+function shadowedNames(fn) {
+  const names = new Set();
+  for (const param of [...(fn.params || []), ...(fn.returnParams || [])]) {
+    if (param && param.name) names.add(param.name);
+  }
+  if (fn.body) {
+    walkExpression(fn.body, (node) => {
+      if (node.type === 'VariableDeclarationStatement') {
+        for (const decl of node.declarations || []) {
+          if (decl && decl.name) names.add(decl.name);
+        }
+      }
+    });
+  }
+  return names;
+}
+
 // --- analysis ------------------------------------------------------------
 
 // Collect the divide-before-multiply sites in one
@@ -129,7 +356,7 @@ function makeFinding({ division, multiplication, functionName, contractName }) {
 // is per site: a node inside an emit is one AST node,
 // so the same shape assigned to state or returned in
 // the same function is still flagged.
-function collectRoundingSites(fn) {
+function collectRoundingSites(fn, scope) {
   const sites = [];
   if (!fn.body) return sites;
   const emitNodes = new Set();
@@ -143,6 +370,11 @@ function collectRoundingSites(fn) {
     if (emitNodes.has(node)) return;
     for (const operand of [node.left, node.right]) {
       if (operand && operand.type === 'BinaryExpression' && operand.operator === '/') {
+        // Round 200: a division proven exact by constant
+        // folding cannot truncate — not a finding. The
+        // other operand may still carry a truncating
+        // division, so only THIS operand is excused.
+        if (isExactDivision(operand, scope)) continue;
         sites.push({
           division: { text: renderExpression(operand), line: operand.line, column: operand.column },
           multiplication: { text: renderExpression(node), line: node.line, column: node.column },
@@ -154,14 +386,31 @@ function collectRoundingSites(fn) {
   return sites;
 }
 
-function analyzeSolidity(source) {
+function analyzeSolidity(source, fileIndex, file) {
   const program = parseSolidity(source);
   const contracts = program.body.filter((node) => node.type === 'ContractDefinition');
+  const env = {
+    ownContracts: new Map(contracts.map((contract) => [contract.name, contract])),
+    ownFileConstants: new Map(
+      program.body
+        .filter((node) => isConstantDecl(node))
+        .map((node) => [node.name, node]),
+    ),
+    ownFile: file || null,
+    fileIndex: fileIndex || null,
+  };
   const findings = [];
   for (const contract of contracts) {
     for (const fn of contract.functions || []) {
       if (!fn.body) continue;
-      for (const site of collectRoundingSites(fn)) {
+      const scope = {
+        contractNode: contract,
+        contractName: contract.name,
+        file: file || null,
+        shadowed: shadowedNames(fn),
+        env,
+      };
+      for (const site of collectRoundingSites(fn, scope)) {
         findings.push(makeFinding({
           division: site.division,
           multiplication: site.multiplication,
@@ -199,7 +448,24 @@ function scanRecord(record) {
   }
   let rawFindings;
   try {
-    rawFindings = analyzeSolidity(record.content);
+    // Round 200: the constant folder resolves imported
+    // file-level constants through a file index rebuilt
+    // from the record (`record.files`, else the record's
+    // own content as a single-file index; see
+    // fileIndexForRecord) — the round-190 record-schema
+    // pattern. The index can only EXCUSE a division proven
+    // exact; without one the detector analyzes exactly as
+    // before. If index construction throws, the scan
+    // proceeds without one (fail closed, finding kept).
+    const file = typeof record.filename === 'string' && record.filename !== ''
+      ? record.filename : 'record.sol';
+    let fileIndex;
+    try {
+      fileIndex = fileIndexForRecord(record);
+    } catch {
+      fileIndex = undefined;
+    }
+    rawFindings = analyzeSolidity(record.content, fileIndex, file);
   } catch (error) {
     if (error instanceof SolParseError) {
       throw new Error(`${DETECTOR_NAME}: failed to parse content as Solidity: ${error.message}`);

@@ -93,18 +93,44 @@ unambiguously).
   scope. Pinned by a test.
 - **Modifier bodies**: only function bodies are scanned
   (constructors included — arithmetic there matters too).
+- **A division proven exact by constant folding** (round
+  200): both sides fold to proven constant values and the
+  divisor divides the dividend evenly, or the divisor folds
+  to `1` / `-1`, or the dividend folds to `0`. The folder
+  evaluates numeric literals with their unit scale applied
+  (`1 ether` = 1e18 — see `docs/solidity-parser-v1.md`),
+  `constant` declarations (contract-level, inherited,
+  file-level in the same file, file-level imported through
+  the record's `files` bundle via the sol-file-index
+  `resolveFileConstant`, and library-qualified `Lib.CONST`),
+  numeric casts, and constant arithmetic over those.
+  Exactness is proven from the folded VALUES, never from
+  the text shape: `3 ether / 2 ether * x` (inexact quotient)
+  and `amount / 1 ether * price` (variable dividend — the
+  unit is not 1) stay flagged, as do non-`constant` state
+  variables, `immutable`s, names shadowed by a parameter or
+  local, and ambiguous or unresolvable imports. This closed
+  the three SSV false positives (`DEFAULT_EB_PER_VALIDATOR /
+  1 ether`, `MAX_EB_PER_VALIDATOR / 1 ether` — 32 ether and
+  2048 ether file-level constants imported from
+  SSVCoreTypes.sol), taking the FP sweep 18 → 15 with the
+  after-set a strict subset of the before-set. Without a
+  `files` bundle the imported constants cannot resolve and
+  the same sites stay flagged (fail closed); the evidence
+  renders the unit either way (`... / 1 ether`, not
+  `... / 1`).
 
 ## False-positive profile
 
-The detector cannot prove divisibility statically. A division
-that always divides evenly — a constant denominator that
-always divides the numerator — is still flagged, because
-the pattern is identical to the lossy one. The reviewer
-checks whether the division can actually truncate for
-reachable inputs; when it cannot, the finding is a false
-positive by design. A finding here is a candidate for
-manual review, the same posture as every detector in this
-repo.
+A division that divides evenly for reasons constant folding
+cannot prove — a variable denominator that always divides
+the numerator at runtime, a constant behind a function call
+— is still flagged, because the pattern is identical to the
+lossy one. The reviewer checks whether the division can
+actually truncate for reachable inputs; when it cannot, the
+finding is a false positive by design. A finding here is a
+candidate for manual review, the same posture as every
+detector in this repo.
 
 ## Limits carried over from the parser
 

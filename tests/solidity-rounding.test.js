@@ -240,3 +240,160 @@ test('rounding: emit-only suppression is per site — a state-write site in the 
   assert.equal(result.findings.length, 1);
   assert.match(result.findings[0].evidence[0].multiplication, /\(a \/ b\) \* 2/);
 });
+
+// --- round 200: exact constant division is not a finding ------------------
+//
+// The SSV shape: DEFAULT_EB_PER_VALIDATOR (32 ether, file-level
+// constant in SSVCoreTypes.sol) divided by 1 ether, then
+// multiplied. Before round 200 the unit was never applied
+// downstream, so the evidence read `... / 1` and the site was
+// flagged. Exactness must be PROVEN from folded values —
+// every control below that cannot prove it stays flagged.
+
+test('rounding: imported file-level constant divided by 1 ether is exact, not flagged (round 200)', () => {
+  const types = 'uint256 constant DEFAULT_EB_PER_VALIDATOR = 32 ether;\n'
+    + 'uint256 constant MAX_EB_PER_VALIDATOR = 2048 ether;';
+  const cluster = 'import {DEFAULT_EB_PER_VALIDATOR, MAX_EB_PER_VALIDATOR} from "../libraries/SSVCoreTypes.sol";\n'
+    + 'library ClusterLib {\n'
+    + '  function vUnitsToEB(uint256 vUnits) internal pure returns (uint256) {\n'
+    + '    return uint256(vUnits) * (DEFAULT_EB_PER_VALIDATOR / 1 ether);\n'
+    + '  }\n'
+    + '  function maxEB(uint256 count) internal pure returns (uint256) {\n'
+    + '    return count * (MAX_EB_PER_VALIDATOR / 1 ether);\n'
+    + '  }\n'
+    + '}';
+  const result = detect({
+    content: cluster,
+    filename: 'ssv/libraries/ClusterLib.sol',
+    files: [
+      { filename: 'ssv/libraries/ClusterLib.sol', content: cluster },
+      { filename: 'ssv/libraries/SSVCoreTypes.sol', content: types },
+    ],
+    ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  assert.equal(result.findings.length, 0);
+});
+
+test('rounding: same SSV shape without the bundle stays flagged, evidence keeps the unit (round 200)', () => {
+  const cluster = 'import {DEFAULT_EB_PER_VALIDATOR} from "../libraries/SSVCoreTypes.sol";\n'
+    + 'library ClusterLib {\n'
+    + '  function vUnitsToEB(uint256 vUnits) internal pure returns (uint256) {\n'
+    + '    return uint256(vUnits) * (DEFAULT_EB_PER_VALIDATOR / 1 ether);\n'
+    + '  }\n'
+    + '}';
+  const result = detect({ content: cluster, filename: 'ssv/libraries/ClusterLib.sol', ...IDS });
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].evidence[0].division, 'DEFAULT_EB_PER_VALIDATOR / 1 ether');
+});
+
+test('rounding: exact literal division with units is not flagged (round 200)', () => {
+  const result = run(contract(`
+  function f(uint256 x) external pure returns (uint256) {
+    return 32 ether / 1 ether * x + 1.5 ether / 0.5 ether * x + 2 gwei / 1 gwei * x;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('rounding: inexact constant division stays flagged (round 200)', () => {
+  const f = finding(contract(`
+  function f(uint256 x) external pure returns (uint256) {
+    return 3 ether / 2 ether * x;
+  }`));
+  assert.equal(f.evidence[0].division, '3 ether / 2 ether');
+});
+
+test('rounding: variable divided by 1 ether stays flagged — the unit is not 1 (round 200)', () => {
+  const f = finding(contract(`
+  function f(uint256 amount, uint256 price) external pure returns (uint256) {
+    return amount / 1 ether * price;
+  }`));
+  assert.equal(f.evidence[0].division, 'amount / 1 ether');
+});
+
+test('rounding: division by a literal 1 is exact, not flagged (round 200)', () => {
+  const result = run(contract(`
+  function f(uint256 x, uint256 z) external pure returns (uint256) {
+    return x / 1 * z;
+  }`));
+  assert.equal(result.findings.length, 0);
+});
+
+test('rounding: contract constant and file-level constant in the same file fold (round 200)', () => {
+  const result = run(`
+uint256 constant FILE_K = 64 ether;
+contract C {
+  uint256 public constant K = 32 ether;
+  function f(uint256 x) external pure returns (uint256) {
+    return K / 1 ether * x + FILE_K / 2 ether * x;
+  }
+}`);
+  assert.equal(result.findings.length, 0);
+});
+
+test('rounding: non-constant state variable and immutable do not fold (round 200)', () => {
+  const result = run(`
+contract C {
+  uint256 public k = 32 ether;
+  uint256 public immutable imm;
+  constructor() { imm = 32 ether; }
+  function f(uint256 x) external view returns (uint256) {
+    return k / 1 ether * x + imm / 1 ether * x;
+  }
+}`);
+  assert.equal(result.findings.length, 2);
+});
+
+test('rounding: a parameter or local shadowing a constant name vetoes folding (round 200)', () => {
+  const result = run(`
+uint256 constant K = 32 ether;
+contract C {
+  function f(uint256 K, uint256 x) external pure returns (uint256) {
+    return K / 1 ether * x;
+  }
+  function g(uint256 x) external pure returns (uint256) {
+    uint256 K = x;
+    return K / 1 ether * x;
+  }
+}`);
+  assert.equal(result.findings.length, 2);
+});
+
+test('rounding: constant arithmetic and casts fold; inexact result stays flagged (round 200)', () => {
+  const exact = run(contract(`
+  function f(uint256 x) external pure returns (uint256) {
+    return uint256(2 * 16 ether) / 1 ether * x;
+  }`));
+  assert.equal(exact.findings.length, 0);
+  const inexact = run(contract(`
+  function f(uint256 x) external pure returns (uint256) {
+    return (32 ether + 1) / 1 ether * x;
+  }`));
+  assert.equal(inexact.findings.length, 1);
+});
+
+test('rounding: library-qualified constant folds, unknown member stays flagged (round 200)', () => {
+  const result = run(`
+library Lib {
+  uint256 internal constant K = 32 ether;
+}
+contract C {
+  function f(uint256 x) external pure returns (uint256) {
+    return Lib.K / 1 ether * x;
+  }
+  function g(uint256 x) external pure returns (uint256) {
+    return Lib.MISSING / 1 ether * x;
+  }
+}`);
+  assert.equal(result.findings.length, 1);
+  assert.match(result.findings[0].evidence[0].division, /Lib\.MISSING/);
+});
+
+test('rounding: exact division on one side does not excuse a truncating division on the other (round 200)', () => {
+  const result = run(contract(`
+  function f(uint256 a, uint256 b) external pure returns (uint256) {
+    return (32 ether / 1 ether) * (a / b);
+  }`));
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].evidence[0].division, 'a / b');
+});

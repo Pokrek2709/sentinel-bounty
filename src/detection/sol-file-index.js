@@ -217,6 +217,15 @@ function buildFileIndex(files, options) {
       contractsByName: new Map(),
       structsByName: new Map(),
       freeFunctions: new Map(),
+      // File-level `constant` declarations by name (round
+      // 200): `uint256 constant DEFAULT_EB_PER_VALIDATOR =
+      // 32 ether;` at the top of SSVCoreTypes.sol, imported
+      // by the files that divide by `1 ether`. Only the
+      // `constant` qualifier is indexed — a file-level
+      // variable without it is not a proven value. The
+      // rounding detector's constant folder resolves these
+      // through resolveFileConstant below.
+      fileConstants: new Map(),
       importsResolved: true,
       unresolvedImports: [],
       parseError: null,
@@ -235,6 +244,9 @@ function buildFileIndex(files, options) {
           record.freeFunctions.set(node.name, node);
         } else if (node.type === 'StructDefinition') {
           if (node.name) record.structsByName.set(node.name, node);
+        } else if (node.type === 'StateVariableDeclaration'
+          && (node.qualifiers || []).includes('constant')) {
+          record.fileConstants.set(node.name, node);
         }
       }
     } catch (error) {
@@ -324,6 +336,48 @@ function buildFileIndex(files, options) {
     const uniqueSide = [...new Map(sideEffect.map((t) => [t.file, t])).values()];
     return uniqueSide.length === 1
       ? { file: uniqueSide[0].file, struct: uniqueSide[0].structsByName.get(structName) }
+      : null;
+  }
+
+  // Resolve a file-level `constant` name as visible from
+  // `fromFile` (round 200): the file itself first, then its
+  // imports in source order. Same selection rules as
+  // resolveStruct (named imports win; an unresolvable
+  // side-effect import vetoes; ambiguity resolves to
+  // null). Returns { file, declaration } | null, where
+  // `declaration` is the StateVariableDeclaration node
+  // (its `initialValue` is the constant's initializer
+  // expression, in the DEFINING file's scope — a caller
+  // folding it must resolve further names from `file`).
+  function resolveFileConstant(fromFile, constantName) {
+    if (typeof fromFile !== 'string' || typeof constantName !== 'string') return null;
+    const from = byFile.get(normalizePosix(fromFile));
+    if (!from) return null;
+    if (from.fileConstants.has(constantName)) {
+      return { file: from.file, declaration: from.fileConstants.get(constantName) };
+    }
+    const named = [];
+    for (const imp of from.imports) {
+      if (!imp.symbols || !imp.symbols.includes(constantName)) continue;
+      if (imp.resolvedFile === null) return null;
+      const target = byFile.get(imp.resolvedFile);
+      if (target && target.fileConstants.has(constantName)) named.push(target);
+    }
+    const uniqueNamed = [...new Map(named.map((t) => [t.file, t])).values()];
+    if (uniqueNamed.length === 1) {
+      return { file: uniqueNamed[0].file, declaration: uniqueNamed[0].fileConstants.get(constantName) };
+    }
+    if (uniqueNamed.length > 1) return null;
+    const sideEffect = [];
+    for (const imp of from.imports) {
+      if (!imp.sideEffect) continue;
+      if (imp.resolvedFile === null) return null;
+      const target = byFile.get(imp.resolvedFile);
+      if (target && target.fileConstants.has(constantName)) sideEffect.push(target);
+    }
+    const uniqueSide = [...new Map(sideEffect.map((t) => [t.file, t])).values()];
+    return uniqueSide.length === 1
+      ? { file: uniqueSide[0].file, declaration: uniqueSide[0].fileConstants.get(constantName) }
       : null;
   }
 
@@ -463,6 +517,11 @@ function buildFileIndex(files, options) {
     // resolveStruct above. Used by the hash-commitment
     // rule to verify a keccak256 covers a whole struct.
     resolveStruct,
+    // A file-level `constant` declaration by name as visible
+    // from `fromFile` ({ file, declaration } | null) — see
+    // resolveFileConstant above. Used by the rounding
+    // detector's constant folder (round 200).
+    resolveFileConstant,
     // Import paths of `fromFile` in source order ([] when the
     // file is not indexed).
     listImports(fromFile) {
