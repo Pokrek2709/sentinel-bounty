@@ -160,12 +160,19 @@ function resolveImportPath(fromFile, importPath, remappings) {
 }
 
 // One contract / library / interface record.
-function contractRecord(name, kind, bases, functions, stateVars, file) {
+function contractRecord(name, kind, bases, functions, stateVars, file, modifiers) {
   return {
     name,
     kind,
     bases: [...(bases || [])],
     functionsByName: new Map((functions || []).map((fn) => [fn.name, fn])),
+    // Modifier definitions by name (round 202): the
+    // unchecked-ERC20 detector's revert proof must enter
+    // the modifiers on a token's transfer implementation
+    // (a modifier that never reaches `_`, or reaches it
+    // only conditionally, can make the call return the
+    // default false without running the body).
+    modifiersByName: new Map((modifiers || []).map((mod) => [mod.name, mod])),
     stateVars: new Set((stateVars || []).map((v) => v.name)),
     // The state-variable nodes themselves (with `typeText`),
     // kept for consumers that need more than names — the
@@ -236,6 +243,7 @@ function buildFileIndex(files, options) {
         if (node.type === 'ContractDefinition') {
           record.contractsByName.set(node.name, contractRecord(
             node.name, node.kind, node.bases, node.functions, node.stateVars, file,
+            node.modifiers,
           ));
           for (const struct of node.structs || []) {
             if (struct && struct.name) record.structsByName.set(struct.name, struct);
@@ -464,6 +472,7 @@ function buildFileIndex(files, options) {
             contractName: contract.name,
             kind: contract.kind,
             functionsByName: contract.functionsByName,
+            modifiersByName: contract.modifiersByName,
             stateVars: contract.stateVars,
             stateVarTypes: contract.stateVarTypes,
             bases: contract.bases,
@@ -486,6 +495,7 @@ function buildFileIndex(files, options) {
         if (resolved) {
           return {
             functionsByName: resolved.contract.functionsByName,
+            modifiersByName: resolved.contract.modifiersByName,
             stateVars: resolved.contract.stateVars,
             stateVarTypes: resolved.contract.stateVarTypes,
             stateVarNodes: resolved.contract.stateVarNodes,
@@ -502,6 +512,7 @@ function buildFileIndex(files, options) {
       const record = byFile.get(files[0]).contractsByName.get(contractName);
       return {
         functionsByName: record.functionsByName,
+        modifiersByName: record.modifiersByName,
         stateVars: record.stateVars,
         stateVarTypes: record.stateVarTypes,
         stateVarNodes: record.stateVarNodes,

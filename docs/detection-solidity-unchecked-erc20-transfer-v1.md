@@ -182,3 +182,65 @@ value returned to a caller is not followed. A tuple
 declaration binds only its first named element, matching
 the single-bool return of an ERC20 transfer; a tuple
 whose first element is unnamed binds nothing.
+
+## Revert proof from the bundle (round 202)
+
+Round 202 excuses an unchecked transfer when the token's
+behaviour is proven from code in the record's file bundle
+(`record.files`, the round-190 record-schema pattern; the
+detector joins the bundled detectors in
+`scripts/measure-fp.cjs`). The proof is conservative and
+fails closed on every doubt:
+
+- The receiver's static type — from a cast `Token(x)`,
+  `this`, a parameter's declared type, a local bound
+  exactly once by a cast, or a state variable's declared
+  type — must resolve through the file index to a
+  **contract**. An interface receiver proves nothing: it
+  declares the bool, not the deployed behaviour. A
+  well-known token name and NatSpec claims are not
+  evidence either.
+- The `transfer` / `transferFrom` implementation (ERC20
+  shape: address parameters, one `bool` return) is found
+  in that contract or its base chain. An inherited
+  implementation requires the whole base chain to
+  resolve — an unresolvable base could hide a closer
+  override — and exactly one implementation at the
+  shallowest depth.
+- Every return path returns the literal `true`, the
+  pinned named return, or a recursively proven internal
+  call (`return _transfer(...)`, `return
+  super.transfer(...)`). The named-return pattern is
+  accepted only when the first top-level statement pins
+  `success = true` and no other assignment touches it;
+  an unnamed return must end the body in a proven return
+  or a revert (falling off the end yields the default
+  `false`). Modifiers on the implementation must resolve
+  and reach `_` unconditionally (a top-level placeholder,
+  no early return, no assembly); inline assembly anywhere
+  in the implementation voids the proof.
+
+Not proof, still flagged (pinned by tests): a
+return-false or mixed implementation; an interface
+receiver even when the implementation sits elsewhere in
+the bundle unbound (the Ethena `USDeSilo` shape — `USDE`
+is an `IERC20` set from a constructor address); an
+interface cast with only the interface in the bundle (the
+Usual `IWrappedMLike` / `IMTokenLike` shape);
+`using SafeERC20` without `safeTransfer` (the library
+does not override `.transfer`); an ambiguous token name;
+a reassigned local receiver. The proof covers the
+resolved static type's implementation; a runtime
+subclass overriding `transfer` to return `false` is not
+modeled.
+
+On the 118-file clean-code sweep this changed nothing —
+**FP 11 → 11** under the round-201 bundle definition:
+the five unchecked-erc20 findings (Ethena `USDeSilo`
+`withdraw`; UsualM `_wrap`/`_unwrap`; UsualMV2
+`_wrap`/`_unwrap`) are all interface-typed receivers
+whose implementations are not in the bundle, so none is
+provably safe to excuse. The capability is real for
+bundles that carry the token implementation (same-file
+flattened sources included); the sweep's five sites are
+documented, not forced.

@@ -141,13 +141,16 @@ const EXPECTED_TOTAL = 118;
 
 // Detectors that consume a live file index and therefore
 // receive the target's `files` bundle on the record
-// (round 190, F-01; solidity-rounding added round 200 —
-// see the header). Every other detector gets the
-// single-file record as before.
+// (round 190, F-01; solidity-rounding added round 200,
+// solidity-unchecked-erc20-transfer added round 202 —
+// its revert proof resolves the token implementation in
+// the bundle; see the header). Every other detector gets
+// the single-file record as before.
 const INDEX_CONSUMING_DETECTORS = new Set([
   'solidity-access-control',
   'solidity-unprotected-initializer',
   'solidity-rounding',
+  'solidity-unchecked-erc20-transfer',
 ]);
 
 // Per-target expected counts. The reconstruction for each target
@@ -569,7 +572,7 @@ function measureFp(fileSet, detectors) {
       definition: fileSet.interfaceContext !== false
         ? 'round-201: bundle = swept set + interfaces/*.sol context files (not swept)'
         : 'legacy round 190-200: bundle = swept set only (--no-interface-context)',
-      note: 'solidity-access-control, solidity-rounding, and solidity-unprotected-initializer received record.files (the target file set plus interface-context files unless legacy mode); all other detectors ran single-file as before.',
+      note: 'solidity-access-control, solidity-rounding, solidity-unchecked-erc20-transfer, and solidity-unprotected-initializer received record.files (the target file set plus interface-context files unless legacy mode); all other detectors ran single-file as before.',
     },
     totals: {
       files: fileSet.total,

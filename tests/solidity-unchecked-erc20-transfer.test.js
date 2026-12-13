@@ -334,3 +334,289 @@ test('unchecked-erc20-transfer: finding_id is deterministic for the same input (
   assert.equal(second.findings.length, 1);
   assert.equal(first.findings[0].finding_id, second.findings[0].finding_id);
 });
+
+// --- revert proof (round 202) ---------------------------------------------
+//
+// An unchecked transfer is excused only when the receiver's
+// static type resolves in the record's file bundle to a
+// contract whose implementation provably never returns
+// false. Interface receivers, known names, and SafeERC20
+// `using` are not proof.
+
+const REVERTING_TOKEN = `contract Token {
+  mapping(address => uint256) public balanceOf;
+  function transfer(address to, uint256 amount) public returns (bool) {
+    _move(msg.sender, to, amount);
+    return true;
+  }
+  function transferFrom(address from, address to, uint256 amount) public returns (bool) {
+    _move(from, to, amount);
+    return true;
+  }
+  function _move(address from, address to, uint256 amount) internal {
+    if (balanceOf[from] < amount) revert();
+    balanceOf[from] -= amount;
+    balanceOf[to] += amount;
+  }
+}`;
+
+function bundled(payerSource, files) {
+  const result = detect({
+    content: payerSource,
+    filename: 'p/Payer.sol',
+    files: [{ filename: 'p/Payer.sol', content: payerSource }, ...files],
+    language: 'solidity',
+    ...IDS,
+  });
+  assert.equal(result.skipped, 0, JSON.stringify(result.errors));
+  return result;
+}
+
+test('unchecked-erc20-transfer: cross-file reverting token is excused (round 202)', () => {
+  const payer = `import { Token } from './Token.sol';
+contract Payer {
+  Token public tok;
+  function pay(address to, uint256 amount) external { tok.transfer(to, amount); }
+  function payFrom(address from, address to, uint256 amount) external {
+    tok.transferFrom(from, to, amount);
+  }
+}`;
+  const result = bundled(payer, [{ filename: 'p/Token.sol', content: REVERTING_TOKEN }]);
+  assert.equal(result.findings.length, 0);
+});
+
+test('unchecked-erc20-transfer: same-file reverting token is excused without a bundle (round 202)', () => {
+  const result = run(`${REVERTING_TOKEN}
+contract Payer {
+  Token public tok;
+  function pay(address to, uint256 amount) external { tok.transfer(to, amount); }
+}`);
+  assert.equal(result.findings.length, 0);
+});
+
+test('unchecked-erc20-transfer: cast, parameter, and local-cast receivers resolve (round 202)', () => {
+  const payer = `import { Token } from './Token.sol';
+contract Payer {
+  function payCast(address t, address to, uint256 amount) external {
+    Token(t).transfer(to, amount);
+  }
+  function payParam(Token tok, address to, uint256 amount) external {
+    tok.transfer(to, amount);
+  }
+  function payLocal(address t, address to, uint256 amount) external {
+    Token tok = Token(t);
+    tok.transfer(to, amount);
+  }
+}`;
+  const result = bundled(payer, [{ filename: 'p/Token.sol', content: REVERTING_TOKEN }]);
+  assert.equal(result.findings.length, 0);
+});
+
+test('unchecked-erc20-transfer: inherited implementation and named-return pattern are excused (round 202)', () => {
+  const token = `contract BaseToken {
+  function transfer(address to, uint256 amount) public virtual returns (bool success) {
+    success = true;
+    if (amount == 0) return success;
+  }
+}
+contract Token is BaseToken {}`;
+  const payer = `import { Token } from './Token.sol';
+contract Payer {
+  Token public tok;
+  function pay(address to, uint256 amount) external { tok.transfer(to, amount); }
+}`;
+  const result = bundled(payer, [{ filename: 'p/Token.sol', content: token }]);
+  assert.equal(result.findings.length, 0);
+});
+
+test('unchecked-erc20-transfer: modifier reaching _ unconditionally keeps the proof (round 202)', () => {
+  const token = `contract Token {
+  bool public paused;
+  modifier whenNotPaused() { if (paused) revert(); _; }
+  function transfer(address to, uint256 amount) public whenNotPaused returns (bool) {
+    return true;
+  }
+}`;
+  const payer = `import { Token } from './Token.sol';
+contract Payer {
+  Token public tok;
+  function pay(address to, uint256 amount) external { tok.transfer(to, amount); }
+}`;
+  const result = bundled(payer, [{ filename: 'p/Token.sol', content: token }]);
+  assert.equal(result.findings.length, 0);
+});
+
+test('unchecked-erc20-transfer: return-false and mixed implementations stay flagged (round 202)', () => {
+  const token = `contract Token {
+  function transfer(address to, uint256 amount) public returns (bool) {
+    if (amount == 0) return false;
+    return true;
+  }
+  function transferFrom(address from, address to, uint256 amount) public returns (bool) {
+    return false;
+  }
+}`;
+  const payer = `import { Token } from './Token.sol';
+contract Payer {
+  Token public tok;
+  function pay(address to, uint256 amount) external { tok.transfer(to, amount); }
+  function payFrom(address from, address to, uint256 amount) external {
+    tok.transferFrom(from, to, amount);
+  }
+}`;
+  const result = bundled(payer, [{ filename: 'p/Token.sol', content: token }]);
+  assert.equal(result.findings.length, 2);
+});
+
+test('unchecked-erc20-transfer: interface receiver stays flagged even with the implementation in the bundle (round 202)', () => {
+  // The Ethena USDeSilo shape: the receiver is typed as an
+  // interface and set from a constructor address; the token
+  // implementation existing elsewhere in the bundle binds
+  // nothing.
+  const payer = `import { IERC20 } from './IERC20.sol';
+contract Silo {
+  IERC20 public immutable USDE;
+  constructor(address usde) { USDE = IERC20(usde); }
+  function withdraw(address to, uint256 amount) external { USDE.transfer(to, amount); }
+}`;
+  const iface = `interface IERC20 {
+  function transfer(address to, uint256 amount) external returns (bool);
+}`;
+  const usde = REVERTING_TOKEN.replace('contract Token', 'contract USDe');
+  const result = bundled(payer, [
+    { filename: 'p/IERC20.sol', content: iface },
+    { filename: 'p/USDe.sol', content: usde },
+  ]);
+  assert.equal(result.findings.length, 1);
+});
+
+test('unchecked-erc20-transfer: interface-cast receiver stays flagged (round 202)', () => {
+  // The Usual shape: IWrappedMLike(x).transferFrom(...) with
+  // only the interface in the bundle.
+  const payer = `import { IWrappedMLike } from './interfaces/IWrappedMLike.sol';
+contract UsualLike {
+  address public wrappedM;
+  function wrap(address account, uint256 amount) external {
+    IWrappedMLike(wrappedM).transferFrom(account, address(this), amount);
+  }
+}`;
+  const iface = `interface IWrappedMLike {
+  function transferFrom(address from, address to, uint256 amount) external returns (bool success);
+}`;
+  const result = bundled(payer, [
+    { filename: 'p/interfaces/IWrappedMLike.sol', content: iface },
+  ]);
+  assert.equal(result.findings.length, 1);
+});
+
+test('unchecked-erc20-transfer: implementation outside the bundle stays flagged (round 202)', () => {
+  const payer = `import { Token } from './Token.sol';
+contract Payer {
+  Token public tok;
+  function pay(address to, uint256 amount) external { tok.transfer(to, amount); }
+}`;
+  const result = bundled(payer, []);
+  assert.equal(result.findings.length, 1);
+});
+
+test('unchecked-erc20-transfer: ambiguous token name stays flagged (round 202)', () => {
+  const payer = `import { Token } from './a/Token.sol';
+import { Token as OtherToken } from './b/Token.sol';
+contract Payer {
+  Token public tok;
+  function pay(address to, uint256 amount) external { tok.transfer(to, amount); }
+}`;
+  // Two files define Token. The index records the original
+  // symbol name for an aliased import, so a named import
+  // plus an aliased import of the same name is ambiguous
+  // to the resolver and fails closed; two side-effect
+  // imports are ambiguous outright. Both stay flagged:
+  const ambiguous = `import './a/Token.sol';
+import './b/Token.sol';
+contract Payer {
+  Token public tok;
+  function pay(address to, uint256 amount) external { tok.transfer(to, amount); }
+}`;
+  const other = REVERTING_TOKEN;
+  assert.equal(bundled(payer, [
+    { filename: 'p/a/Token.sol', content: REVERTING_TOKEN },
+    { filename: 'p/b/Token.sol', content: other },
+  ]).findings.length, 1);
+  assert.equal(bundled(ambiguous, [
+    { filename: 'p/a/Token.sol', content: REVERTING_TOKEN },
+    { filename: 'p/b/Token.sol', content: other },
+  ]).findings.length, 1);
+});
+
+test('unchecked-erc20-transfer: using SafeERC20 without safeTransfer stays flagged (round 202)', () => {
+  const result = run(`interface IERC20 {
+  function transfer(address to, uint256 amount) external returns (bool);
+}
+library SafeERC20 {
+  function safeTransfer(IERC20 token, address to, uint256 amount) internal {}
+}
+contract Payer {
+  using SafeERC20 for IERC20;
+  IERC20 public tok;
+  function pay(address to, uint256 amount) external { tok.transfer(to, amount); }
+}`);
+  assert.equal(result.findings.length, 1);
+});
+
+test('unchecked-erc20-transfer: fall-off-end, assembly, and conditional placeholder stay flagged (round 202)', () => {
+  const shapes = [
+    // Unnamed return, body falls off the end: default false.
+    `contract Token {
+  function transfer(address to, uint256 amount) public returns (bool) {
+    if (amount == 0) return true;
+  }
+}`,
+    // Assembly can return anything.
+    `contract Token {
+  function transfer(address to, uint256 amount) public returns (bool) {
+    assembly { }
+    return true;
+  }
+}`,
+    // Modifier reaches _ only conditionally.
+    `contract Token {
+  bool public paused;
+  modifier maybe() { if (!paused) { _; } }
+  function transfer(address to, uint256 amount) public maybe returns (bool) {
+    return true;
+  }
+}`,
+    // Named return pinned only after a bare return.
+    `contract Token {
+  function transfer(address to, uint256 amount) public returns (bool success) {
+    if (amount == 0) return;
+    success = true;
+  }
+}`,
+    // Unresolvable base could hide the implementation.
+    `import { Missing } from './Missing.sol';
+contract Token is Missing {}`,
+  ];
+  for (const token of shapes) {
+    const payer = `import { Token } from './Token.sol';
+contract Payer {
+  Token public tok;
+  function pay(address to, uint256 amount) external { tok.transfer(to, amount); }
+}`;
+    const result = bundled(payer, [{ filename: 'p/Token.sol', content: token }]);
+    assert.equal(result.findings.length, 1, token);
+  }
+});
+
+test('unchecked-erc20-transfer: reassigned local receiver stays flagged (round 202)', () => {
+  const payer = `import { Token } from './Token.sol';
+contract Payer {
+  function pay(address t, address u, address to, uint256 amount) external {
+    Token tok = Token(t);
+    tok = Token(u);
+    tok.transfer(to, amount);
+  }
+}`;
+  const result = bundled(payer, [{ filename: 'p/Token.sol', content: REVERTING_TOKEN }]);
+  assert.equal(result.findings.length, 1);
+});

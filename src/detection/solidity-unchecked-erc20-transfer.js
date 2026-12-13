@@ -80,6 +80,20 @@
 // precise, evidence-backed signal, not a verdict. A
 // transfer that happens to succeed is still flagged —
 // the detector cannot prove the transfer cannot fail.
+//
+// Round 202 adds one excuse, proven from code in the
+// record's file bundle (`record.files`, the round-190
+// record-schema pattern): when the receiver's static
+// type resolves through the file index to a contract
+// whose transfer / transferFrom implementation provably
+// never returns false (every return path returns the
+// literal `true` or a recursively proven internal call;
+// modifiers unconditionally reach `_`; no assembly),
+// the unchecked call is not flagged — discarding a
+// result that cannot be false loses nothing. An
+// interface receiver, a well-known token name, NatSpec
+// claims, and `using SafeERC20` are NOT proof and stay
+// flagged; see the revert-proof section below.
 'use strict';
 
 const parseSolidity = require('./sol-parser.js');
@@ -91,6 +105,7 @@ const {
 } = require('./taint-engine.js');
 const { normalizeRawFinding } = require('./normalized-record.js');
 const { walkExpression, renderExpression, callName } = require('./sol-guards.js');
+const { fileIndexForRecord, buildFileIndex, lastSegment } = require('./sol-file-index.js');
 
 const DETECTOR_NAME = 'solidity-unchecked-erc20-transfer';
 const SOL_LANGUAGES = new Set(['solidity', 'sol']);
@@ -260,9 +275,319 @@ function checkSubtree(node) {
   return null;
 }
 
+// --- revert proof (round 202) -------------------------------------------
+//
+// An unchecked transfer is excused ONLY when the token's
+// implementation is present in the record's file bundle
+// and provably never returns false: the receiver's static
+// type resolves through the file index to a CONTRACT
+// (never an interface — an interface declares the bool
+// but proves nothing about the deployed code, and a
+// well-known token NAME is not evidence either), the
+// transfer / transferFrom implementation is found in that
+// contract or its fully-resolvable base chain, and every
+// return path of that implementation returns the literal
+// `true` (or a recursively proven internal call), with
+// modifiers that unconditionally reach `_` and no inline
+// assembly. Anything unproven — interface receiver,
+// unknown or ambiguous type, implementation outside the
+// bundle, a `return false` path, a mixed implementation,
+// `using SafeERC20` without `safeTransfer` (the library
+// does not override `.transfer`) — stays flagged
+// (fail closed). The proof is about the resolved static
+// type's implementation; a runtime subclass overriding
+// transfer to return false is not modeled.
+
+const ELEMENTARY_TYPES = new Set([
+  'address', 'bool', 'string', 'bytes', 'byte',
+  ...Array.from({ length: 32 }, (_, i) => `uint${(i + 1) * 8}`),
+  ...Array.from({ length: 32 }, (_, i) => `int${(i + 1) * 8}`),
+  ...Array.from({ length: 32 }, (_, i) => `bytes${i + 1}`),
+  'uint', 'int', 'ufixed', 'fixed',
+]);
+
+function isTrueLiteral(node) {
+  return !!node && node.type === 'Literal' && node.kind === 'boolean' && node.value === 'true';
+}
+
+// The static type name of a transfer receiver, or null.
+// Sources, in shadowing order: a cast `Token(x)`, `this`,
+// a function parameter's declared type, a local bound
+// exactly once by a cast (the parser carries no local
+// type text), a state variable's declared type.
+function receiverTypeName(call, ctx) {
+  const recv = call && call.callee ? call.callee.object : null;
+  if (!recv) return null;
+  if (recv.type === 'CallExpression') {
+    const name = callName(recv);
+    return name && !ELEMENTARY_TYPES.has(name) ? name : null;
+  }
+  if (recv.type !== 'Identifier') return null;
+  if (recv.name === 'this') return ctx.contractName || null;
+  const param = (ctx.fn.params || []).find((p) => p && p.name === recv.name);
+  if (param) {
+    const name = lastSegment(param.type || '');
+    return name && !ELEMENTARY_TYPES.has(name) ? name : null;
+  }
+  let declarations = 0;
+  let castType = null;
+  let assignments = 0;
+  walkExpression(ctx.fn.body, (node) => {
+    if (node.type === 'VariableDeclarationStatement') {
+      for (const decl of node.declarations || []) {
+        if (decl && decl.name === recv.name) {
+          declarations += 1;
+          if (decl.initialValue && decl.initialValue.type === 'CallExpression') {
+            castType = callName(decl.initialValue);
+          }
+        }
+      }
+    }
+    if (node.type === 'AssignmentExpression' && node.left
+      && node.left.type === 'Identifier' && node.left.name === recv.name) {
+      assignments += 1;
+    }
+  });
+  if (declarations > 0) {
+    return declarations === 1 && assignments === 0 && castType
+      && !ELEMENTARY_TYPES.has(castType) ? castType : null;
+  }
+  const stateVar = (ctx.contract.stateVars || []).find((v) => v && v.name === recv.name);
+  if (stateVar && typeof stateVar.typeText === 'string'
+    && !stateVar.typeText.includes('mapping')) {
+    const name = lastSegment(stateVar.typeText);
+    return name && !ELEMENTARY_TYPES.has(name) ? name : null;
+  }
+  return null;
+}
+
+// Does a function node have the ERC20 shape for `method`
+// (transfer(address,uint*) / transferFrom(address,address,
+// uint*), returning one bool) and a body?
+function isErc20ImplShape(fn, method) {
+  if (!fn || !fn.body || fn.kind !== 'function') return false;
+  const params = fn.params || [];
+  const arity = ERC20_TRANSFERS[method];
+  if (params.length !== arity) return false;
+  for (let i = 0; i < arity - 1; i += 1) {
+    if (!params[i] || params[i].type !== 'address') return false;
+  }
+  if (!params[arity - 1] || !/^uint(256)?$/.test(params[arity - 1].type || '')) return false;
+  const returns = fn.returnParams || [];
+  return returns.length === 1 && returns[0].type === 'bool';
+}
+
+// Find the implementation of `method` on contract record
+// `record` (defined in `file`), searching its base chain.
+// The contract's own definition wins. An inherited
+// implementation requires the WHOLE base chain to
+// resolve (an unresolvable base could hide a closer
+// override) and exactly one implementation at the
+// shallowest depth. Returns { fn, record, file } | null.
+function findImplementation(index, record, file, method, skipOwn) {
+  if (!skipOwn) {
+    const own = record.functionsByName.get(method);
+    if (own) return isErc20ImplShape(own, method) ? { fn: own, record, file } : null;
+  }
+  let frontier = [{ record, file }];
+  const visited = new Set([`${file}:${record.name}`]);
+  while (frontier.length > 0) {
+    const next = [];
+    const found = [];
+    for (const entry of frontier) {
+      for (const baseName of entry.record.bases || []) {
+        const resolved = index.resolveSymbol(entry.file, lastSegment(baseName));
+        if (!resolved) return null; // incomplete chain: fail closed
+        const key = `${resolved.file}:${resolved.contract.name}`;
+        if (visited.has(key)) continue;
+        visited.add(key);
+        const impl = resolved.contract.functionsByName.get(method);
+        if (impl && impl.body) {
+          if (isErc20ImplShape(impl, method)) {
+            found.push({ fn: impl, record: resolved.contract, file: resolved.file });
+          } else {
+            return null; // a same-name non-ERC20 shape shadows the search
+          }
+        } else if (resolved.contract.kind === 'contract') {
+          next.push({ record: resolved.contract, file: resolved.file });
+        }
+        // An interface base declaring the method contributes
+        // no implementation and does not block the search.
+      }
+    }
+    if (found.length === 1) return found[0];
+    if (found.length > 1) return null; // ambiguous override
+    frontier = next;
+  }
+  return null;
+}
+
+// Resolve a modifier definition on `record` or its base
+// chain (whole chain must resolve). { mod, record, file }.
+function findModifier(index, record, file, name) {
+  let frontier = [{ record, file }];
+  const visited = new Set([`${file}:${record.name}`]);
+  while (frontier.length > 0) {
+    const next = [];
+    for (const entry of frontier) {
+      const mod = entry.record.modifiersByName
+        ? entry.record.modifiersByName.get(name) : null;
+      if (mod && mod.body) return { mod, record: entry.record, file: entry.file };
+      for (const baseName of entry.record.bases || []) {
+        const resolved = index.resolveSymbol(entry.file, lastSegment(baseName));
+        if (!resolved) return null;
+        const key = `${resolved.file}:${resolved.contract.name}`;
+        if (!visited.has(key)) {
+          visited.add(key);
+          next.push({ record: resolved.contract, file: resolved.file });
+        }
+      }
+    }
+    frontier = next;
+  }
+  return null;
+}
+
+// A modifier is safe for the proof when it unconditionally
+// reaches `_` (a top-level placeholder statement), never
+// returns early, and contains no assembly. Reverting in a
+// modifier is fine: a revert is not a false return.
+function modifierReachesBody(mod) {
+  if (!mod || !mod.body || !Array.isArray(mod.body.body)) return false;
+  let placeholder = false;
+  let bad = false;
+  walkExpression(mod.body, (node) => {
+    if (node.type === 'AssemblyStatement' || node.type === 'ReturnStatement') bad = true;
+  });
+  if (bad) return false;
+  for (const stmt of mod.body.body) {
+    if (stmt && stmt.type === 'ExpressionStatement' && stmt.expression
+      && stmt.expression.type === 'Identifier' && stmt.expression.name === '_') {
+      placeholder = true;
+    }
+  }
+  return placeholder;
+}
+
+// Prove an implementation never returns false. See the
+// section header for the exact rule; every doubt fails.
+function proveNeverReturnsFalse(index, impl, method, depth, seen) {
+  if (depth > 4) return false;
+  const { fn, record, file } = impl;
+  const key = `${file}:${record.name}:${fn.name}`;
+  if (seen.has(key)) return false;
+  seen.add(key);
+  if (!fn.body || !Array.isArray(fn.body.body)) return false;
+  const returns = fn.returnParams || [];
+  if (returns.length !== 1 || returns[0].type !== 'bool') return false;
+  const namedReturn = returns[0].name || null;
+
+  for (const modName of fn.modifiers || []) {
+    const found = findModifier(index, record, file, lastSegment(modName));
+    if (!found || !modifierReachesBody(found.mod)) return false;
+  }
+
+  let bad = false;
+  const returnStmts = [];
+  walkExpression(fn.body, (node) => {
+    if (node.type === 'AssemblyStatement') bad = true;
+    if (node.type === 'ReturnStatement') returnStmts.push(node);
+    if (namedReturn) {
+      if (node.type === 'AssignmentExpression') {
+        const left = node.left;
+        const touches = (left && left.type === 'Identifier' && left.name === namedReturn)
+          || (left && left.type === 'TupleExpression'
+            && (left.elements || []).some((e) => e && e.type === 'Identifier' && e.name === namedReturn));
+        if (touches && !(node.operator === '=' && isTrueLiteral(node.right)
+          && left.type === 'Identifier')) bad = true;
+      }
+      if (node.type === 'UnaryExpression' && node.argument
+        && node.argument.type === 'Identifier' && node.argument.name === namedReturn) bad = true;
+    }
+  });
+  if (bad) return false;
+
+  // Named-return pattern: the FIRST top-level statement
+  // pins the result to true, so falling off the end and
+  // bare returns both yield true (later assignments to
+  // the variable were already restricted to `= true`).
+  const topLevel = fn.body.body;
+  const first = topLevel[0];
+  const namedPinned = !!namedReturn && !!first
+    && first.type === 'ExpressionStatement' && first.expression
+    && first.expression.type === 'AssignmentExpression'
+    && first.expression.operator === '='
+    && first.expression.left && first.expression.left.type === 'Identifier'
+    && first.expression.left.name === namedReturn
+    && isTrueLiteral(first.expression.right);
+  if (namedReturn && !namedPinned) return false;
+
+  for (const stmt of returnStmts) {
+    const arg = stmt.argument;
+    if (!arg) {
+      if (!namedPinned) return false;
+      continue;
+    }
+    if (isTrueLiteral(arg)) continue;
+    if (namedPinned && arg.type === 'Identifier' && arg.name === namedReturn) continue;
+    if (arg.type === 'CallExpression' && arg.callee && arg.callee.type === 'Identifier') {
+      // `return _transfer(...)`: prove the internal callee.
+      const callee = record.functionsByName.get(arg.callee.name);
+      if (!callee || !callee.body) return false;
+      const calleeReturns = callee.returnParams || [];
+      if (calleeReturns.length !== 1 || calleeReturns[0].type !== 'bool') return false;
+      if (!proveNeverReturnsFalse(
+        index, { fn: callee, record, file }, method, depth + 1, seen,
+      )) return false;
+      continue;
+    }
+    if (arg.type === 'CallExpression' && arg.callee
+      && arg.callee.type === 'MemberExpression' && arg.callee.object
+      && arg.callee.object.type === 'Identifier'
+      && (arg.callee.object.name === 'super' || arg.callee.object.name === 'this')
+      && callName(arg) === method) {
+      const target = findImplementation(
+        index, record, file, method, arg.callee.object.name === 'super',
+      );
+      if (!target) return false;
+      if (!proveNeverReturnsFalse(index, target, method, depth + 1, seen)) return false;
+      continue;
+    }
+    return false;
+  }
+
+  if (!namedReturn) {
+    // Unnamed return: falling off the end yields the
+    // default false, so the body must end in a proven
+    // return or a revert.
+    const last = topLevel[topLevel.length - 1];
+    if (!last) return false;
+    if (last.type === 'ReturnStatement') return returnStmts.includes(last);
+    return last.type === 'ExpressionStatement' && !!last.expression
+      && last.expression.type === 'CallExpression'
+      && callName(last.expression) === 'revert';
+  }
+  return true;
+}
+
+// The round-202 excuse: receiver type resolves to a
+// contract in the bundle whose transfer implementation
+// provably never returns false.
+function transferProvenReverting(call, ctx) {
+  if (!ctx.fileIndex) return false;
+  const method = callName(call);
+  const typeName = receiverTypeName(call, ctx);
+  if (!method || !typeName) return false;
+  const resolved = ctx.fileIndex.resolveSymbol(ctx.file, typeName);
+  if (!resolved || resolved.contract.kind !== 'contract') return false;
+  const impl = findImplementation(ctx.fileIndex, resolved.contract, resolved.file, method, false);
+  if (!impl) return false;
+  return proveNeverReturnsFalse(ctx.fileIndex, impl, method, 0, new Set());
+}
+
 // Analyze one function or modifier body. Returns the
 // unchecked ERC20 transfer call sites in it.
-function analyzeUnit(body) {
+function analyzeUnit(body, ctx) {
   if (!body) return [];
   const { calls, assigned } = collectCallsAndBindings(body);
   if (calls.size === 0) return [];
@@ -301,18 +626,38 @@ function analyzeUnit(body) {
     }
   }
 
-  return [...calls].filter((call) => !checked.has(call)).map((call) => ({
-    call: { text: renderExpression(call), line: call.line, column: call.column },
-  }));
+  return [...calls]
+    .filter((call) => !checked.has(call))
+    // Round 202: excuse a call whose token implementation
+    // is in the bundle and provably never returns false.
+    .filter((call) => !(ctx && transferProvenReverting(call, ctx)))
+    .map((call) => ({
+      call: { text: renderExpression(call), line: call.line, column: call.column },
+    }));
 }
 
-function analyzeSolidity(source) {
+function analyzeSolidity(source, fileIndex, file) {
   const program = parseSolidity(source);
   const contracts = program.body.filter((node) => node.type === 'ContractDefinition');
+  // Without a caller-supplied index, a single-file index
+  // over the record's own content still proves same-file
+  // (flattened) token implementations.
+  let index = fileIndex;
+  const indexFile = typeof file === 'string' && file !== '' ? file : 'record.sol';
+  if (!index) {
+    try {
+      index = buildFileIndex([{ file: indexFile, content: source }]);
+    } catch {
+      index = undefined;
+    }
+  }
   const findings = [];
   for (const contract of contracts) {
     for (const fn of contract.functions || []) {
-      for (const site of analyzeUnit(fn.body)) {
+      const ctx = {
+        contract, contractName: contract.name, fn, fileIndex: index, file: indexFile,
+      };
+      for (const site of analyzeUnit(fn.body, ctx)) {
         findings.push(makeFinding({
           call: site.call,
           unitName: fn.name,
@@ -322,7 +667,10 @@ function analyzeSolidity(source) {
       }
     }
     for (const modifier of contract.modifiers || []) {
-      for (const site of analyzeUnit(modifier.body)) {
+      const ctx = {
+        contract, contractName: contract.name, fn: modifier, fileIndex: index, file: indexFile,
+      };
+      for (const site of analyzeUnit(modifier.body, ctx)) {
         findings.push(makeFinding({
           call: site.call,
           unitName: modifier.name,
@@ -361,7 +709,24 @@ function scanRecord(record) {
   }
   let rawFindings;
   try {
-    rawFindings = analyzeSolidity(record.content);
+    // Round 202: the revert proof resolves the token
+    // implementation through a file index rebuilt from
+    // the record (`record.files`, else the record's own
+    // content as a single-file index; see
+    // fileIndexForRecord) — the round-190 record-schema
+    // pattern. The index can only EXCUSE a transfer whose
+    // implementation provably never returns false; if
+    // index construction throws, the scan proceeds
+    // without one (fail closed, finding kept).
+    const file = typeof record.filename === 'string' && record.filename !== ''
+      ? record.filename : 'record.sol';
+    let fileIndex;
+    try {
+      fileIndex = fileIndexForRecord(record);
+    } catch {
+      fileIndex = undefined;
+    }
+    rawFindings = analyzeSolidity(record.content, fileIndex, file);
   } catch (error) {
     if (error instanceof SolParseError) {
       throw new Error(`${DETECTOR_NAME}: failed to parse content as Solidity: ${error.message}`);
