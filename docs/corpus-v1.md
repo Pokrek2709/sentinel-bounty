@@ -889,6 +889,40 @@ findings on the audited-clean sweep. All four Chainlink
 labels are now caught; the 6 round-183 F-04 labels remain
 no-detector.
 
+Round 209 built `solidity-flash-loan-balance-repayment`
+(`docs/detection-solidity-flash-loan-balance-repayment-v1.md`)
+for the F-04 side-entrance class and set
+`detector-expected` on `dvd-side-entrance`: the
+cross-function conjunction the gap plan named —
+`flashLoan` verifies repayment only by raw
+`address(this).balance` (`SideEntranceLenderPool.sol:40`)
+while `deposit()` credits `balances[msg.sender]` by
+`msg.value` and `withdraw()` pays it out, so the
+borrower repays by depositing and withdraws the same
+ETH again. Neither half flags alone; a pull repayment
+(`transferFrom` to the pool, the ERC3156/Aave shape), a
+reentrancy guard shared by loan and deposit, and access
+control on either entry suppress. Harness run (round
+209, post-change): 45 labels, 40 measured, 5
+no-detector, 40 caught, 0 missed, recall 100.0%
+(40/40), unknown 0. FP sweep post-change: 118 files,
+59 detectors, 6,962 invocations, 11 findings, identical
+finding_id set to the pre-change baseline — the new
+detector adds zero findings on the audited-clean sweep.
+The remaining 5 F-04 labels stay no-detector, each
+re-probed round 209 (all 22 Solidity detectors over the
+five files; the only hits are generic access-control /
+unchecked-erc20 / reentrancy shapes that are not the
+labeled flaws): `dvd-naive-receiver` (fee pulled from a
+parameter receiver is the ERC3156/Aave shape by design),
+`dvd-selfie-pool` (flaw spans pool + governance files;
+the governance half was caught round 183),
+`dvd-climber-vault` (sound access control; the flaw
+lives in the timelock, caught round 183),
+`ethernaut-delegation` (fallback delegatecall is the
+shape of every proxy), and `ethernaut-force` (empty
+contract; the flaw is the absence of code).
+
 ## DVD flaw-shape notes (round 173, G-22)
 
 G-22 closes the "8 DVD labels carry no detector" gap from

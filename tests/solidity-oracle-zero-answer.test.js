@@ -393,3 +393,13 @@ test('oracle-zero-answer: batch input scans each record (round 206)', () => {
 test('oracle-zero-answer: non-object input throws DETECTOR_INVALID_INPUT (round 206)', () => {
   assert.throws(() => detect('nope'), /DETECTOR_INVALID_INPUT/);
 });
+
+test('oracle-zero-answer: unchecked block does not crash the analysis (round 209)', () => {
+  // Regression: an UncheckedBlock body is a
+  // BlockStatement node, not an array; the
+  // side-entrance corpus file crashed this detector
+  // with "(statements || []) is not iterable".
+  const result = run(corpus('damn-vulnerable-defi/side-entrance/SideEntranceLenderPool.sol'));
+  assert.equal(result.findings.length, 0);
+  assert.equal(result.skipped, 0);
+});

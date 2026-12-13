@@ -34,13 +34,13 @@
   },
   {
     "cwe": "CWE-841",
-    "detector-expected": null,
+    "detector-expected": "solidity-flash-loan-balance-repayment",
     "file": "damn-vulnerable-defi/side-entrance/SideEntranceLenderPool.sol",
     "flaw": "Free flash loans of deposited ETH can be abused to rescue all 1000 ETH from the pool (challenge goal: rescue all ETH from the pool).",
-    "function": null,
+    "function": "flashLoan",
     "id": "dvd-side-entrance",
     "label-source": "Challenge prompt src/side-entrance/README.md in https://github.com/theredguild/damn-vulnerable-defi @ 64fddf9f96de2782f8868898d68673acb295119c",
-    "note": "function not stated in label source (challenge README); no detector models flash-loan deposit/withdraw accounting abuse. Flaw shape (round 173, G-22): a deposit inside the flash-loan callback counts as repayment of the loan; a flash-loan-deposit-accounting rule class would be needed, and no such detector exists \u2014 see docs/corpus-v1.md, \"DVD flaw-shape notes (round 173, G-22)\".",
+    "note": "Caught round 209 by solidity-flash-loan-balance-repayment: flashLoan verifies repayment only by raw address(this).balance while deposit() credits balances[msg.sender] by msg.value and withdraw() pays it out, so the borrower repays by depositing and withdraws the same ETH again. Was no-detector (F-04) rounds 173-208; see docs/detection-solidity-flash-loan-balance-repayment-v1.md.",
     "source": "damn-vulnerable-defi"
   },
   {

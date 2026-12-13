@@ -838,7 +838,13 @@ class FunctionAnalysis {
   }
 
   processStatements(statements, env) {
-    for (const statement of statements || []) {
+    // An UncheckedBlock body is a BlockStatement node, not
+    // an array (round 209: the side-entrance corpus file
+    // crashed both oracle detectors on that shape).
+    const list = Array.isArray(statements)
+      ? statements
+      : (statements && Array.isArray(statements.body) ? statements.body : []);
+    for (const statement of list) {
       this.processStatement(statement, env);
     }
   }

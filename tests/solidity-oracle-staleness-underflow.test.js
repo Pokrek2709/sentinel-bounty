@@ -444,3 +444,13 @@ test('oracle-staleness-underflow: wrong language is skipped (round 207)', () => 
   assert.equal(result.findings.length, 0);
   assert.equal(result.skipped, 1);
 });
+
+test('oracle-staleness-underflow: unchecked block does not crash the analysis (round 209)', () => {
+  // Regression: an UncheckedBlock body is a
+  // BlockStatement node, not an array; the
+  // side-entrance corpus file crashed this detector
+  // with "(statements || []) is not iterable".
+  const result = run(corpus('damn-vulnerable-defi/side-entrance/SideEntranceLenderPool.sol'));
+  assert.equal(result.findings.length, 0);
+  assert.equal(result.skipped, 0);
+});

@@ -135,6 +135,7 @@ const solidityVoteGatedActionDetector = require('./solidity-vote-gated-action');
 const solidityMissingCodeCheckDetector = require('./solidity-missing-code-check');
 const solidityOracleZeroAnswerDetector = require('./solidity-oracle-zero-answer');
 const solidityOracleStalenessUnderflowDetector = require('./solidity-oracle-staleness-underflow');
+const solidityFlashLoanBalanceRepaymentDetector = require('./solidity-flash-loan-balance-repayment');
 
 // The skill root: src/detection/detector.js sits two levels below it.
 const DEFAULT_SKILL_ROOT = path.resolve(__dirname, '..', '..');
@@ -627,6 +628,16 @@ function runDetector(detector, input, defaults) {
 //     subtracted from block.timestamp with no
 //     dominating not-in-the-future check (CWE-191),
 //     source 'solidity-oracle-staleness-underflow'.
+//   - 'solidity-flash-loan-balance-repayment' -> the
+//     fifty-eighth real detector (round 209), the
+//     TWENTY-SECOND SOLIDITY detector — it runs a
+//     separate analysis over the Solidity subset AST
+//     (sol-parser.js), NOT the JavaScript taint
+//     engine, flagging a native-ETH flash loan whose
+//     repayment is verified only by the raw contract
+//     balance in a contract whose deposit credits a
+//     claimable internal balance (CWE-841), source
+//     'solidity-flash-loan-balance-repayment'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -691,6 +702,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'solidity-missing-code-check') return { detector: solidityMissingCodeCheckDetector, source: 'solidity-missing-code-check' };
   if (spec === 'solidity-oracle-zero-answer') return { detector: solidityOracleZeroAnswerDetector, source: 'solidity-oracle-zero-answer' };
   if (spec === 'solidity-oracle-staleness-underflow') return { detector: solidityOracleStalenessUnderflowDetector, source: 'solidity-oracle-staleness-underflow' };
+  if (spec === 'solidity-flash-loan-balance-repayment') return { detector: solidityFlashLoanBalanceRepaymentDetector, source: 'solidity-flash-loan-balance-repayment' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');

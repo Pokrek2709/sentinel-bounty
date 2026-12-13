@@ -1125,7 +1125,7 @@ same limitation as R7), and a pull in the ENTRY with the op
 in the callee is still not covered — both pinned as known
 limitations.
 
-### F-04 — Remaining no-detector labels (deferred with evidence, round 183; extended round 204; F1/F2 closed round 205; F3 closed round 206)
+### F-04 — Remaining no-detector labels (deferred with evidence, round 183; extended round 204; F1/F2 closed round 205; F3 closed round 206; side-entrance closed round 209)
 
 **Evidence.** 6 labels stay no-detector after round
 183, each deferred for a stated reason measured or
@@ -1304,6 +1304,34 @@ no-detector 7 → 6, FP sweep unchanged at 11 (identical
 finding_id set, 58 detectors, 6,844 invocations). All
 four Chainlink F1–F4 labels are now caught. Remaining
 no-detector: the 6 round-183 F-04 labels.
+
+**Round 209 update.** The side-entrance class is
+closed: `solidity-flash-loan-balance-repayment`
+(`docs/detection-solidity-flash-loan-balance-repayment-v1.md`)
+proves the conjunction design item (2) named — a
+balance-verified native-ETH flash loan (snapshot,
+value-carrying callback, raw-balance repayment guard)
+plus a permissionless deposit crediting a claimable
+internal balance plus a withdraw paying it out, with
+pull repayment, a shared reentrancy guard, and access
+control on either entry suppressing. The label now
+carries `detector-expected:
+solidity-flash-loan-balance-repayment` and is caught at
+`SideEntranceLenderPool.sol:40`; measured recall
+39/39 → 40/40 (100%), no-detector 6 → 5, FP sweep
+unchanged at 11 (identical finding_id set, 59
+detectors, 6,962 invocations). The round-209 probe of
+all 22 Solidity detectors over the five remaining F-04
+files also found and fixed a crash in both oracle
+detectors (`solidity-oracle-zero-answer`,
+`solidity-oracle-staleness-underflow`) on the
+side-entrance file's `unchecked` block — an
+`UncheckedBlock` body is a `BlockStatement` node, not
+an array. Remaining no-detector: `dvd-naive-receiver`,
+`dvd-selfie-pool`, `dvd-climber-vault`,
+`ethernaut-delegation`, `ethernaut-force` — each stays
+deferred for the reasons recorded above; no sound
+narrow rule is known for any of the five.
 
 ## Target summary
 
