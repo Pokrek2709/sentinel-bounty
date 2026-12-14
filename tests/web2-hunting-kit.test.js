@@ -155,3 +155,51 @@ test('synthetic Web2 hunting corpus covers all ten finding classes', () => {
   );
   assert.ok(negatives.length >= 2, 'corpus holds negative fixtures');
 });
+
+// Round 224 adoptions: finding gate, scanner-run trust, coverage ledger.
+const {
+  FINDING_GATE_QUESTIONS,
+  validateFindingGate,
+  validateScannerRun,
+  validateCoverageLedger,
+} = require('../src/web2/hunting-kit');
+
+test('validateFindingGate: all yes is reportable, any no kills', () => {
+  const all = Object.fromEntries(FINDING_GATE_QUESTIONS.map((q) => [q, true]));
+  assert.equal(validateFindingGate(all).verdict, 'reportable');
+  const killed = { ...all, 'root-cause-in-scope': false };
+  const out = validateFindingGate(killed);
+  assert.equal(out.verdict, 'kill');
+  assert.deepEqual(out.failed, ['root-cause-in-scope']);
+  assert.equal(validateFindingGate({}).verdict, 'incomplete');
+});
+
+test('validateScannerRun: clean without canary is not-assessed', () => {
+  const base = {
+    tool: 'sentinel-detect', canaryPlanted: true, canaryDetected: true,
+    suppressionsReviewed: true, secondCheckDone: true, findings: 0,
+  };
+  assert.equal(validateScannerRun(base).status, 'clean');
+  assert.equal(
+    validateScannerRun({ ...base, canaryDetected: false }).status,
+    'not-assessed');
+  assert.equal(
+    validateScannerRun({ ...base, suppressionsReviewed: false }).status,
+    'not-assessed');
+  assert.equal(
+    validateScannerRun({ ...base, findings: 3, secondCheckDone: false }).status,
+    'unverified');
+  assert.equal(validateScannerRun({ ...base, findings: 3 }).status, 'verified');
+});
+
+test('validateCoverageLedger: pending units block coverage claim', () => {
+  const ok = validateCoverageLedger([
+    { id: 'idor', state: 'checked-clean' },
+    { id: 'ssrf', state: 'not-assessed', reason: 'no URL-fetch feature' },
+  ]);
+  assert.equal(ok.ok, true);
+  const pending = validateCoverageLedger([{ id: 'xss', state: 'pending' }]);
+  assert.equal(pending.ok, false);
+  const noReason = validateCoverageLedger([{ id: 'xss', state: 'not-assessed' }]);
+  assert.equal(noReason.ok, false);
+});

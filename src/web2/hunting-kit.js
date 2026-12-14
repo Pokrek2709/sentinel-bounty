@@ -176,11 +176,117 @@ function validateCorpusLabel(label) {
   return { ok: errors.length === 0, errors };
 }
 
+// --- Round 224 adoptions (ideas reimplemented in our own words/code;
+// see docs/external-skills-evaluation-r224.md for sources + licences) ---
+
+// Seven-question finding gate: a candidate is reportable only when
+// every question answers yes. Adapted from the triage-validation
+// idea in Claude-BugHunter / Agentic-Bug-Hunter (both MIT).
+const FINDING_GATE_QUESTIONS = Object.freeze([
+  'exploitable-now-step-by-step',
+  'impact-on-accepted-list',
+  'root-cause-in-scope',
+  'no-unrealistic-privilege-required',
+  'not-known-or-accepted-behaviour',
+  'impact-proven-beyond-possible',
+  'not-a-known-invalid-class',
+]);
+
+function validateFindingGate(record) {
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) {
+    throw new TypeError('validateFindingGate expects an object');
+  }
+  const missing = [];
+  const failed = [];
+  for (const q of FINDING_GATE_QUESTIONS) {
+    if (typeof record[q] !== 'boolean') missing.push(q);
+    else if (record[q] === false) failed.push(q);
+  }
+  return {
+    ok: missing.length === 0 && failed.length === 0,
+    verdict: missing.length > 0 ? 'incomplete'
+      : failed.length > 0 ? 'kill' : 'reportable',
+    missing,
+    failed,
+  };
+}
+
+// Scanner-run trust: a clean scanner result counts as evidence only
+// when a planted canary was detected in the same run and in-repo
+// suppressions were reviewed by hand; otherwise the phase is
+// "not-assessed", never "0 hits". Adapted from cdmx-in/security-review
+// canary + suppression-distrust ideas (MIT) and Cloudflare's
+// independent second check (MIT).
+function validateScannerRun(run) {
+  if (run === null || typeof run !== 'object' || Array.isArray(run)) {
+    throw new TypeError('validateScannerRun expects an object');
+  }
+  const errors = [];
+  if (typeof run.tool !== 'string' || run.tool.length === 0) {
+    errors.push('tool must be a non-empty string');
+  }
+  for (const field of ['canaryPlanted', 'canaryDetected',
+    'suppressionsReviewed', 'secondCheckDone']) {
+    if (typeof run[field] !== 'boolean') errors.push(`${field} must be a boolean`);
+  }
+  if (!Number.isInteger(run.findings) || run.findings < 0) {
+    errors.push('findings must be a non-negative integer');
+  }
+  if (errors.length > 0) return { ok: false, status: 'invalid', errors };
+  if (!run.canaryPlanted || !run.canaryDetected) {
+    return { ok: false, status: 'not-assessed', errors: ['canary not proven'] };
+  }
+  if (!run.suppressionsReviewed) {
+    return { ok: false, status: 'not-assessed', errors: ['suppressions unreviewed'] };
+  }
+  if (run.findings > 0 && !run.secondCheckDone) {
+    return { ok: false, status: 'unverified', errors: ['second check pending'] };
+  }
+  return { ok: true, status: run.findings > 0 ? 'verified' : 'clean', errors: [] };
+}
+
+// Coverage ledger: every planned unit/class ends in exactly one
+// terminal state; a unit left "pending" means coverage is not
+// claimable. Adapted from Cloudflare coverage-ledger idea (MIT).
+const COVERAGE_STATES = Object.freeze([
+  'checked-clean', 'checked-findings', 'not-assessed', 'out-of-scope',
+]);
+
+function validateCoverageLedger(units) {
+  if (!Array.isArray(units)) {
+    throw new TypeError('validateCoverageLedger expects an array');
+  }
+  const errors = [];
+  const seen = new Set();
+  for (const unit of units) {
+    if (unit === null || typeof unit !== 'object' ||
+        typeof unit.id !== 'string' || unit.id.length === 0) {
+      errors.push('unit missing id');
+      continue;
+    }
+    if (seen.has(unit.id)) errors.push(`duplicate unit: ${unit.id}`);
+    seen.add(unit.id);
+    if (!COVERAGE_STATES.includes(unit.state)) {
+      errors.push(`unit ${unit.id} has non-terminal state: ${unit.state}`);
+    }
+    if (unit.state === 'not-assessed' &&
+        (typeof unit.reason !== 'string' || unit.reason.length === 0)) {
+      errors.push(`unit ${unit.id} not-assessed without reason`);
+    }
+  }
+  return { ok: errors.length === 0 && units.length > 0, errors };
+}
+
 module.exports = {
   FINDING_CLASSES,
   CHECKLIST_ITEMS,
+  FINDING_GATE_QUESTIONS,
+  COVERAGE_STATES,
   REDACTED,
   redactEvidence,
   validateChecklist,
   validateCorpusLabel,
+  validateFindingGate,
+  validateScannerRun,
+  validateCoverageLedger,
 };
