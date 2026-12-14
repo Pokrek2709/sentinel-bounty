@@ -181,7 +181,12 @@ These strengthen, never weaken, the gates above.
 - **Sibling / variant pass.** After one confirmed finding,
   check the same root cause in sibling endpoints/objects and
   the same class in neighbouring features before reporting;
-  variants are separate verdicts, not combined bugs.
+  variants are separate verdicts, not combined bugs. Over source
+  we hold, run the variant-search helper first
+  (`docs/variant-search-v1.md`, round 226): seed pin or named
+  shape in, pinned candidates with a guard annotation out.
+  Candidates are never findings — review each, read any guard's
+  implementation, then apply the finding gate per variant.
 - **Layer-ordering trap.** An auth-bypass claim needs a
   well-formed control request: a malformed body rejected by a
   sanitiser before auth is reached proves nothing about auth.
@@ -236,3 +241,15 @@ not:
 - **The pre-submit gate blocks lab findings** (no live scope,
   band, duplicate search, or enroll state) — expected, and the
   reason a lab score never becomes a submission.
+
+## 7. Round-226 variant-search automation
+
+The sibling/variant pass above is now automated over held source
+(`docs/variant-search-v1.md`): structural seed derivation, ten
+named shapes (Solidity, JS, PHP), guard annotation ordering the
+review queue. Validated on the round-225 lab (IDOR seed finds the
+ownership-checked notes sibling as guard-present, never as a
+finding; the intended-public profile lookup is honest noise),
+the labelled smart-contract corpus, and the PHP samples.
+Matching is textual/structural, not semantic; transcript
+fixtures yield no candidates because they are not source.
