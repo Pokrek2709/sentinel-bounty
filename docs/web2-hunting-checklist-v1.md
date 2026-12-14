@@ -253,3 +253,17 @@ finding; the intended-public profile lookup is honest noise),
 the labelled smart-contract corpus, and the PHP samples.
 Matching is textual/structural, not semantic; transcript
 fixtures yield no candidates because they are not source.
+
+## 8. Round-227 dependency-advisory reachability
+
+The dependency pass deferred at round 224 is now a helper
+(`docs/dependency-advisory-v1.md`): pinned versions from a held
+manifest checked against public advisory records, reachability
+narrowed by import/affected-symbol scan over held source.
+Offline by default; `--live` is explicit per run, unauthenticated
+GET-only to the GitHub Advisory Database, sending only public
+package name+version, stopping on 429/rate-limit. Candidates are
+never findings: read the advisory and the import sites, argue
+reachability by hand (test/script-only and transitive pins
+usually die here), then apply the finding gate. No advisory
+found is not a safety claim.
