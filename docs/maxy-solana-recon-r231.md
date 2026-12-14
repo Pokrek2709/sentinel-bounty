@@ -59,21 +59,37 @@ https://maxy.co/docs/upgrades-and-roles (read 2026-12-14):
 https://maxy.co/docs/contracts lists the settlement program as
 "No: immutable | The upgrade authority is revoked."
 
-## On-chain verification status — NOT completed this round
+## On-chain verification — completed in part, discrepancy submitted
 
-A first read-only lane reported a headline contradiction with the immutable
-claim, but its detailed evidence (programdata address, upgrade authority
-value, slot) was not delivered intact to the coordinator, and two follow-up
-read-only RPC attempts stalled on approval/timeout without returning data.
-Per the evidence rule, the contradiction is therefore recorded as an
-**unverified lead, not a finding**: no authority address is asserted here and
-nothing was submitted. The next round must re-read both program accounts and
-their programdata accounts on a public RPC and pin the exact values before
-any claim is made. The three-multisig governance claim likewise remains
-unverified: the docs page names no Solana multisig addresses.
+Read-only `getAccountInfo` on `https://api.mainnet-beta.solana.com`,
+14 Dec 2026, context slots 481339693 / 481340315:
 
-IDL/source: no Anchor IDL or verified source was obtained this round; the
-IDL-account check is part of the same unfinished read-only pass.
+- `btc_intents` `97CyZ9qdv7tec4LBM9d459mWLcZDv5CDcEH7Pw15QBHN`:
+  owner `BPFLoaderUpgradeab1e111111111111111111111111`
+  (upgradeable loader). Programdata
+  `DQqiESPYXTh6tgXtu5Thqfesfg4fjsXzYt61TzoLRJcT`, deploy slot
+  452531334, upgrade authority **present**:
+  `uzQY6w3CUEbRtZaaCUqMRMExAGmg5qL6L15nzC4JUNR`. This contradicts
+  the revoked-authority / immutable docs claim above.
+- `btc_spv` programdata
+  `HtJmFodiPKgfXwY4sMZfQY2bTRuB7S63gYvScseF9mzi`: not read —
+  attempts 14 Dec 2026 09:03 and 09:08 UTC both timed out
+  (recorded in r231-work/solana-reads.json). Authority unknown.
+- Authority account `uzQY6w3CUEbRtZaaCUqMRMExAGmg5qL6L15nzC4JUNR`
+  type/owners: not read (same stalled pass), so no single-key
+  claim is made. Docs name no Solana multisig addresses; the
+  three-multisig claim stays unverified.
+- IDL PDA accounts `48VGVf4hMWDqW4ePH5urrAKkjJXockNgb4x7r9rjzwU3`
+  (btc_intents) and `213J3L71Y3GnqfHMcFKi3C2RcnAdc7J9yRcxSCXzUkLg`
+  (btc_spv): not read; no public IDL found.
+
+Submitted 14 Dec 2026 as a Medium governance discrepancy
+(Track C v2 draft, 595 words prose, banned phrases 0 hits,
+checklist 13/13 with PoC-rerun caveat: fresh reads timed out,
+values pinned from the completed reads above) via POST
+`https://openapi.maxy.co/v1/security-reports`, HTTP 201,
+reference `ff4b9da2-0e85-4cbe-abe3-bb1dfd94ca66`. Draft and
+receipt in `r231-work/` (workspace sentinel-bounty).
 
 ## Candidates (all unconfirmed, client-side validation gaps)
 
@@ -102,7 +118,8 @@ constraints, which are not visible without the IDL/source:
 
 ## Verdict
 
-Recon-only round. Surface mapped; documentation claim pinned; on-chain
-immutable/multisig verification and IDL retrieval remain open due to the
-failed read-only pass, with one unverified contradiction lead to re-check
-first next round. No submission.
+Surface mapped; docs immutable claim contradicted on-chain for
+`btc_intents` (authority set, slot 452531334 deploy) and submitted
+Medium, ref `ff4b9da2-0e85-4cbe-abe3-bb1dfd94ca66`. Still open:
+`btc_spv` authority, authority account type, multisig addresses, IDL
+retrieval, and the eight client-validation candidates below.
