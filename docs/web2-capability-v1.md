@@ -141,25 +141,28 @@ write-ups, via `validateCorpusLabel`.
 `tests/web2-hunting-kit.test.js`): `redactEvidence` for report
 pins, `validateChecklist` for the pre-submit gate in
 `docs/web2-hunting-checklist-v1.md`, `validateCorpusLabel` for
-corpus integrity. Pure functions, zero network, no detector
-behavior changed.
+corpus integrity, plus the round-224 `validateFindingGate`,
+`validateScannerRun`, and `validateCoverageLedger`. Pure
+functions, zero network, no detector behavior changed. Round
+225 hardened `redactEvidence` (segment-based secret names,
+numeric values, URL userinfo) and gave the coverage ledger an
+expected-set check after the lab hunt exposed both gaps.
 
 ## Explicitly not done / not yet possible
 
-- No live hunting has happened; the checklist is unvalidated in
-  the field. First validation should be a local synthetic lab
-  (a deliberately vulnerable app we run ourselves) before any
-  real program. Round 221 prepares that round without building
-  the lab: it needs a local app we run ourselves with one planted
-  flaw per taxonomy class plus the two negative shapes (encoded
-  reflection, engaging lockout) as controls, two seeded own
-  accounts, the corpus fixtures as the expected-verdict key, and
-  a checklist pass per class scored against that key — that score
-  is the first honest Web2 hunting metric. Nothing in the lab
-  round touches a real program; Hookdeck-shaped hunting still
-  waits for its blackout to end and the user's word.
-- No Web2 recall/FP metric exists for hunting; the synthetic
-  corpus measures label integrity, not skill.
+- No live hunting has happened. The checklist's first
+  validation was the round-225 synthetic local lab
+  (`docs/web2-lab-validation-r225.md`): in-process deliberately
+  vulnerable app, one planted flaw per class plus the two
+  negative shapes and two safe siblings, two seeded own
+  accounts, corpus as expected-verdict key — recall 10/10,
+  false positives 0/2 negatives and 0/2 siblings, with
+  redaction and coverage-ledger gaps found and fixed. That is
+  a lab metric for the checklist mechanics, not field skill:
+  the hunter knew the endpoint map and the flaw shapes are our
+  own corpus shapes. Hookdeck-shaped hunting still waits for
+  its blackout to end (15 Dec 2026 22:00 WIB) and the user's
+  word.
 - No scanner, crawler, or fuzzing tooling is built or approved;
   the method is manual, account-based, and small-volume by
   design.

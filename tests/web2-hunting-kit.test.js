@@ -203,3 +203,48 @@ test('validateCoverageLedger: pending units block coverage claim', () => {
   const noReason = validateCoverageLedger([{ id: 'xss', state: 'not-assessed' }]);
   assert.equal(noReason.ok, false);
 });
+
+test('redactEvidence: camelCase JSON fields and numeric secrets (r225 lab leak)', () => {
+  const out = redactEvidence(
+    '{"sessionId":"lab-session-1","accessToken":"tok-1","otp":731905,' +
+    '"resetToken":"rt-1","amount":25,"seededRows":3}');
+  assert.doesNotMatch(out, /lab-session-1|tok-1|731905|rt-1/);
+  assert.match(out, /"amount":25/);
+  assert.match(out, /"seededRows":3/);
+});
+
+test('redactEvidence: secret-shaped headers and form fields by segment', () => {
+  const out = redactEvidence([
+    'X-Session-Id: abc123',
+    'X-Api-Key: hunter2',
+    'Host: lab.invalid',
+    'sessionId=abc123&amount=5',
+  ].join('\n'));
+  assert.doesNotMatch(out, /abc123|hunter2/);
+  assert.match(out, /Host: lab\.invalid/);
+  assert.match(out, /amount=5/);
+});
+
+test('validateCoverageLedger: expected set blocks coverage by omission (r225)', () => {
+  const partial = validateCoverageLedger(
+    [{ id: 'xss', state: 'checked-clean' }],
+    ['xss', 'ssrf', 'idor-access-control']);
+  assert.equal(partial.ok, false);
+  assert.match(partial.errors.join(';'), /missing expected unit: ssrf/);
+  const padded = validateCoverageLedger(
+    [{ id: 'xss', state: 'checked-clean' },
+     { id: 'made-up', state: 'checked-clean' }],
+    ['xss']);
+  assert.equal(padded.ok, false);
+  assert.match(padded.errors.join(';'), /unexpected unit: made-up/);
+  const full = validateCoverageLedger(
+    [{ id: 'xss', state: 'checked-clean' }], ['xss']);
+  assert.equal(full.ok, true);
+});
+
+test('redactEvidence: URL userinfo password in connection strings (r225)', () => {
+  const out = redactEvidence(
+    'db: postgres://lab-user:lab-password@lab-db.internal:5432/lab');
+  assert.doesNotMatch(out, /lab-password/);
+  assert.match(out, /postgres:\/\/lab-user:\[REDACTED\]@lab-db\.internal/);
+});

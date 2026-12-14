@@ -43,53 +43,65 @@ const CHECKLIST_ITEMS = Object.freeze([
 
 const REDACTED = '[REDACTED]';
 
-// Header names whose values are always secrets in evidence pins.
-const SECRET_HEADERS = new Set([
-  'authorization',
-  'cookie',
-  'set-cookie',
-  'x-api-key',
-  'x-auth-token',
-  'x-session-token',
-  'proxy-authorization',
-]);
-
-// JSON / form field names whose values are always secrets.
-const SECRET_FIELDS = new Set([
+// Secret-name detection (hardened round 225 after the lab hunt
+// leaked camelCase JSON fields): a header or field name is secret
+// when any name segment — split on camelCase humps and [-_] — is a
+// secret word, so sessionId, access_token, X-Session-Id, and
+// resetToken all match, while seededRows or tokenCount-style
+// evidence fields only over-redact, never under-redact. Segment
+// matching keeps innocent names like "seeded" (not "seed") intact.
+const SECRET_NAME_SEGMENTS = new Set([
   'password',
   'passwd',
   'secret',
   'token',
-  'access_token',
-  'refresh_token',
-  'id_token',
-  'api_key',
-  'apikey',
   'session',
-  'session_id',
   'otp',
   'totp',
-  'private_key',
   'seed',
   'mnemonic',
+  'cookie',
+  'authorization',
+  'credential',
+  'credentials',
 ]);
+
+// Joined forms whose segments alone would not match (api+key,
+// private+key).
+const SECRET_NAME_JOINED = new Set([
+  'apikey',
+  'privatekey',
+]);
+
+function isSecretName(name) {
+  const segments = name
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .toLowerCase()
+    .split(/[-_]+/)
+    .filter(Boolean);
+  const joined = segments.join('');
+  for (const suffix of SECRET_NAME_JOINED) {
+    if (joined.endsWith(suffix)) return true;
+  }
+  return segments.some((segment) => SECRET_NAME_SEGMENTS.has(segment));
+}
 
 function redactHeaderLine(line) {
   const match = /^([A-Za-z0-9-]+)(\s*:\s*)(.*)$/.exec(line);
   if (!match) return line;
-  if (SECRET_HEADERS.has(match[1].toLowerCase())) {
+  if (isSecretName(match[1])) {
     return `${match[1]}${match[2]}${REDACTED}`;
   }
   return line;
 }
 
 function redactJsonFields(text) {
+  // String values and numeric values alike: {"otp":731905} is as
+  // secret as {"otp":"731905"} (round-225 lab finding).
   return text.replace(
-    /"([A-Za-z0-9_-]+)"(\s*:\s*)"[^"]*"/g,
+    /"([A-Za-z0-9_-]+)"(\s*:\s*)("[^"]*"|-?\d+(?:\.\d+)?)/g,
     (whole, key, sep) =>
-      SECRET_FIELDS.has(key.toLowerCase())
-        ? `"${key}"${sep}"${REDACTED}"`
-        : whole,
+      isSecretName(key) ? `"${key}"${sep}"${REDACTED}"` : whole,
   );
 }
 
@@ -97,7 +109,7 @@ function redactFormFields(text) {
   return text.replace(
     /(^|[?&\s])([A-Za-z0-9_-]+)=([^&\s]*)/g,
     (whole, prefix, key) =>
-      SECRET_FIELDS.has(key.toLowerCase())
+      isSecretName(key)
         ? `${prefix}${key}=${REDACTED}`
         : whole,
   );
@@ -108,6 +120,9 @@ function redactFormFields(text) {
 // acceptable in evidence, under-redaction is not.
 function redactCredentialShapes(text) {
   return text
+    // URL userinfo password: scheme://user:pass@host (round-225 lab:
+    // the info-disclosure stack trace carried a connection string).
+    .replace(/(\b[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/\s:@]+:)[^/\s@]+@/g, `$1${REDACTED}@`)
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`)
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/g, REDACTED)
     .replace(/\b[0-9a-fA-F]{64,}\b/g, REDACTED);
@@ -252,7 +267,7 @@ const COVERAGE_STATES = Object.freeze([
   'checked-clean', 'checked-findings', 'not-assessed', 'out-of-scope',
 ]);
 
-function validateCoverageLedger(units) {
+function validateCoverageLedger(units, expectedIds) {
   if (!Array.isArray(units)) {
     throw new TypeError('validateCoverageLedger expects an array');
   }
@@ -274,6 +289,21 @@ function validateCoverageLedger(units) {
       errors.push(`unit ${unit.id} not-assessed without reason`);
     }
   }
+  // Round 225: without an expected set, a ledger holding 1 of 10
+  // planned classes validated clean — coverage was claimable by
+  // omission. When expectedIds is given, every expected unit must
+  // be present and no unplanned unit may pad the ledger.
+  if (expectedIds !== undefined) {
+    if (!Array.isArray(expectedIds)) {
+      throw new TypeError('validateCoverageLedger expectedIds must be an array');
+    }
+    for (const id of expectedIds) {
+      if (!seen.has(id)) errors.push(`missing expected unit: ${id}`);
+    }
+    for (const id of seen) {
+      if (!expectedIds.includes(id)) errors.push(`unexpected unit: ${id}`);
+    }
+  }
   return { ok: errors.length === 0 && units.length > 0, errors };
 }
 
@@ -283,6 +313,7 @@ module.exports = {
   FINDING_GATE_QUESTIONS,
   COVERAGE_STATES,
   REDACTED,
+  isSecretName,
   redactEvidence,
   validateChecklist,
   validateCorpusLabel,
