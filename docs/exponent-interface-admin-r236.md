@@ -86,3 +86,54 @@ later attempt after the public-RPC rate limit clears; the script
 covers all six programs, known-multisig vault derivation first,
 bounded tx-history identification only for an unknown off-curve
 authority, fresh multisig parses, and stops again on any 429.
+
+## Continuation attempt (2026-12-15T05:14:25–05:17:21 UTC)
+
+On the user word "Lanjutkan r236 setelah rate limit reda"
+(15 Dec 2026 12:13 WIB). Single endpoint
+api.mainnet-beta.solana.com, 2.5 s spacing, `getAccountInfo`
+only, zero failures, no 429, no endpoint switch. Evidence:
+`evidence-continuation.json`, `read_interface_admin_cont.py`.
+
+| Program | Programdata | Deploy slot | Upgrade authority | IDL |
+|---|---|---|---|---|
+| marginfi `XPMfipyhcbq3DBvgvxkbZY7GekwmGNJLMD3wdiCkBc7` | `7JvyEcy6T9Yfn6atLQCcnQs3ZQ977Ju4VK7RuZE7fk1G` | 419314332 | `2tX7aHkV1r7am6bnTPqQJNBbEkbqDpNWHBYPahSQb9TP` | does not exist |
+| Jito Restaking `XPJitopeUEhMZVF72CvswnwrS2U2akQvk5s26aEfWv2` | `HvuAYUJjLMDimJ6cwhbJcUh9PQ5xegsN7hTrbCi2LrpQ` | 419314377 | same | does not exist |
+| Perena (deprecated) `XPerenaJPyvnjseLCn7rgzxFEum6zX1k89C13SPTyGZ` | `6seBDdnFvFMUMnPLnvbySr99eBn7rY3bkBGJv3JQfwwK` | 419315494 | same | does not exist |
+| exponent_admin `3D6ojc8vBfDteLBDTTRznZbZRh7bkEGQaYqNkudoTCBQ` | `Cs1uJ82iR5UsQ5H3JYcve13szjjDz3K7rK5HRaZ839An` | 419306984 | same | does not exist |
+
+All four exist on mainnet — exponent_admin included, despite
+the localnet Anchor.toml listing — upgradeable-loader owned,
+executable, authority option 1. Kamino IDL re-read at slot
+481688290: does not exist, so no interface program publishes
+an on-chain IDL. Context slots 481687521–481688290.
+
+Fresh multisig re-reads this attempt: A
+`51smH7pBDKJDgmVnVks3gMWaPQFfmQ5s4Fc223yHcjuH` threshold 3,
+time_lock 36000 s (10 h), 5 members, transaction_index 211;
+B `HcidMCHfg7M8XQv2YGVQB2XUtXjor65DnK5gMg3eZDa1` threshold 3,
+time_lock 14400 s (4 h), 6 members, transaction_index 67 —
+both unchanged from r233. The authority account itself:
+system-owned, off-curve, 30,669,649 lamports, Squads v4 vault
+PDA index 0 of multisig A.
+
+## Final verdict
+
+All six programs — five interface plus exponent_admin — are
+upgradeable under the same Core multisig A vault
+(`2tX7aHkV...`, threshold 3, 10 h time_lock, 5 members) as
+Exponent Core itself. That matches the docs claim
+("Sensitive admin actions are governed through a multisig
+rather than a single key"; Squads named as the setup). No
+single key, no threshold-1, no zero timelock anywhere in the
+interface/admin set. No discrepancy, no draft, nothing sent.
+The r233 recon remainder is now closed.
+
+## Not checked (final)
+
+Member-key holders and whether the 5 keys are distinct people;
+instruction logic of the interface/admin programs; deployed
+bytecode vs source; balances/TVL; backend/API/frontend scope.
+Recon round: no detector invocations, zero errored; read-only
+on-chain reads as listed, one HTTP 429 in the first attempt
+recorded above.
