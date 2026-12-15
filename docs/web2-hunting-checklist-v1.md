@@ -267,3 +267,24 @@ never findings: read the advisory and the import sites, argue
 reachability by hand (test/script-only and transitive pins
 usually die here), then apply the finding gate. No advisory
 found is not a safety claim.
+
+## 9. Round-239 evidence, sibling, and pre-flight validators
+
+The §6 lab lessons are now mechanical (`src/web2/hunting-kit.js`,
+doc `docs/web2-evidence-fp11-r239.md`):
+
+- **Evidence pair** (`validateEvidencePair`): proof + control
+  captures, labeled own-account roles, fully redacted transcripts
+  scanned against every secret value seen in the run, and a stated
+  differential the captures actually show (status or body marker).
+  IDOR pairs name `objectOwnerRole`; proof role must differ.
+- **Sibling ledger** (`validateSiblingLedger`): every planned
+  sibling/variant ends in a terminal verdict with evidence or
+  reason, expected set pinned — omission and padding fail.
+- **Pre-flight gate** (`validatePreflightGate`): fail-closed
+  go/no-go over §1 — scope verified live within 24h, two distinct
+  enrolled own accounts, safe-harbor + automated-tools wording
+  recorded, no blackout window covering now, kill switch inactive,
+  written rate budget or manual pace, stop triggers acknowledged,
+  user's word present. Any gap is `no-go`. The gate refuses an
+  unprepared session; it never authorizes one by itself.

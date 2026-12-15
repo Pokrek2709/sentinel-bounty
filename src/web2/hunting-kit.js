@@ -307,11 +307,277 @@ function validateCoverageLedger(units, expectedIds) {
   return { ok: errors.length === 0 && units.length > 0, errors };
 }
 
+// --- Round 239: evidence pair, sibling ledger, pre-flight gate ---
+// Mechanical validators for the manual hunting method. They check
+// that evidence is complete, differential, and redacted — never that
+// a finding is real. Fail-closed: anything missing or unparseable is
+// an error, not a pass. Zero network; nothing here hunts.
+
+// One captured manual request/response. Shape:
+// { accountRole, request, response, status, timestamp } where
+// request/response are the REDACTED transcripts as they will appear
+// in a report, status the numeric HTTP status, timestamp ISO 8601.
+function validateCapture(capture, label, secrets, errors) {
+  if (capture === null || typeof capture !== 'object' || Array.isArray(capture)) {
+    errors.push(`${label} capture missing`);
+    return;
+  }
+  if (typeof capture.accountRole !== 'string' || capture.accountRole.length === 0) {
+    errors.push(`${label} capture missing accountRole label`);
+  }
+  for (const field of ['request', 'response']) {
+    const text = capture[field];
+    if (typeof text !== 'string' || text.length === 0) {
+      errors.push(`${label} ${field} missing`);
+      continue;
+    }
+    // Already-redacted is required: if redaction would still change
+    // the text, a secret shape survived into the report pin.
+    if (redactEvidence(text) !== text) {
+      errors.push(`${label} ${field} is not fully redacted`);
+    }
+    for (const secret of secrets) {
+      if (typeof secret === 'string' && secret.length >= 4 && text.includes(secret)) {
+        errors.push(`${label} ${field} contains a known secret value`);
+      }
+    }
+  }
+  if (typeof capture.request === 'string' &&
+      !/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \S+/.test(capture.request)) {
+    errors.push(`${label} request must start with "METHOD /path"`);
+  }
+  if (!Number.isInteger(capture.status) || capture.status < 100 || capture.status > 599) {
+    errors.push(`${label} status must be an integer HTTP status`);
+  } else if (typeof capture.response === 'string') {
+    const statusLine = /^HTTP\/\d(?:\.\d)? (\d{3})\b/.exec(capture.response);
+    if (statusLine && Number(statusLine[1]) !== capture.status) {
+      errors.push(`${label} status ${capture.status} contradicts response status line ${statusLine[1]}`);
+    }
+  }
+  if (typeof capture.timestamp !== 'string' ||
+      Number.isNaN(Date.parse(capture.timestamp))) {
+    errors.push(`${label} timestamp must be ISO 8601`);
+  }
+}
+
+// A proof is a differential, not a response (round-225 lab lesson):
+// every reportable verdict rested on proof-vs-control contrast.
+// validateEvidencePair requires both captures, labeled own-account
+// roles, fully redacted transcripts free of every known secret
+// value, and a stated differential that the captures actually show:
+// either the statuses differ, or a body marker present in the proof
+// response and absent from the control response. For
+// idor-access-control the pair must name the object's owner role
+// and the proof role must differ from it (A reading B's object is
+// the claim; the control is A reading its own object or B reading
+// B's — either is labeled, neither is the claim).
+function validateEvidencePair(pair, options = {}) {
+  const errors = [];
+  if (pair === null || typeof pair !== 'object' || Array.isArray(pair)) {
+    return { ok: false, errors: ['evidence pair is not an object'] };
+  }
+  const secrets = Array.isArray(options.secrets) ? options.secrets : [];
+  if (typeof pair.id !== 'string' || pair.id.length === 0) {
+    errors.push('evidence pair missing id');
+  }
+  if (!FINDING_CLASSES.includes(pair.class)) {
+    errors.push(`unknown finding class: ${pair.class}`);
+  }
+  validateCapture(pair.proof, 'proof', secrets, errors);
+  validateCapture(pair.control, 'control', secrets, errors);
+  const proof = pair.proof || {};
+  const control = pair.control || {};
+  if (pair.class === 'idor-access-control') {
+    if (typeof pair.objectOwnerRole !== 'string' || pair.objectOwnerRole.length === 0) {
+      errors.push('idor-access-control pair must name objectOwnerRole');
+    } else if (proof.accountRole === pair.objectOwnerRole) {
+      errors.push('idor-access-control proof role equals object owner role: no cross-account claim');
+    }
+  }
+  const diff = pair.differential;
+  if (diff === null || typeof diff !== 'object') {
+    errors.push('differential missing: state how proof differs from control');
+  } else if (diff.kind === 'status') {
+    if (proof.status === control.status) {
+      errors.push('status differential claimed but proof and control statuses are equal');
+    }
+  } else if (diff.kind === 'body-marker') {
+    if (typeof diff.marker !== 'string' || diff.marker.length === 0) {
+      errors.push('body-marker differential requires a non-empty marker');
+    } else {
+      if (typeof proof.response === 'string' && !proof.response.includes(diff.marker)) {
+        errors.push('body marker absent from proof response');
+      }
+      if (typeof control.response === 'string' && control.response.includes(diff.marker)) {
+        errors.push('body marker also present in control response: no differential');
+      }
+    }
+  } else {
+    errors.push(`unknown differential kind: ${diff.kind}`);
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+// Sibling/variant ledger (checklist §5): after one confirmed seed
+// finding, every planned sibling endpoint / variant class ends in a
+// terminal verdict of its own — variants are separate verdicts, not
+// combined bugs, and a killed sibling is recorded, never dropped.
+// Expected-set discipline mirrors the coverage ledger (round 225):
+// omission and padding both fail. Confirmed/killed verdicts must
+// name their evidence; not-assessed/out-of-scope must say why.
+const SIBLING_RELATIONS = Object.freeze([
+  'sibling-endpoint', 'variant-class', 'same-root-cause',
+]);
+const SIBLING_VERDICTS = Object.freeze([
+  'confirmed', 'killed', 'not-assessed', 'out-of-scope',
+]);
+
+function validateSiblingLedger(seedId, entries, expectedIds) {
+  const errors = [];
+  if (typeof seedId !== 'string' || seedId.length === 0) {
+    errors.push('seed finding id missing');
+  }
+  if (!Array.isArray(entries)) {
+    return { ok: false, errors: [...errors, 'entries must be an array'] };
+  }
+  const seen = new Set();
+  for (const entry of entries) {
+    if (entry === null || typeof entry !== 'object' ||
+        typeof entry.id !== 'string' || entry.id.length === 0) {
+      errors.push('sibling entry missing id');
+      continue;
+    }
+    if (entry.id === seedId) errors.push(`seed ${seedId} listed as its own sibling`);
+    if (seen.has(entry.id)) errors.push(`duplicate sibling: ${entry.id}`);
+    seen.add(entry.id);
+    if (!SIBLING_RELATIONS.includes(entry.relation)) {
+      errors.push(`sibling ${entry.id} has unknown relation: ${entry.relation}`);
+    }
+    if (!SIBLING_VERDICTS.includes(entry.verdict)) {
+      errors.push(`sibling ${entry.id} has non-terminal verdict: ${entry.verdict}`);
+    } else if ((entry.verdict === 'confirmed' || entry.verdict === 'killed') &&
+        (typeof entry.evidenceRef !== 'string' || entry.evidenceRef.length === 0)) {
+      errors.push(`sibling ${entry.id} verdict ${entry.verdict} without evidenceRef`);
+    } else if ((entry.verdict === 'not-assessed' || entry.verdict === 'out-of-scope') &&
+        (typeof entry.reason !== 'string' || entry.reason.length === 0)) {
+      errors.push(`sibling ${entry.id} verdict ${entry.verdict} without reason`);
+    }
+  }
+  if (expectedIds !== undefined) {
+    if (!Array.isArray(expectedIds)) {
+      throw new TypeError('validateSiblingLedger expectedIds must be an array');
+    }
+    for (const id of expectedIds) {
+      if (!seen.has(id)) errors.push(`missing expected sibling: ${id}`);
+    }
+    for (const id of seen) {
+      if (!expectedIds.includes(id)) errors.push(`unexpected sibling: ${id}`);
+    }
+  }
+  return { ok: errors.length === 0 && entries.length > 0, errors };
+}
+
+// Pre-flight / stop-condition gate (checklist §1 + §5 stop rules):
+// a hunting session is 'go' only when every prerequisite is present
+// and current — program scope read live today, enroll done for at
+// least two own accounts, safe-harbor and automated-tools wording
+// recorded, no blackout window covering `now`, kill switch off, a
+// written rate budget (or explicit manual pace), the three stop
+// triggers acknowledged, and the user's word for this round. Any
+// gap is 'no-go': the gate never defaults to go. It authorizes
+// nothing by itself; it only refuses to call an unprepared session
+// ready. Blackout windows are [start, end): testing at the exact
+// end instant is outside the window.
+const REQUIRED_STOP_TRIGGERS = Object.freeze([
+  'third-party-data', 'instability', 'scope-ambiguity',
+]);
+const PREFLIGHT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+function validatePreflightGate(record, nowIso) {
+  const errors = [];
+  const now = Date.parse(nowIso);
+  if (Number.isNaN(now)) {
+    return { ok: false, decision: 'no-go', errors: ['now must be ISO 8601'] };
+  }
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) {
+    return { ok: false, decision: 'no-go', errors: ['preflight record is not an object'] };
+  }
+  const fresh = (field) => {
+    const at = Date.parse(record[field]);
+    if (Number.isNaN(at)) {
+      errors.push(`${field} must be an ISO 8601 timestamp`);
+      return false;
+    }
+    if (at > now) errors.push(`${field} is in the future`);
+    if (now - at > PREFLIGHT_MAX_AGE_MS) {
+      errors.push(`${field} is stale (>24h): re-read the program page live`);
+    }
+    return true;
+  };
+  if (typeof record.program !== 'string' || record.program.length === 0) {
+    errors.push('program missing');
+  }
+  if (!Array.isArray(record.scopeAssets) || record.scopeAssets.length === 0) {
+    errors.push('scopeAssets must list the in-scope assets read live');
+  }
+  fresh('scopeVerifiedAt');
+  if (record.outOfScopeChecked !== true) errors.push('out-of-scope list not checked');
+  if (record.safeHarborRecorded !== true) errors.push('safe-harbor wording not recorded');
+  if (record.automatedToolsRuleRecorded !== true) {
+    errors.push('automated-tools rule not recorded');
+  }
+  const enrollments = Array.isArray(record.enrollments) ? record.enrollments : [];
+  const enrolled = enrollments.filter((e) => e && e.enrolled === true &&
+    typeof e.account === 'string' && e.account.length > 0);
+  if (enrolled.length < 2) {
+    errors.push('at least two own accounts must be enrolled (per-account enroll where required)');
+  }
+  if (new Set(enrolled.map((e) => e.account)).size !== enrolled.length) {
+    errors.push('enrolled accounts must be distinct');
+  }
+  fresh('blackoutCheckedAt');
+  const windows = Array.isArray(record.blackoutWindows) ? record.blackoutWindows : null;
+  if (windows === null) {
+    errors.push('blackoutWindows must be an array (empty only if the program has none)');
+  } else {
+    for (const w of windows) {
+      const start = Date.parse(w && w.start);
+      const end = Date.parse(w && w.end);
+      if (Number.isNaN(start) || Number.isNaN(end) || end <= start) {
+        errors.push('blackout window with invalid start/end');
+      } else if (now >= start && now < end) {
+        errors.push(`inside blackout window ${w.start} to ${w.end}: no testing`);
+      }
+    }
+  }
+  if (record.killSwitchActive !== false) {
+    errors.push('kill switch must be checked and inactive (active: false)');
+  }
+  const budget = record.rateBudget || {};
+  if (!(budget.manualPace === true ||
+      (typeof budget.maxRequestsPerMinute === 'number' &&
+       budget.maxRequestsPerMinute > 0))) {
+    errors.push('rate budget missing: maxRequestsPerMinute or explicit manualPace');
+  }
+  const triggers = Array.isArray(record.stopConditionsAcknowledged)
+    ? record.stopConditionsAcknowledged : [];
+  for (const trigger of REQUIRED_STOP_TRIGGERS) {
+    if (!triggers.includes(trigger)) {
+      errors.push(`stop condition not acknowledged: ${trigger}`);
+    }
+  }
+  if (record.userWord !== true) errors.push("user's word for this hunting round missing");
+  return { ok: errors.length === 0, decision: errors.length === 0 ? 'go' : 'no-go', errors };
+}
+
 module.exports = {
   FINDING_CLASSES,
   CHECKLIST_ITEMS,
   FINDING_GATE_QUESTIONS,
   COVERAGE_STATES,
+  SIBLING_RELATIONS,
+  SIBLING_VERDICTS,
+  REQUIRED_STOP_TRIGGERS,
   REDACTED,
   isSecretName,
   redactEvidence,
@@ -320,4 +586,7 @@ module.exports = {
   validateFindingGate,
   validateScannerRun,
   validateCoverageLedger,
+  validateEvidencePair,
+  validateSiblingLedger,
+  validatePreflightGate,
 };

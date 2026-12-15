@@ -81,6 +81,7 @@ const NO_SKILL_ANCHOR = {
   'rust-context-pre-draft-gate-r237.md': 'round-237 development doc; no SKILL.md paragraph describes the round',
   // Round-238 development doc; no SKILL.md paragraph describes the round.
   'deployed-source-solana-harness-r238.md': 'round-238 development doc; no SKILL.md paragraph describes the round',
+  'web2-evidence-fp11-r239.md': 'round-239 development doc; no SKILL.md paragraph describes the round',
 };
 
 async function listDocs() {
