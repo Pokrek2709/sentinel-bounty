@@ -122,13 +122,13 @@
   },
   {
     "cwe": "CWE-829",
-    "detector-expected": null,
+    "detector-expected": "solidity-arbitrary-delegatecall",
     "file": "ethernaut/delegation/Delegation.sol",
     "flaw": "Ownership of the instance can be claimed via delegatecall to attacker-controlled logic (level goal + hint: 'Look into Solidity's documentation on the delegatecall low level function').",
-    "function": null,
+    "function": "fallback",
     "id": "ethernaut-delegation",
     "label-source": "Level description client/src/gamedata/en/descriptions/levels/delegate.md in https://github.com/OpenZeppelin/ethernaut @ d05643a40aa98c45d66247c69ffceab8f44dd8cb",
-    "note": "function not stated in label source (level description); no detector in src/detection models delegatecall abuse.",
+    "note": "function not stated in label source (level description); no detector in src/detection models delegatecall abuse. Round 241: caught by solidity-arbitrary-delegatecall (caller-controlled-calldata kind: unguarded fallback delegatecalls msg.data to a mutable stored delegate); label moved from no-detector to measured, recall denominator 41 -> 42. The sparklend-b-f1 ALMProxy delegatecall stays no-detector: it is onlyRole-gated, so the access-control exemption applies and revocation persistence is a different class.",
     "source": "ethernaut"
   },
   {

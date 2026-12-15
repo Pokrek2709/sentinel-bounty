@@ -137,6 +137,7 @@ const solidityOracleZeroAnswerDetector = require('./solidity-oracle-zero-answer'
 const solidityOracleStalenessUnderflowDetector = require('./solidity-oracle-staleness-underflow');
 const solidityFlashLoanBalanceRepaymentDetector = require('./solidity-flash-loan-balance-repayment');
 const solidityNoopVerifierDetector = require('./solidity-noop-verifier');
+const solidityArbitraryDelegatecallDetector = require('./solidity-arbitrary-delegatecall');
 
 // The skill root: src/detection/detector.js sits two levels below it.
 const DEFAULT_SKILL_ROOT = path.resolve(__dirname, '..', '..');
@@ -648,6 +649,14 @@ function runDetector(detector, input, defaults) {
 //     reachable with no effective check of its evidence
 //     parameter (empty body, constant true, discarded
 //     result; CWE-347), source 'solidity-noop-verifier'.
+//   - 'solidity-arbitrary-delegatecall' -> the sixtieth
+//     real detector (round 241), the TWENTY-FOURTH
+//     SOLIDITY detector — it runs a separate analysis
+//     over the Solidity subset AST (sol-parser.js), NOT
+//     the JavaScript taint engine, flagging an unguarded
+//     delegatecall whose target and/or calldata is
+//     caller-controlled (CWE-829), source
+//     'solidity-arbitrary-delegatecall'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -714,6 +723,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'solidity-oracle-staleness-underflow') return { detector: solidityOracleStalenessUnderflowDetector, source: 'solidity-oracle-staleness-underflow' };
   if (spec === 'solidity-flash-loan-balance-repayment') return { detector: solidityFlashLoanBalanceRepaymentDetector, source: 'solidity-flash-loan-balance-repayment' };
   if (spec === 'solidity-noop-verifier') return { detector: solidityNoopVerifierDetector, source: 'solidity-noop-verifier' };
+  if (spec === 'solidity-arbitrary-delegatecall') return { detector: solidityArbitraryDelegatecallDetector, source: 'solidity-arbitrary-delegatecall' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');
