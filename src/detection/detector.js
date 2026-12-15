@@ -138,6 +138,7 @@ const solidityOracleStalenessUnderflowDetector = require('./solidity-oracle-stal
 const solidityFlashLoanBalanceRepaymentDetector = require('./solidity-flash-loan-balance-repayment');
 const solidityNoopVerifierDetector = require('./solidity-noop-verifier');
 const solidityArbitraryDelegatecallDetector = require('./solidity-arbitrary-delegatecall');
+const solidityParallelArrayLengthDetector = require('./solidity-parallel-array-length');
 
 // The skill root: src/detection/detector.js sits two levels below it.
 const DEFAULT_SKILL_ROOT = path.resolve(__dirname, '..', '..');
@@ -657,6 +658,15 @@ function runDetector(detector, input, defaults) {
 //     delegatecall whose target and/or calldata is
 //     caller-controlled (CWE-829), source
 //     'solidity-arbitrary-delegatecall'.
+//   - 'solidity-parallel-array-length' -> the
+//     sixty-first real detector (round 242), the
+//     TWENTY-FIFTH SOLIDITY detector — it runs a
+//     separate analysis over the Solidity subset AST
+//     (sol-parser.js), NOT the JavaScript taint
+//     engine, flagging parallel arrays indexed by one
+//     loop variable with no dominating length proof
+//     (CWE-20), source
+//     'solidity-parallel-array-length'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -724,6 +734,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'solidity-flash-loan-balance-repayment') return { detector: solidityFlashLoanBalanceRepaymentDetector, source: 'solidity-flash-loan-balance-repayment' };
   if (spec === 'solidity-noop-verifier') return { detector: solidityNoopVerifierDetector, source: 'solidity-noop-verifier' };
   if (spec === 'solidity-arbitrary-delegatecall') return { detector: solidityArbitraryDelegatecallDetector, source: 'solidity-arbitrary-delegatecall' };
+  if (spec === 'solidity-parallel-array-length') return { detector: solidityParallelArrayLengthDetector, source: 'solidity-parallel-array-length' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');

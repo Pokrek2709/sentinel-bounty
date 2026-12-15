@@ -507,13 +507,13 @@
   },
   {
     "cwe": "CWE-20",
-    "detector-expected": null,
+    "detector-expected": "solidity-parallel-array-length",
     "file": "across/HubPool.sol",
     "flaw": "Mismatched pool-rebalance leaf array lengths (netSendAmounts/bundleLpFees shorter than l1Tokens) pass Merkle hashing with no cross-field length check, then execution panics 0x32 array out-of-bounds and bricks the bundle until owner emergencyDeleteProposal. Confirmed by Foundry PoC (poc-b1 test 3).",
     "function": "executeRootBundle",
     "id": "across-b-f4-leaf-array-length-mismatch",
     "label-source": "Local audit ~/workspace/bugbounty-defi/across/AUDIT.md B-F4 + poc-b1/test/PocB1.t.sol test_B1F4_MismatchedLeafArraysBrickBundle; code across-protocol/contracts @ fc2edbd3dc417ab6e640e2925e745da7b469aaa6, contracts/hub-pool/HubPool.sol copied byte-identical from the local audit tree (cmp-verified round 213)",
-    "note": "Manual input-validation class (round 213): verifyPoolRebalance is called at HubPool.sol:629 and hashes abi.encode(leaf) with no length-equality check; _sendTokensToChainAndUpdatePooledTokenTrackers (:866) indexes the shorter arrays. No detector models cross-field array-length validation of a hashed struct. Round-213 probe of all 22 solidity detectors produced only generic shapes, none matching this flaw.",
+    "note": "Manual input-validation class (round 213): verifyPoolRebalance is called at HubPool.sol:629 and hashes abi.encode(leaf) with no length-equality check; _sendTokensToChainAndUpdatePooledTokenTrackers (:866) indexes the shorter arrays. No detector models cross-field array-length validation of a hashed struct. Round-213 probe of all 22 solidity detectors produced only generic shapes, none matching this flaw. Round 242: caught by solidity-parallel-array-length (single-array-bound kind: the internal helper loops to l1Tokens.length indexing netSendAmounts/bundleLpFees, evaluated through executeRootBundle with no dominating length check); label moved from no-detector to measured, recall denominator 42 -> 43.",
     "source": "across"
   },
   {
