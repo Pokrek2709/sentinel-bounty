@@ -100,6 +100,69 @@ const crypto = require('node:crypto');
 const { normalizeRawFinding } = require('./normalized-record');
 const { parseRustFunctionSpans, enclosingFunctionInSpans } = require('./rust-enclosing-function');
 const { checkRustLanguageGate } = require('./rust-language-gate');
+const { rustAttributeSpans, matchInAttribute, rustTestLines } = require('./rust-context');
+
+// FAIL-CLOSED EXEMPTIONS (round 237, from the r234 exponent_core
+// sweep: 135 unwrap/expect findings, all false positives, most of
+// them overflow guards). A match does NOT fire when the panic is
+// provably fail-closed or the code is not shipped logic:
+//   attribute   match starts inside a #[...] attribute span
+//   test-code   #[cfg(test)] / #[test] span or a tests/ file
+//   checked-arithmetic
+//               receiver is checked_add/sub/mul/... (optionally
+//               via .ok_or(...)): the unwrap IS the overflow
+//               guard — panic aborts instead of wrapping. Withheld
+//               when the enclosing function already performed a
+//               CPI / token transfer before the match: a panic
+//               after external calls in a funds handler stays a
+//               finding for manual verdict, never auto-exempt.
+//   sysvar-get  Clock::get() and kin: the runtime always provides
+//               the sysvar; the Err arm is unreachable in a
+//               deployed program.
+//   literal     Some(1)/Ok(1)/Type::new(0)/[1,2].first(): the
+//               value is a compile-time literal, never None/Err.
+//   guarded     same-line `if x.is_some() { ... x.unwrap() }`.
+// Everything else still fires: try_into() conversions,
+// get_return_data() after CPI, .expect() on CPI results,
+// as_ref() on Option state, Decimal::from_* / to_u64()
+// conversions, .get(idx), iter().min() — reachability there is a
+// manual verdict, and a blanket Anchor-context exemption would
+// hide exactly the handler panics worth reviewing.
+const NESTED_ARGS = String.raw`\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`;
+const CHECKED_ARITHMETIC_RECEIVER = new RegExp(
+  String.raw`checked_(?:add|sub|mul|div|rem|neg|shl|shr|add_signed|sub_signed)\s*${NESTED_ARGS}\s*(?:\.ok_or(?:_else)?\s*${NESTED_ARGS}\s*)?$`);
+const CHECKED_AND_THEN_RECEIVER = new RegExp(
+  String.raw`\.and_then\s*\(\s*\|[^|]*\|\s*[^;]*checked_(?:add|sub|mul|div|rem)\s*${NESTED_ARGS}\s*\)\s*$`);
+const SYSVAR_GET_RECEIVER = /\b(?:Clock|Rent|EpochSchedule|SlotHashes|StakeHistory|Rewards|Fees|RecentBlockhashes)::get\(\)\s*$/;
+const LITERAL_RECEIVER = /(?:\b(?:Some|Ok)\s*\(\s*-?[\d_]+(?:\.\d+)?\s*\)|::new\s*\(\s*-?[\d_]+\s*\)|\[\s*-?[\d_,\s]+\]\s*\.\s*(?:first|last)\(\))\s*$/;
+// CPI execution markers only: a CpiContext TYPE in a signature is
+// not an executed call, so only CpiContext::new counts.
+const CPI_MARKER = /\b(?:invoke|invoke_signed|transfer_checked)\s*\(|CpiContext::new|::cpi::|\bcpi_[a-z_]+\s*\(/;
+
+function unwrapExemption(lines, index, matchIndex, attributeSpans, testLines, functionSpans) {
+  const lineNumber = index + 1;
+  if (matchInAttribute(attributeSpans, lineNumber, matchIndex)) return 'attribute';
+  if (testLines.has(lineNumber)) return 'test-code';
+  const start = Math.max(0, index - 5);
+  const prefix = lines.slice(start, index).join('\n')
+    + (index > start ? '\n' : '') + lines[index].slice(0, matchIndex);
+  if (SYSVAR_GET_RECEIVER.test(prefix)) return 'sysvar-get';
+  if (LITERAL_RECEIVER.test(prefix)) return 'literal';
+  const linePrefix = lines[index].slice(0, matchIndex);
+  if (/\bif\b[^;]*\.is_(?:some|ok)\(\)/.test(linePrefix)) return 'guarded';
+  if (CHECKED_ARITHMETIC_RECEIVER.test(prefix) || CHECKED_AND_THEN_RECEIVER.test(prefix)) {
+    // Withhold after a CPI / transfer in the same function.
+    let fnStart = 0;
+    for (const span of functionSpans) {
+      if (lineNumber >= span.start && lineNumber <= span.end && span.start > fnStart) {
+        fnStart = span.start;
+      }
+    }
+    const before = lines.slice(Math.max(0, fnStart - 1), index).join('\n');
+    if (!CPI_MARKER.test(before)) return 'checked-arithmetic';
+  }
+  return null;
+}
 
 const MAX_CONTENT_CHARS = 1_000_000;
 const MAX_FINDINGS_PER_RECORD = 100;
@@ -170,6 +233,8 @@ function scanRecord(record, tool) {
   // below carries the name of the function enclosing its
   // match line (round 160, G-09).
   const functionSpans = parseRustFunctionSpans(record.content);
+  const attributeSpans = rustAttributeSpans(record.content);
+  const testLines = rustTestLines(record.content, record.filename);
   const seen = new Set();
   const rawFindings = [];
   let truncated = 0;
@@ -182,6 +247,9 @@ function scanRecord(record, tool) {
       pattern.regex.lastIndex = 0;
       let match;
       while ((match = pattern.regex.exec(line)) !== null) {
+        if (unwrapExemption(lines, index, match.index, attributeSpans, testLines, functionSpans)) {
+          continue;
+        }
         const value = match[0];
         const column = match.index + 1;
         const key = `${pattern.id}:${lineNumber}:${column}:${value}`;
@@ -285,3 +353,4 @@ module.exports.PATTERNS = PATTERNS;
 module.exports.MAX_CONTENT_CHARS = MAX_CONTENT_CHARS;
 module.exports.MAX_FINDINGS_PER_RECORD = MAX_FINDINGS_PER_RECORD;
 module.exports.findingIdFor = findingIdFor;
+module.exports.unwrapExemption = unwrapExemption;

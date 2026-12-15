@@ -105,6 +105,7 @@ const crypto = require('node:crypto');
 const { normalizeRawFinding } = require('./normalized-record');
 const { parseRustFunctionSpans, enclosingFunctionInSpans } = require('./rust-enclosing-function');
 const { checkRustLanguageGate } = require('./rust-language-gate');
+const { rustAttributeSpans, matchInAttribute } = require('./rust-context');
 
 const MAX_CONTENT_CHARS = 1_000_000;
 const MAX_FINDINGS_PER_RECORD = 100;
@@ -176,6 +177,9 @@ function scanRecord(record, tool) {
   // below carries the name of the function enclosing its
   // match line (round 160, G-09).
   const functionSpans = parseRustFunctionSpans(record.content);
+  // Attribute spans (round 237): a match starting inside a
+  // #[...] attribute is compile-time metadata, never a finding.
+  const attributeSpans = rustAttributeSpans(record.content);
   const seen = new Set();
   const rawFindings = [];
   let truncated = 0;
@@ -188,6 +192,7 @@ function scanRecord(record, tool) {
       pattern.regex.lastIndex = 0;
       let match;
       while ((match = pattern.regex.exec(line)) !== null) {
+        if (matchInAttribute(attributeSpans, lineNumber, match.index)) continue;
         const value = match[0];
         const column = match.index + 1;
         const key = `${pattern.id}:${lineNumber}:${column}:${value}`;

@@ -193,6 +193,7 @@ const crypto = require('node:crypto');
 const { normalizeRawFinding } = require('./normalized-record');
 const { parseRustFunctionSpans, enclosingFunctionInSpans } = require('./rust-enclosing-function');
 const { checkRustLanguageGate } = require('./rust-language-gate');
+const { rustAttributeSpans, matchInAttribute, rustTestLines } = require('./rust-context');
 
 const MAX_CONTENT_CHARS = 1_000_000;
 const MAX_FINDINGS_PER_RECORD = 100;
@@ -472,6 +473,12 @@ function scanRecord(record, tool) {
   // does a wrapping-capacity-call match whose call starts
   // inside one (round 166, G-15).
   const commentSpans = rustCommentSpans(record.content);
+  // Attribute + test-code spans (round 237): the r234 sweep's 4
+  // bracket-arithmetic findings were all #[cfg(...)] attribute
+  // lines (the hyphen in "no-entrypoint" read as arithmetic);
+  // test code is not shipped logic either. Both skip.
+  const attributeSpans = rustAttributeSpans(record.content);
+  const testLines = rustTestLines(record.content, record.filename);
   const seen = new Set();
   const rawFindings = [];
   let truncated = 0;
@@ -484,6 +491,8 @@ function scanRecord(record, tool) {
       pattern.regex.lastIndex = 0;
       let match;
       while ((match = pattern.regex.exec(line)) !== null) {
+        if (matchInAttribute(attributeSpans, lineNumber, match.index)) continue;
+        if (testLines.has(lineNumber)) continue;
         if ((pattern.id === 'bracket-arithmetic' || pattern.id === 'wrapping-capacity-call')
           && matchStartsInComment(commentSpans[index], match.index)) {
           continue;

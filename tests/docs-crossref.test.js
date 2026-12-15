@@ -76,6 +76,9 @@ const NO_SKILL_ANCHOR = {
   'local-http-adapter-v1.md': 'lab HTTP adapter; no SKILL.md paragraph describes it',
   // Implementer async-safety audit; no SKILL.md paragraph describes async safety.
   'pending-promise-audit-v1.md': 'implementer async-safety audit; no SKILL.md paragraph describes async safety',
+  // Round-237 development doc; detector/gate behavior is described
+  // in the detector docs and Track C standard, no SKILL.md anchor.
+  'rust-context-pre-draft-gate-r237.md': 'round-237 development doc; no SKILL.md paragraph describes the round',
 };
 
 async function listDocs() {

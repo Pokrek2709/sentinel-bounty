@@ -224,7 +224,7 @@ function enclosingRustFunction(content, lineNumber) {
   return enclosingFunctionInSpans(parseRustFunctionSpans(content), lineNumber);
 }
 
-module.exports = { enclosingRustFunction, enclosingFunctionInSpans, parseRustFunctionSpans };
+module.exports = { enclosingRustFunction, enclosingFunctionInSpans, parseRustFunctionSpans, scanRustLine };
 module.exports.enclosingRustFunction = enclosingRustFunction;
 module.exports.enclosingFunctionInSpans = enclosingFunctionInSpans;
 module.exports.parseRustFunctionSpans = parseRustFunctionSpans;
