@@ -518,13 +518,13 @@
   },
   {
     "cwe": "CWE-347",
-    "detector-expected": null,
+    "detector-expected": "solidity-noop-verifier",
     "file": "across/SP1AutoVerifier.sol",
     "flaw": "SP1AutoVerifier.verifyProof is an empty no-op that accepts any proof; deployed as the SP1Helios verifier on Tron, so all SP1 proof security there reduces to STATE_UPDATER_ROLE membership and a compromised updater can forge beacon headers/roots. Confirmed by reading + deployment artifacts (deliberate deployment choice, exploit requires updater key).",
     "function": "verifyProof",
     "id": "across-d-01-noop-sp1-verifier",
     "label-source": "Local audit ~/workspace/bugbounty-defi/across/AUDIT.md D-01 (CONFIRMED-by-reading + broadcast deployment artifacts); code across-protocol/contracts @ fc2edbd3dc417ab6e640e2925e745da7b469aaa6, contracts/sp1-helios/SP1AutoVerifier.sol copied byte-identical from the local audit tree (cmp-verified round 213)",
-    "note": "Manual auth-bypass class (round 213): an empty verifyProof body is indistinguishable from a legitimate stub/mock without deployment context; no detector models no-op verifier semantics. Round-213 probe of all 22 solidity detectors: zero findings on this file. Severity caveats (deliberate Tron deployment choice, updater key required) recorded in the audit; label covers the code-level no-op.",
+    "note": "Manual auth-bypass class (round 213): an empty verifyProof body is indistinguishable from a legitimate stub/mock without deployment context; no detector models no-op verifier semantics. Round-213 probe of all 22 solidity detectors: zero findings on this file. Severity caveats (deliberate Tron deployment choice, updater key required) recorded in the audit; label covers the code-level no-op. Round 240: caught by solidity-noop-verifier (empty-body kind); label moved from no-detector to measured, recall denominator 40 -> 41.",
     "source": "across"
   },
   {

@@ -136,6 +136,7 @@ const solidityMissingCodeCheckDetector = require('./solidity-missing-code-check'
 const solidityOracleZeroAnswerDetector = require('./solidity-oracle-zero-answer');
 const solidityOracleStalenessUnderflowDetector = require('./solidity-oracle-staleness-underflow');
 const solidityFlashLoanBalanceRepaymentDetector = require('./solidity-flash-loan-balance-repayment');
+const solidityNoopVerifierDetector = require('./solidity-noop-verifier');
 
 // The skill root: src/detection/detector.js sits two levels below it.
 const DEFAULT_SKILL_ROOT = path.resolve(__dirname, '..', '..');
@@ -638,6 +639,15 @@ function runDetector(detector, input, defaults) {
 //     balance in a contract whose deposit credits a
 //     claimable internal balance (CWE-841), source
 //     'solidity-flash-loan-balance-repayment'.
+//   - 'solidity-noop-verifier' -> the fifty-ninth real
+//     detector (round 240), the TWENTY-THIRD SOLIDITY
+//     detector — it runs a separate analysis over the
+//     Solidity subset AST (sol-parser.js), NOT the
+//     JavaScript taint engine, flagging a verify /
+//     validate / check function whose success is
+//     reachable with no effective check of its evidence
+//     parameter (empty body, constant true, discarded
+//     result; CWE-347), source 'solidity-noop-verifier'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -703,6 +713,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'solidity-oracle-zero-answer') return { detector: solidityOracleZeroAnswerDetector, source: 'solidity-oracle-zero-answer' };
   if (spec === 'solidity-oracle-staleness-underflow') return { detector: solidityOracleStalenessUnderflowDetector, source: 'solidity-oracle-staleness-underflow' };
   if (spec === 'solidity-flash-loan-balance-repayment') return { detector: solidityFlashLoanBalanceRepaymentDetector, source: 'solidity-flash-loan-balance-repayment' };
+  if (spec === 'solidity-noop-verifier') return { detector: solidityNoopVerifierDetector, source: 'solidity-noop-verifier' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');
