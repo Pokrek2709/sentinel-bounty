@@ -1,3 +1,7 @@
+## r272 — Ticko remainder hunting, testnet only, no submit (16 Dec 2026)
+
+User-authorised testnet session after Privy re-login. Liquidation isolated 150x maintenance 0.45% exact, natural liquidation close 43,933.5 vs liq 43,933.9 PnL -0.38. Funding settlement 20:00 WIB rate 0.00125% oracle-basis realised -0.00110218 exact. Conditional overcommit 176.48 > sub balance: first filled at trigger, second fully rejected, no partial/negative; r250 candidate drops to info UI/UX. Stale open-orders display low/info. Main-sub isolation proven, ticko-desktop Read,Trade Main+all subs to 2027-01-15, no withdraw. Main 9,899.9259649 unchanged empty, sub 99.85623435 -> 99.23742142 empty. No email/submit. Doc `docs/ticko-remainder-r272.md`. Recall 43/43, FP 12.
+
 ## r271 — Web2 funds lab (16 Dec 2026)
 
 Gap-closure r266-r271 closeout, local lab only. `lab/web2-funds-lab.js`: balance race, funds IDOR sibling, conditional overcommit twins, 3/3 discriminating. Doc `docs/web2-funds-lab-r271.md`. Recall 43/43, FP 12.
