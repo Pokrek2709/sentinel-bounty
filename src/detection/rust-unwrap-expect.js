@@ -98,7 +98,7 @@
 
 const crypto = require('node:crypto');
 const { normalizeRawFinding } = require('./normalized-record');
-const { parseRustFunctionSpans, enclosingFunctionInSpans } = require('./rust-enclosing-function');
+const { parseRustFunctionSpans, enclosingFunctionInSpans, scanRustLine } = require('./rust-enclosing-function');
 const { checkRustLanguageGate } = require('./rust-language-gate');
 const { rustAttributeSpans, matchInAttribute, rustTestLines } = require('./rust-context');
 
@@ -122,6 +122,32 @@ const { rustAttributeSpans, matchInAttribute, rustTestLines } = require('./rust-
 //   literal     Some(1)/Ok(1)/Type::new(0)/[1,2].first(): the
 //               value is a compile-time literal, never None/Err.
 //   guarded     same-line `if x.is_some() { ... x.unwrap() }`.
+// Round 258 (verdict on the 74-finding residual, grouped by
+// pattern) adds only shapes whose Err/None arm is unreachable or
+// input-independent — never merely abort-safe:
+//   early-return-guard
+//               `if x.is_none() { return ...; }` (or is_err) at a
+//               brace depth no deeper than the unwrap, same
+//               receiver (optionally via .as_ref()/.as_mut()), and
+//               no reassignment / take() / replace() / shadowing
+//               of the receiver between guard and unwrap. A guard
+//               nested inside a conditional or loop that the
+//               unwrap sits outside of does NOT exempt.
+//   decimal-widening
+//               Decimal::from_i64/u64/i32/u32/i16/u16/i8/u8(...):
+//               every such value fits rust_decimal's 96-bit
+//               mantissa, so the Option is always Some.
+//               from_u128/from_i128/from_f64/from_f32 still fire.
+//   const-constructor
+//               Type::from_<int>(CONST_PATH): the argument is a
+//               compile-time constant path, so the result cannot
+//               depend on input. Variables, calls, expressions,
+//               and float constructors still fire.
+//   size-of-try-to-vec
+//               x.try_to_vec().unwrap().len() (or .expect(..)):
+//               the Anchor/borsh size idiom — serializing an
+//               in-memory struct into a Vec cannot fail on input.
+//               try_to_vec() unwraps used as data still fire.
 // Everything else still fires: try_into() conversions,
 // get_return_data() after CPI, .expect() on CPI results,
 // as_ref() on Option state, Decimal::from_* / to_u64()
@@ -138,8 +164,82 @@ const LITERAL_RECEIVER = /(?:\b(?:Some|Ok)\s*\(\s*-?[\d_]+(?:\.\d+)?\s*\)|::new\
 // CPI execution markers only: a CpiContext TYPE in a signature is
 // not an executed call, so only CpiContext::new counts.
 const CPI_MARKER = /\b(?:invoke|invoke_signed|transfer_checked)\s*\(|CpiContext::new|::cpi::|\bcpi_[a-z_]+\s*\(/;
+// Round 258 shapes (see the exemption list above).
+const DECIMAL_WIDENING_RECEIVER = new RegExp(
+  String.raw`\bDecimal::from_(?:i64|u64|i32|u32|i16|u16|i8|u8)\s*${NESTED_ARGS}\s*$`);
+const CONST_CONSTRUCTOR_RECEIVER =
+  /::from_(?:u128|i128|u64|i64|u32|i32|u16|i16|u8|i8|usize|isize)\s*\(\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Z][A-Z0-9_]{1,}\s*\)\s*$/;
+const TRY_TO_VEC_RECEIVER = /\.try_to_vec\(\)\s*$/;
+const SIZE_OF_SUFFIX = new RegExp(
+  String.raw`^\.(?:unwrap\(\)|expect\s*${NESTED_ARGS})\s*\.len\(\)`);
 
-function unwrapExemption(lines, index, matchIndex, attributeSpans, testLines, functionSpans) {
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Brace depth at the START of each line (blanked strings/comments),
+// 0-based index aligned with `lines`.
+function braceDepths(lines) {
+  const depths = [];
+  const state = { inBlockComment: false };
+  let depth = 0;
+  for (const line of lines) {
+    depths.push(depth);
+    const { code } = scanRustLine(line, state);
+    for (const ch of code) {
+      if (ch === '{') depth += 1;
+      else if (ch === '}') depth -= 1;
+    }
+  }
+  return depths;
+}
+
+// Early-return guard (round 258): `if <recv>.is_none() { return
+// ...; }` / is_err before the unwrap, same receiver, guard brace
+// depth no deeper than the unwrap's, and nothing between guard and
+// unwrap that can reset the receiver to None/Err.
+function earlyReturnGuard(lines, index, linePrefix, functionSpans) {
+  const recvMatch = /([A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*)\s*(?:\.\s*(?:as_ref|as_mut)\s*\(\)\s*)?$/
+    .exec(linePrefix);
+  if (!recvMatch) return false;
+  // The receiver must be a whole path, not the tail of a call
+  // chain (`foo().bar.unwrap()` — receiver is not `bar`).
+  const charBefore = recvMatch.index > 0 ? linePrefix[recvMatch.index - 1] : '';
+  if (/[A-Za-z0-9_.()\]!]/.test(charBefore)) return false;
+  const recv = recvMatch[1].replace(/\s+/g, '');
+  // A bare `self`/`ctx` style single segment is fine; a receiver
+  // that is only a method name is not a value — require the
+  // segment before as_ref (if any) to be a path, which the regex
+  // already ensures. Reject keyword receivers.
+  if (/^(?:if|else|match|return|let)$/.test(recv)) return false;
+  const lineNumber = index + 1;
+  let fnStart = 0;
+  for (const span of functionSpans) {
+    if (lineNumber >= span.start && lineNumber <= span.end && span.start > fnStart) {
+      fnStart = span.start;
+    }
+  }
+  const from = fnStart > 0 ? fnStart - 1 : Math.max(0, index - 40);
+  const beforeLines = lines.slice(from, index);
+  const before = beforeLines.join('\n') + (beforeLines.length ? '\n' : '') + linePrefix;
+  const guardRe = new RegExp(
+    String.raw`\bif\s+${escapeRegExp(recv)}\s*\.\s*is_(?:none|err)\s*\(\)\s*\{[^{}]*\breturn\b[^{}]*\}`,
+    'g');
+  let guard = null;
+  let m;
+  while ((m = guardRe.exec(before)) !== null) guard = m;
+  if (!guard) return false;
+  const depths = braceDepths(lines);
+  const guardLine = from + before.slice(0, guard.index).split('\n').length - 1;
+  if (depths[guardLine] > depths[index]) return false;
+  const between = before.slice(guard.index + guard[0].length);
+  const firstSeg = recv.split('.')[0];
+  const resetRe = new RegExp(
+    String.raw`(?:\b${escapeRegExp(recv)}\s*=[^=]|\b${escapeRegExp(recv)}\s*\.\s*(?:take|replace)\s*\(|\blet\s+(?:mut\s+)?${escapeRegExp(firstSeg)}\b)`);
+  return !resetRe.test(between);
+}
+
+function unwrapExemption(lines, index, matchIndex, attributeSpans, testLines, functionSpans, rest) {
   const lineNumber = index + 1;
   if (matchInAttribute(attributeSpans, lineNumber, matchIndex)) return 'attribute';
   if (testLines.has(lineNumber)) return 'test-code';
@@ -148,8 +248,15 @@ function unwrapExemption(lines, index, matchIndex, attributeSpans, testLines, fu
     + (index > start ? '\n' : '') + lines[index].slice(0, matchIndex);
   if (SYSVAR_GET_RECEIVER.test(prefix)) return 'sysvar-get';
   if (LITERAL_RECEIVER.test(prefix)) return 'literal';
+  if (DECIMAL_WIDENING_RECEIVER.test(prefix)) return 'decimal-widening';
+  if (CONST_CONSTRUCTOR_RECEIVER.test(prefix)) return 'const-constructor';
+  if (typeof rest === 'string' && TRY_TO_VEC_RECEIVER.test(prefix)
+    && SIZE_OF_SUFFIX.test(rest)) return 'size-of-try-to-vec';
   const linePrefix = lines[index].slice(0, matchIndex);
   if (/\bif\b[^;]*\.is_(?:some|ok)\(\)/.test(linePrefix)) return 'guarded';
+  if (earlyReturnGuard(lines, index, linePrefix, functionSpans)) {
+    return 'early-return-guard';
+  }
   if (CHECKED_ARITHMETIC_RECEIVER.test(prefix) || CHECKED_AND_THEN_RECEIVER.test(prefix)) {
     // Withhold after a CPI / transfer in the same function.
     let fnStart = 0;
@@ -247,7 +354,9 @@ function scanRecord(record, tool) {
       pattern.regex.lastIndex = 0;
       let match;
       while ((match = pattern.regex.exec(line)) !== null) {
-        if (unwrapExemption(lines, index, match.index, attributeSpans, testLines, functionSpans)) {
+        const rest = line.slice(match.index)
+          + (index + 1 < lines.length ? `\n${lines[index + 1].trim()}` : '');
+        if (unwrapExemption(lines, index, match.index, attributeSpans, testLines, functionSpans, rest)) {
           continue;
         }
         const value = match[0];

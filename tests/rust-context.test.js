@@ -73,6 +73,50 @@ test('rust-unwrap-expect r237: dangerous shapes still fire', () => {
   assert.equal(unwrapCount(beforeCpi), 0);
 });
 
+test('rust-unwrap-expect r258: unreachable/input-independent shapes are exempt', () => {
+  // Early-return guard, same receiver (exponent_admin shape).
+  assert.equal(unwrapCount([
+    'fn f() {',
+    '  if admin.proposed.is_none() {',
+    '    return err!(ErrorCode::NoProposedAdmin);',
+    '  }',
+    '  admin.current = *admin.proposed.as_ref().unwrap();',
+    '}',
+  ].join('\n')), 0);
+  assert.equal(unwrapCount('fn f() { if x.is_err() { return Err(E); } x.unwrap() }'), 0);
+  // Decimal widening: i64/u64 always fit the 96-bit mantissa.
+  assert.equal(unwrapCount('fn f() { Decimal::from_i64(value).unwrap() }'), 0);
+  assert.equal(unwrapCount('fn f() { Decimal::from_u64(n).unwrap() / Decimal::from_u64(d).unwrap() }'), 0);
+  // Const-path constructor argument: input-independent.
+  assert.equal(unwrapCount('fn f() { Decimal::from_u128(Number::DENOM).expect("denom") }'), 0);
+  // Borsh size idiom.
+  assert.equal(unwrapCount('fn f() { self.try_to_vec().unwrap().len() }'), 0);
+  assert.equal(unwrapCount('fn f() { cpi_accounts.try_to_vec().expect("ser").len() }'), 0);
+});
+
+test('rust-unwrap-expect r258: dangerous twins still fire', () => {
+  // Guard on a different receiver, guard without return, inverted
+  // guard, receiver reset between guard and unwrap, guard nested
+  // in a conditional the unwrap sits outside of.
+  assert.equal(unwrapCount('fn f() {\n  if y.is_none() { return; }\n  x.unwrap()\n}'), 1);
+  assert.equal(unwrapCount('fn f() {\n  if x.is_none() { log("none"); }\n  x.unwrap()\n}'), 1);
+  assert.equal(unwrapCount('fn f() {\n  if x.is_some() { return; }\n  x.unwrap()\n}'), 1);
+  assert.equal(unwrapCount('fn f() {\n  if x.is_none() { return; }\n  x = None;\n  x.unwrap()\n}'), 1);
+  assert.equal(unwrapCount('fn f() {\n  if x.is_none() { return; }\n  x.take();\n  x.unwrap()\n}'), 1);
+  assert.equal(unwrapCount('fn f() {\n  if cond {\n    if x.is_none() { return; }\n  }\n  x.unwrap()\n}'), 1);
+  assert.equal(unwrapCount('fn f() { foo().bar.unwrap() }'), 1);
+  // Non-widening Decimal constructors and non-const arguments.
+  assert.equal(unwrapCount('fn f() { Decimal::from_u128(value).unwrap() }'), 1);
+  assert.equal(unwrapCount('fn f() { Decimal::from_f64(value).unwrap() }'), 1);
+  assert.equal(unwrapCount('fn f() { Decimal::from_f64(SOME_CONST).unwrap() }'), 1);
+  assert.equal(unwrapCount('fn f() { Decimal::from_u128(compute()).unwrap() }'), 1);
+  assert.equal(unwrapCount('fn f() { Decimal::from_u128(DENOM + 1).unwrap() }'), 1);
+  // try_to_vec data use, not the size idiom.
+  assert.equal(unwrapCount('fn f() { self.try_to_vec().unwrap() }'), 1);
+  assert.equal(unwrapCount('fn f() { self.try_to_vec().unwrap().clone() }'), 1);
+  assert.equal(unwrapCount('fn f() { T::try_from_slice(&d).unwrap().len() }'), 1);
+});
+
 test('rust-unchecked-arithmetic r237: cfg attributes and test code do not flag, real indexing does', () => {
   assert.equal(arithCount('#[cfg(not(feature = "no-entrypoint"))]\npub mod x;'), 0);
   assert.equal(arithCount('#[cfg(all(not(feature = "idl-build"), not(test)))]\npub mod x;'), 0);

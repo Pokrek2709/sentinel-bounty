@@ -116,11 +116,24 @@ a lead, never a verdict.
   already carries — so a complete finding validates as
   `valid`; the `potential` confidence is what marks it as a
   lead, not a verdict.
-- **No prior-check knowledge.** The regex cannot tell
-  whether the value was already checked with `is_some()` /
-  `is_ok()` (or `is_none()` / `is_err()`) before the call —
-  `if opt.is_some() { opt.unwrap() }` is safe code that still
-  matches. The operator must read the surrounding code.
+- **Limited prior-check knowledge (rounds 237 + 258).**
+  Fail-closed shapes do not fire: attribute spans and test code;
+  checked-arithmetic receivers (withheld after a CPI in the same
+  function); sysvar `Clock::get()` and kin; literal receivers;
+  same-line `if x.is_some()` guards; early-return
+  `if x.is_none() { return …; }` / `is_err` guards on the same
+  receiver with no reset in between and no deeper brace nesting
+  than the unwrap; `Decimal::from_i64/u64/…` widening
+  constructors; `Type::from_<int>(CONST_PATH)` const-argument
+  constructors; and the `try_to_vec().unwrap().len()` size idiom.
+  Everything else still fires — `try_into()` conversions,
+  `get_return_data()` after CPI, `.expect()` on CPI results,
+  `as_ref()` on Option state, `from_u128(var)`/`from_f64(var)`,
+  `.get(idx)`, `iter().min()` — because a reachable panic's
+  liveness verdict is manual, and merely abort-safe is not
+  exempt. See `docs/rust-context-pre-draft-gate-r237.md` and
+  `docs/rust-residual-verdict-r258.md` (exponent_core residual
+  142 → 74 → 65, remainder recorded as limits).
 - **No parser.** Comments, string literals, and
   documentation examples match exactly like real code.
   Triage stays the operator's job, and the validator's
