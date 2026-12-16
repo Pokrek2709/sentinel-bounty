@@ -288,3 +288,24 @@ doc `docs/web2-evidence-fp11-r239.md`):
   written rate budget or manual pace, stop triggers acknowledged,
   user's word present. Any gap is `no-go`. The gate refuses an
   unprepared session; it never authorizes one by itself.
+
+## 10. Round-260 deep lab validation
+
+The three easiest-to-fake proofs were deepened in a second
+synthetic lab (`docs/web2-lab-deep-r260.md`,
+`lab/web2-lab-deep.js`, CLI `scripts/web2-lab-deep.cjs`): IDOR
+sibling pass across two own accounts (invoice read seed; receipt
+read and invoice update vulnerable siblings; notes/documents
+ownership-checked and public-profile intended-public killed),
+stored XSS executed in a `node:vm` victim context (display-name
+`<script>` and comment `onerror` set the execution marker in
+account B's context; encoded bio and encoded search reflection
+execute zero times), and race behind a deterministic gate (coupon
+and gift-card double-credit in parallel, sequential controls and
+the atomic voucher credit once). Every unit carries a
+`validateEvidencePair` proof/control pair; siblings end in
+`validateSiblingLedger` ledgers per seed; coverage is pinned over
+14 units. Lab recall 7/7, false positives 0/7 (per class: IDOR
+3/3 + 0/3, XSS 2/2 + 0/2, race 2/2 + 0/2) — a mechanical lab
+metric for the checklist and validators, not field skill; the vm
+sandbox is not a browser and no live session is authorised by it.
