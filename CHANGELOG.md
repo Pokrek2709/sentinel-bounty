@@ -1,3 +1,7 @@
+## r266 — Full deployment enumeration helper (16 Dec 2026)
+
+Gap-closure sequence r266-r271 authorised by the user 16 Dec 2026 18:33 WIB, local lab/read-only, no submit. Offline helper `src/verification/deployment-enumeration.js`: official address list (pinned source/date, per-chain/per-contract required fields) judged against recorded readings, per-chain flagged/unverified/clean verdict, worst wins, absence never clean, unlisted readings reported and never counted, live reads as printed plan only. Validated on recorded Wormhole r265 sample: Ethereum clean (chainId 2, guardian set index 7), Solana/Sui unverified (no pinned official address that round), overall unverified, coverage 3/1 chains, 2/2 fields. Doc `docs/deployment-enumeration-r266.md`. Recall 43/43, FP 12.
+
 ## r265 — Wormhole final remainder audit, no submit (16 Dec 2026)
 
 User-authorised continuation without submit/login/deposit. Deployment configuration sampled read-only on Ethereum (core bridge `0x98f3c9e6E3fAce36bAAd05FE09d375Ef1464288B`, chainId 2, guardian set index 7, cocok; full per-chain enumeration not done). Sui NTT v1.0.0+sui `f106797` manual Move review clean (peer/threshold/rate-limit/replay/AdminCap), OtterSec Sui audit 22 Aug 2025 duplicate map. NTT CLI/SDK v1.10.0+cli source review: shell interpolation operator-input only, official install.sh update path, no candidate. v3 tags out of scope wording, recorded only. Honestly empty; nothing sent. Doc: `docs-archive/wormhole-remainder-r265.md`. Recall 43/43, FP 12.
