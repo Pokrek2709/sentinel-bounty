@@ -19,6 +19,10 @@ const GOV = JSON.parse(fs.readFileSync(
   path.join(__dirname, 'fixtures', 'governance-cases-r254.json'), 'utf8')).cases;
 const completeDraft = fs.readFileSync(
   path.join(__dirname, 'fixtures', 'pre-draft-gate', 'complete-draft.md'), 'utf8');
+// Round 256: pre-draft gate requires the prior-audit duplicate
+// ledger; the clean synthetic case matches complete-draft.md.
+const cleanLedger = JSON.parse(fs.readFileSync(
+  path.join(__dirname, 'fixtures', 'audit-duplicate-cases-r256.json'), 'utf8')).cases.clean;
 
 test('r229 Maxy fixture: kontradiksi with both numbers pinned (48h vs 0, multisig vs 1-of-1)', () => {
   const r = validateClaimGate(CASES.maxy);
@@ -137,17 +141,17 @@ test('r254 adapter fails closed: r254 pins alone (no claim date) are unverified 
 });
 
 test('r237 composition: discrepancy draft needs pre-draft pass AND pinned kontradiksi', () => {
-  assert.equal(validateDraftWithClaimGate(completeDraft, CASES.maxy).ok, true);
-  const prom = validateDraftWithClaimGate(completeDraft, CASES.prom);
+  assert.equal(validateDraftWithClaimGate(completeDraft, CASES.maxy, cleanLedger).ok, true);
+  const prom = validateDraftWithClaimGate(completeDraft, CASES.prom, cleanLedger);
   assert.equal(prom.ok, false);
   assert.equal(prom.verdict, 'tidak-ada-klaim');
-  const exponent = validateDraftWithClaimGate(completeDraft, CASES.exponent);
+  const exponent = validateDraftWithClaimGate(completeDraft, CASES.exponent, cleanLedger);
   assert.equal(exponent.ok, false);
   assert.equal(exponent.verdict, 'cocok');
   const unpinned = structuredClone(CASES.maxy);
   unpinned.claims[0].reading.observedAt = null;
   delete unpinned.claims[0].assertedVerdict;
-  const blocked = validateDraftWithClaimGate(completeDraft, unpinned);
+  const blocked = validateDraftWithClaimGate(completeDraft, unpinned, cleanLedger);
   assert.equal(blocked.ok, false);
   assert.equal(blocked.verdict, 'claim-unverified');
 });

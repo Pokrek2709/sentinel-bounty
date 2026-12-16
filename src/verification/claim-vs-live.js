@@ -285,12 +285,13 @@ function claimsFromGovernanceEnumeration(input, options = {}) {
 
 // Compose with the r237 pre-draft gate: a docs-vs-live discrepancy
 // draft is submit-ready only when the draft itself passes
-// (reachable sequence + duplicate check + Verdict: confirmed) AND
+// (reachable sequence + duplicate check + mandatory r256
+// prior-audit duplicate ledger + Verdict: confirmed) AND
 // the claim record is fully pinned AND the derived overall verdict
 // is kontradiksi. cocok / tidak-ada-klaim records are honest
 // terminal states for a discrepancy draft, never submit-ready.
-function validateDraftWithClaimGate(draftText, claimInput) {
-  const preDraftGate = validatePreDraftGate(draftText);
+function validateDraftWithClaimGate(draftText, claimInput, auditDuplicateInput) {
+  const preDraftGate = validatePreDraftGate(draftText, auditDuplicateInput);
   const claimGate = validateClaimGate(claimInput);
   const errors = [...preDraftGate.errors, ...claimGate.errors];
   if (claimGate.ok && claimGate.verdict !== 'kontradiksi') {

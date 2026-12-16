@@ -209,14 +209,23 @@ Before any report leaves, the coordinator ticks each item:
     and the annotation file deleted. No variant text, and no
     mention of the annotation step, appears in the report. If
     the tool was not run, this item is ticked as not applicable.
-14. [ ] Pre-draft gate passed on the draft text (round 237):
-    `validatePreDraftGate` (`src/analysis/pre-draft-gate.js`)
-    returns ok — reachable sequence pinned step by step with a
-    stated precondition, duplicate check naming sources
-    searched + quoted terms + date + result with no unread
-    source admitted, and an explicit `Verdict: confirmed` line.
-    A draft that fails the gate is not polished or submitted;
-    the r234 Exponent draft is the fixture that must fail.
+14. [ ] Pre-draft gate passed on the draft text (round 237,
+    ledger round 256): `validatePreDraftGate`
+    (`src/analysis/pre-draft-gate.js`) returns ok — reachable
+    sequence pinned step by step with a stated precondition,
+    duplicate check naming sources searched + quoted terms +
+    date + result with no unread source admitted, the mandatory
+    prior-audit duplicate ledger
+    (`src/analysis/audit-duplicate-check.js`: recorded search
+    query + sources + date per contract/function/line, ledger
+    entries pinned per program/auditor/date/contract/function/
+    file/lines/conclusion/relation/URL-source, verdict
+    covered-distinct or no-coverage-found — duplicate and
+    unverified, including no ledger supplied, fail closed), and
+    an explicit `Verdict: confirmed` line. A draft that fails
+    the gate is not polished or submitted; the r234 Exponent
+    draft and its Certora L-02 ledger are the fixtures that
+    must fail.
 
 ## Optional drafting aid (round 197)
 

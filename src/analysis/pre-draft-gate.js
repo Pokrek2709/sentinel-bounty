@@ -33,6 +33,17 @@
 //   search terms used (quoted), the date of the check, and the
 //   result. Any admission that a listed source was not read /
 //   not checked / not ruled out fails the item outright.
+// audit-duplicate ledger (round 256, mandatory)
+//   The structured prior-audit ledger record judged by
+//   src/analysis/audit-duplicate-check.js: recorded search
+//   (query + sources + date, per contract/function/line) plus
+//   ledger entries pinned per contract/function/line with the
+//   auditor conclusion and its relation to the candidate. The
+//   draft-text duplicate check above names reports; the ledger
+//   proves the search happened and derives duplicate /
+//   covered-distinct / no-coverage-found / unverified. No ledger
+//   supplied = unverified, fail-closed (the r234 shape: reports
+//   listed, PDFs unread, Certora L-02 on the exact lines).
 // verdict
 //   An explicit `Verdict:` line with a recognised value
 //   (confirmed / not-a-finding / duplicate / needs-evidence).
@@ -43,6 +54,7 @@
 'use strict';
 
 const { validateFindingGate } = require('../web2/hunting-kit');
+const { validateAuditDuplicateCheck } = require('./audit-duplicate-check');
 
 const PIN = /[\w./-]+\.(?:rs|sol|js|ts|py|go|move):\d+(?:-\d+)?/;
 const VERDICTS = Object.freeze(['confirmed', 'not-a-finding', 'duplicate', 'needs-evidence']);
@@ -133,20 +145,41 @@ function checkVerdict(text) {
   return { ok: true, verdict, errors: [] };
 }
 
-// Validate a draft finding's markdown text. Returns
+function checkAuditDuplicate(auditDuplicateInput) {
+  if (auditDuplicateInput == null) {
+    return {
+      ok: false,
+      verdict: 'unverified',
+      errors: ['no prior-audit duplicate ledger supplied (round 256) — recorded search + ledger per contract/function/line are mandatory, fail-closed unverified'],
+      reasons: [],
+      matches: [],
+    };
+  }
+  const result = validateAuditDuplicateCheck(auditDuplicateInput);
+  const errors = [...result.errors];
+  if (result.verdict === 'duplicate') {
+    errors.push(`prior-audit duplicate check verdict is "duplicate" — ${result.reasons.join('; ')}`);
+  }
+  return { ...result, ok: result.ok, errors };
+}
+
+// Validate a draft finding's markdown text plus its mandatory
+// prior-audit duplicate ledger record (round 256). Returns
 // { ok, verdict, checks: { reachableSequence, duplicateCheck,
-// verdict }, errors }. ok is true only when every check passes
-// AND the verdict is `confirmed`.
-function validatePreDraftGate(text) {
+// auditDuplicate, verdict }, errors }. ok is true only when
+// every check passes AND the verdict is `confirmed`.
+function validatePreDraftGate(text, auditDuplicateInput) {
   if (typeof text !== 'string') {
     throw new TypeError('validatePreDraftGate expects the draft markdown as a string');
   }
   const reachableSequence = checkReachableSequence(text);
   const duplicateCheck = checkDuplicateCheck(text);
+  const auditDuplicate = checkAuditDuplicate(auditDuplicateInput);
   const verdictCheck = checkVerdict(text);
   const errors = [
     ...reachableSequence.errors,
     ...duplicateCheck.errors,
+    ...auditDuplicate.errors,
     ...verdictCheck.errors,
   ];
   if (verdictCheck.ok && verdictCheck.verdict !== 'confirmed') {
@@ -155,7 +188,7 @@ function validatePreDraftGate(text) {
   return {
     ok: errors.length === 0,
     verdict: verdictCheck.verdict,
-    checks: { reachableSequence, duplicateCheck, verdict: verdictCheck },
+    checks: { reachableSequence, duplicateCheck, auditDuplicate, verdict: verdictCheck },
     errors,
   };
 }
@@ -164,9 +197,9 @@ function validatePreDraftGate(text) {
 // (src/web2/hunting-kit.js validateFindingGate): a candidate is
 // reportable only when both gates pass. The pre-draft gate runs
 // on the draft text; the finding gate on the boolean record.
-function validateFindingWithPreDraft(record, draftText) {
+function validateFindingWithPreDraft(record, draftText, auditDuplicateInput) {
   const findingGate = validateFindingGate(record);
-  const preDraftGate = validatePreDraftGate(draftText);
+  const preDraftGate = validatePreDraftGate(draftText, auditDuplicateInput);
   return {
     ok: findingGate.ok && preDraftGate.ok,
     verdict: !preDraftGate.ok ? 'pre-draft-incomplete' : findingGate.verdict,
