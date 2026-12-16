@@ -1,3 +1,7 @@
+
+## r263 — Wormhole remainder audit, no submit (16 Dec 2026)
+
+Continuation of r262 without submit/login/deposit. Guardian software source review: quorum 2/3+1, delegate-quorum IsReobservation bucket split is a known in-repo documented liveness bug (duplicate-check kills it). Solana bridge source parse: guardian-set derivation, secp instruction reflection, signer bounds enforced; upgrade authority a program PDA. Deployed configuration not enumerated live; r262 governance verdict stands. NTT not assessed: separate repo clone failed the execution-risk check, needs explicit user approval. No candidate, nothing sent. Doc: `docs-archive/wormhole-audit-r263.md`. Recall 43/43, FP 12.
 # Changelog — sentinel-bounty
 
 All notable changes to this project are documented here. Entries are drawn
