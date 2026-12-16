@@ -1,3 +1,7 @@
+## r267 — Non-EVM PoC lab (16 Dec 2026)
+
+Gap-closure r266-r271, local lab only. `lab/non-evm-poc-lab.js` on the r238 harness: Solana redeem-replay + authority-takeover and Sui release-replay + threshold-duplicate-vote, each vulnerable/safe twin differing by one guard under the identical attack, BFS depth-4 control on the safe twin, 4/4 discriminating. Pinned models, not on-chain PoCs. Doc `docs/non-evm-poc-lab-r267.md`. Recall 43/43, FP 12.
+
 ## r266 — Full deployment enumeration helper (16 Dec 2026)
 
 Gap-closure sequence r266-r271 authorised by the user 16 Dec 2026 18:33 WIB, local lab/read-only, no submit. Offline helper `src/verification/deployment-enumeration.js`: official address list (pinned source/date, per-chain/per-contract required fields) judged against recorded readings, per-chain flagged/unverified/clean verdict, worst wins, absence never clean, unlisted readings reported and never counted, live reads as printed plan only. Validated on recorded Wormhole r265 sample: Ethereum clean (chainId 2, guardian set index 7), Solana/Sui unverified (no pinned official address that round), overall unverified, coverage 3/1 chains, 2/2 fields. Doc `docs/deployment-enumeration-r266.md`. Recall 43/43, FP 12.
