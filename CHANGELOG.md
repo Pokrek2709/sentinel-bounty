@@ -1,3 +1,7 @@
+## r268 — Caller-guard proof, FP stays 12 honestly (16 Dec 2026)
+
+Gap-closure r266-r271, local lab only. `src/verification/caller-guard-proof.js`: protected only when every enumerated caller length-guards every parallel array. Aave recorded shape not-protected, `params.interestRateModes` unguarded (no length check in fetched tree; shorter panics atomically, longer truncates — the detector class), FP 12 unchanged, recall 43/43. Doc `docs/caller-guard-proof-r268.md`.
+
 ## r267 — Non-EVM PoC lab (16 Dec 2026)
 
 Gap-closure r266-r271, local lab only. `lab/non-evm-poc-lab.js` on the r238 harness: Solana redeem-replay + authority-takeover and Sui release-replay + threshold-duplicate-vote, each vulnerable/safe twin differing by one guard under the identical attack, BFS depth-4 control on the safe twin, 4/4 discriminating. Pinned models, not on-chain PoCs. Doc `docs/non-evm-poc-lab-r267.md`. Recall 43/43, FP 12.
