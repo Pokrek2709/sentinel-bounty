@@ -2,7 +2,7 @@
 
 Status: **procedure v1, proven on Lido Lend (round 146, Builder A)**.
 Date: 2026-12-02. Target: Lido Lend on Immunefi (test-only audit round 145,
-honestly empty — see docs/lido-lend-audit-r145.md). This doc records the
+honestly empty — see docs-archive/lido-lend-audit-r145.md). This doc records the
 repeatable procedure for the two scope-completeness checks that a source-only
 audit cannot do: (a) confirm the code actually deployed on-chain is the code
 that was audited, and (b) confirm the live market configuration on-chain
@@ -405,7 +405,7 @@ NO deployed implementation matches the pin:
 
 (Blocks 26551599–26551600; raw reads in the round work files,
 `r178-work/onchain/`; full table in
-`docs/coinbase-base-bridge-audit-r178.md`, "Deployed state".)
+`docs-archive/coinbase-base-bridge-audit-r178.md`, "Deployed state".)
 Version bracketing against fetched source put every deployed
 implementation between older tags — the portal between `v8.0.0`
 and `v9.0.0`, SystemConfig between `v6.0.0` and `v7.0.0`, the

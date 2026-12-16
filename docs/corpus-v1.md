@@ -167,7 +167,7 @@ provenance per source is in `corpus/SOURCES.md`.
 | cve-python | CVE records CVE-2024-50050 (pickle) and CVE-2023-24816 (os.system) | NVD records; synthetic reproductions, not project source — see `corpus/SOURCES.md` §6 |
 | dvwa | DVWA low.php patterns `vulnerabilities/sqli/source/low.php`, `vulnerabilities/exec/source/low.php` | digininja/DVWA @ 502ac150 (main HEAD 2026-11-17, via GitHub API); synthetic reproductions, not DVWA source — see `corpus/SOURCES.md` §7 |
 | synthetic | documented patterns per file (SWC/CWE/advisory text) | synthetic reproductions, not project source — see `corpus/SOURCES.md` §8 |
-| chainlink-vrf | audit doc `docs/chainlink-vrf-audit-r192.md` F1–F4 + local Foundry PoCs | smartcontractkit/chainlink-evm develop @ 871514ca (files copied byte-identical from the round-192 local tree, `cmp`-verified round 204) — see `corpus/SOURCES.md` §9 |
+| chainlink-vrf | audit doc `docs-archive/chainlink-vrf-audit-r192.md` F1–F4 + local Foundry PoCs | smartcontractkit/chainlink-evm develop @ 871514ca (files copied byte-identical from the round-192 local tree, `cmp`-verified round 204) — see `corpus/SOURCES.md` §9 |
 | across | local audit `~/workspace/bugbounty-defi/across/AUDIT.md` B-F1/B-F4/D-01 + Foundry PoCs | across-protocol/contracts @ fc2edbd3 (files copied byte-identical from the local audit tree, `cmp`-verified round 213) — see `corpus/SOURCES.md` §10 |
 | sparklend | local audit `~/workspace/bugbounty-defi/sparklend/AUDIT.md` F-03/F-05 + Foundry PoCs | sparkdotfi/sparklend-deployments @ 416c57f6, sparkdotfi/spark-alm-controller @ 9c7dffe3 (files copied byte-identical from the local audit tree, `cmp`-verified round 213) — see `corpus/SOURCES.md` §10 |
 

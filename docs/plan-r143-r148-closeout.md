@@ -82,7 +82,7 @@ dibaca; **0 finding terkonfirmasi**; tiga observasi near-miss (O-1
 M-8 duplikat, O-2 M-6 known issue, O-3 jendela initialize tertutup
 di deployed). Jujur soal target: **detektor Rust r143 TIDAK teruji
 di kode nyata** (tidak ada Rust di scope — Solidity + daemon
-TypeScript). Audit lengkap: `docs/lido-lend-audit-r145.md`. Suite
+TypeScript). Audit lengkap: `docs-archive/lido-lend-audit-r145.md`. Suite
 tetap 2.566 (2.561/0/5).
 
 ### r146 — Track A: kelengkapan scope — commit `f7c6f5d`

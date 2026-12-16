@@ -21,14 +21,14 @@
 //     r145-fetched/ — the Cyfrin-audit §6 scope, verified
 //     against the aggregate root in round 145
 //   - usual  (3):  the 3 audited UsualM sources named in
-//     docs/usual-usualm-audit-r140.md — src/usual/UsualM.sol,
+//     docs-archive/usual-usualm-audit-r140.md — src/usual/UsualM.sol,
 //     src/usual/UsualMV2.sol, src/oracle/NAVProxyMPriceFeed.sol
 //     under r140-fetched/usual-m/ (the 6 interfaces, 4 deploy/
 //     upgrade scripts, and 13 test files in that tree are NOT
 //     in the set)
 //   - ssv    (40): recursive *.sol under r142-fetched/ssv/
 //     contracts/ — the 40 audited source files named in
-//     docs/ssv-network-audit-r142.md (contracts/test/ and the
+//     docs-archive/ssv-network-audit-r142.md (contracts/test/ and the
 //     foundry cache/ trees are NOT in the set)
 //
 // FAIL LOUDLY: the script prints the file list per target with
@@ -168,7 +168,7 @@ const EXPECTED_COUNTS = {
   ssv: 40,
 };
 
-// The 3 audited UsualM sources (docs/usual-usualm-audit-r140.md,
+// The 3 audited UsualM sources (docs-archive/usual-usualm-audit-r140.md,
 // "Files audited (source, 797 lines)"), relative to
 // <fetched-root>/r140-fetched/usual-m/.
 const USUAL_FILES = [

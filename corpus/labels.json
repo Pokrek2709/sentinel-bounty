@@ -457,7 +457,7 @@
     "flaw": "addConsumer accepts an address with no code as a consumer; fulfillment then always reverts on the extcodesize check in the coordinator callback, pendingReqCount never falls, and cancelSubscription/removeConsumer/migrate all revert, locking the subscription funds until ownerCancelSubscription. Confirmed by Foundry PoC (100 LINK locked, 0 recoverable owner-side).",
     "function": "addConsumer",
     "id": "chainlink-f1-eoa-consumer",
-    "label-source": "Audit doc docs/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F1; PoC r192-work/poc-c1 testEoaConsumerFulfillRevertsAndLocksSubscription",
+    "label-source": "Audit doc docs-archive/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F1; PoC r192-work/poc-c1 testEoaConsumerFulfillRevertsAndLocksSubscription",
     "note": "Round 205: solidity-missing-code-check catches this via the consumer-registry shape (addConsumer pushes consumer into s_subscriptionConfigs[subId].consumers and sets s_consumers[consumer][subId].active with no code check; callback semantics from the consumer naming and ConsumerConfig.pendingReqCount). Round-204 probe history: all 18 then-existing solidity detectors produced only the round-192 sweep false positives, none matching this flaw.",
     "source": "chainlink-vrf"
   },
@@ -468,7 +468,7 @@
     "flaw": "Direct-funding entry points onTokenTransfer and requestRandomWordsInNative accept payment from an externally owned account and store it as callbackAddress without a code check; fulfillment always reverts on extcodesize and the fee stays in the wrapper with no refund path. Confirmed by Foundry PoC (1.094 LINK locked).",
     "function": "onTokenTransfer",
     "id": "chainlink-f2-eoa-direct-funding",
-    "label-source": "Audit doc docs/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F2; PoC r192-work/poc-d test_eoa_request_fulfillment_always_reverts",
+    "label-source": "Audit doc docs-archive/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F2; PoC r192-work/poc-d test_eoa_request_fulfillment_always_reverts",
     "note": "Round 205: solidity-missing-code-check catches this via the stored-callback-target shape (onTokenTransfer stores _sender and requestRandomWordsInNative stores msg.sender into s_callbacks[requestId].callbackAddress with no code check; fulfillRandomWords reads the slot and calls it through _callWithExactGas, whose assembly reverts on extcodesize(target)==0). One finding names both entry functions. The solidity-access-control hit on requestRandomWordsInNative remains the public-by-design shape, not this flaw, and is not claimed as a catch.",
     "source": "chainlink-vrf"
   },
@@ -479,7 +479,7 @@
     "flaw": "_getFeedData requires only weiPerUnitLink >= 0, so a zero LINK/Native feed answer (or a zero fallback accepted by setConfig) reaches the division at calculateRequestPrice and every LINK-priced call reverts with a division-by-zero panic. Confirmed by Foundry PoC test_zero_link_price_reverts.",
     "function": "_getFeedData",
     "id": "chainlink-f3-zero-link-price",
-    "label-source": "Audit doc docs/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F3; PoC r192-work/poc-d test_zero_link_price_reverts",
+    "label-source": "Audit doc docs-archive/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F3; PoC r192-work/poc-d test_zero_link_price_reverts",
     "note": "Round 206: solidity-oracle-zero-answer catches this \u2014 the feed answer read in _getFeedData (require >= 0 does not exclude zero) flows unchecked through calculateRequestPrice, estimateRequestPrice, and onTokenTransfer into the division by uint256(_weiPerUnitLink) in _calculateRequestPrice; one finding at the division site. The sibling coordinator stays silent (caller reverts on weiPerUnitLink <= 0 before dividing). Round-204 probe history: all 18 then-existing solidity detectors produced only the round-192 sweep false positives, none matching this flaw.",
     "source": "chainlink-vrf"
   },
@@ -490,7 +490,7 @@
     "flaw": "_getFeedData computes block.timestamp - timestamp with checked arithmetic; a feed round carrying a future timestamp underflows and panics, so every LINK-paid fulfillment reverts until a newer round is published. Confirmed by Foundry PoC testFeedFutureTimestampBricksLinkFulfill.",
     "function": "_getFeedData",
     "id": "chainlink-f4-future-feed-timestamp",
-    "label-source": "Audit doc docs/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F4; PoC r192-work/poc-c1 testFeedFutureTimestampBricksLinkFulfill",
+    "label-source": "Audit doc docs-archive/chainlink-vrf-audit-r192.md (round 192) + local Foundry PoC; code chainlink-evm develop @ 871514cabfc82f7cd5a44b5e495f82a69052266f, file copied byte-identical from the round-192 local tree (verified cmp, round 204) F4; PoC r192-work/poc-c1 testFeedFutureTimestampBricksLinkFulfill",
     "note": "Round 207: solidity-oracle-staleness-underflow catches this \u2014 the feed updatedAt read in _getFeedData reaches block.timestamp - timestamp at VRFCoordinatorV2_5.sol:622 with no not-in-the-future check; one finding at the subtraction site. The sibling wrapper carries the identical subtraction (VRFV2PlusWrapper.sol:675) and flags too. Round-204 probe history: all 18 then-existing solidity detectors produced only the round-192 sweep false positives, none matching this flaw.",
     "source": "chainlink-vrf"
   },

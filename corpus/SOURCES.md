@@ -416,7 +416,7 @@ Label sources (read first):
 
 ## 9. Chainlink VRF — 4 labels, 3 files (round 204)
 
-- Label source (read first): `docs/chainlink-vrf-audit-r192.md`
+- Label source (read first): `docs-archive/chainlink-vrf-audit-r192.md`
   F1–F4 — four findings confirmed by local Foundry PoCs in
   round 192 (F1/F4 `r192-work/poc-c1/`, F2/F3
   `r192-work/poc-d/`).

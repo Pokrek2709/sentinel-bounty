@@ -214,7 +214,7 @@ never prints the `HTTPS_PROXY` value itself.
 
 ## 5. Re-running the SSV O-1 PoC on the fork (round-147 proof run)
 
-Background (round 142, `docs/ssv-network-audit-r142.md` §O-1): the
+Background (round 142, `docs-archive/ssv-network-audit-r142.md` §O-1): the
 hypothesized attack is a reentrant validator registration through a
 malicious whitelisting contract — the attacker re-enters
 `registerValidator` from inside `isWhitelisted`, and the outer call

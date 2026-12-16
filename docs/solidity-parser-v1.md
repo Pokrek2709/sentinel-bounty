@@ -164,7 +164,7 @@ all ten to the array-literal gap, and UniversalDelegator lost
 all ten to the tuple gaps — the same silent-coverage-loss
 failure mode as rounds 127/128/131, and one that also hid a
 real finding once (see the methodology defect in
-`docs/symbiotic-core-v2-audit-r134.md`: findings without
+`docs-archive/symbiotic-core-v2-audit-r134.md`: findings without
 session/target/asset ids were counted as "skipped").
 
 ## Function-type qualifiers (round 180)

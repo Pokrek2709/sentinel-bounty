@@ -47,7 +47,7 @@
         }
       ],
       "program": "Exponent",
-      "source": "docs/exponent-recon-r233.md"
+      "source": "docs-archive/exponent-recon-r233.md"
     },
     "maxy": {
       "asOf": "2026-12-14",
@@ -117,7 +117,7 @@
         }
       ],
       "program": "Maxy",
-      "source": "docs/maxy-governance-r229.md"
+      "source": "docs-archive/maxy-governance-r229.md"
     },
     "prom": {
       "asOf": "2026-12-16",
@@ -132,8 +132,8 @@
             "searchedAt": "2026-12-16",
             "sources": [
               "PROM official docs/site searched for a multisig/timelock claim (r252/r253)",
-              "docs/prom-recon-r252.md",
-              "docs/prom-audit-r253.md"
+              "docs-archive/prom-recon-r252.md",
+              "docs-archive/prom-audit-r253.md"
             ]
           },
           "reading": {
@@ -146,7 +146,7 @@
         }
       ],
       "program": "PROM",
-      "source": "docs/prom-audit-r253.md"
+      "source": "docs-archive/prom-audit-r253.md"
     }
   }
 }

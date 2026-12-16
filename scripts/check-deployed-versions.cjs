@@ -12,7 +12,7 @@
 // 2.8.2, L1CrossDomainMessenger 2.11.0 vs 2.13.0, L1ERC721Bridge
 // 2.9.0 vs 2.9.1, SystemConfig 3.14.0 vs 4.3.0 — blocks
 // 26551599-26551600, recorded in
-// docs/coinbase-base-bridge-audit-r178.md). The r178 statements are
+// docs-archive/coinbase-base-bridge-audit-r178.md). The r178 statements are
 // therefore statements about v9.0.0 source, not about deployed code
 // line-for-line — a fact the round only established AFTER the audit,
 // because no deployed-version check ran at round start. This helper

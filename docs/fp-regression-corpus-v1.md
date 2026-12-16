@@ -23,13 +23,13 @@ says so.
 
 | Audit | Doc | Findings dismissed FP | Count in this corpus |
 | --- | --- | --- | --- |
-| Merkl (r129) | `docs/merkl-distribution-creator-deep-pass-r129.md` | access-control 2 + tx-origin 2 (DistributionCreator) + access-control 2 + rounding 1 + tx-origin 1 (Distributor) | 8 |
-| Ethena (r138) | `docs/ethena-usde-audit-r138.md` | access-control 4 | 4 |
-| Symbiotic (r134) | `docs/symbiotic-core-v2-audit-r134.md` | access-control 9 + unchecked-call 1 | 10 |
-| Coinbase (r178) | `docs/coinbase-base-bridge-audit-r178.md` | access-control 4 + reentrancy 1 + tx-origin 2 | 5 (patterns 23, 24 ×2 sites, 25, 32) |
-| Coinbase (r179) | `docs/coinbase-base-bridge-dispute-game-audit-r179.md` | access-control 11 + unprotected-initializer 2 + tx-origin 1 + unchecked-erc20-transfer 1 | 4 (patterns 26, 27, 33, 35) |
-| Agglayer (r180) | `docs/agglayer-audit-r180.md` | access-control 9 + cross-function-reentrancy 6 + unprotected-initializer 1 | 4 (patterns 28, 29, 30, 31) |
-| Lido (r145) | `docs/lido-lend-audit-r145.md` | access-control 17 + unprotected-initializer 1 | 7 (patterns 34, 36 ×2 findings, 39 ×4 findings; patterns 37 and 38 are deferred r181 items with no live audit finding) |
+| Merkl (r129) | `docs-archive/merkl-distribution-creator-deep-pass-r129.md` | access-control 2 + tx-origin 2 (DistributionCreator) + access-control 2 + rounding 1 + tx-origin 1 (Distributor) | 8 |
+| Ethena (r138) | `docs-archive/ethena-usde-audit-r138.md` | access-control 4 | 4 |
+| Symbiotic (r134) | `docs-archive/symbiotic-core-v2-audit-r134.md` | access-control 9 + unchecked-call 1 | 10 |
+| Coinbase (r178) | `docs-archive/coinbase-base-bridge-audit-r178.md` | access-control 4 + reentrancy 1 + tx-origin 2 | 5 (patterns 23, 24 ×2 sites, 25, 32) |
+| Coinbase (r179) | `docs-archive/coinbase-base-bridge-dispute-game-audit-r179.md` | access-control 11 + unprotected-initializer 2 + tx-origin 1 + unchecked-erc20-transfer 1 | 4 (patterns 26, 27, 33, 35) |
+| Agglayer (r180) | `docs-archive/agglayer-audit-r180.md` | access-control 9 + cross-function-reentrancy 6 + unprotected-initializer 1 | 4 (patterns 28, 29, 30, 31) |
+| Lido (r145) | `docs-archive/lido-lend-audit-r145.md` | access-control 17 + unprotected-initializer 1 | 7 (patterns 34, 36 ×2 findings, 39 ×4 findings; patterns 37 and 38 are deferred r181 items with no live audit finding) |
 | **Total** | | | **42** |
 
 The counts match the task's 8/4/10 exactly — verified by re-reading

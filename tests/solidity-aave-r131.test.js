@@ -15,7 +15,7 @@
 // this round, and this file pins the result: every
 // detector parses every file, with zero findings — the
 // round-131 audit found nothing the detectors flag, and
-// the manual review (see docs/aave-v3-audit-r131.md)
+// the manual review (see docs-archive/aave-v3-audit-r131.md)
 // confirmed no PoC-able finding either.
 //
 // Blob SHA-1 (git hash-object) of the fetched files,
@@ -23,7 +23,7 @@
 // API was not rate-limited (SupplyLogic, PoolStorage,
 // and the five batch-1 files); the remaining five
 // batch-2 files are recorded by SHA-256 in
-// docs/aave-v3-audit-r131.md for later re-verification
+// docs-archive/aave-v3-audit-r131.md for later re-verification
 // (the contents API rate-limited at 403 during the
 // round, and was not retried).
 'use strict';

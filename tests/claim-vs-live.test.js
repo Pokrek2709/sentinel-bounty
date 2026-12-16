@@ -116,7 +116,7 @@ test('r254 adapter: governance fixtures map flagged->kontradiksi, informational-
 
   const prom = validateClaimGate(claimsFromGovernanceEnumeration(GOV.prom, {
     noClaimSearch: {
-      sources: ['docs/prom-audit-r253.md'],
+      sources: ['docs-archive/prom-audit-r253.md'],
       searchedAt: '2026-12-16',
       result: 'no official multisig/timelock claim',
     },
