@@ -1,3 +1,7 @@
+## r270 — Off-chain runtime lab (16 Dec 2026)
+
+Gap-closure r266-r271, local lab only. `lab/offchain-runtime-lab.js`: shell interpolation attacker/operator classification, update pinned-hash, key fingerprint, relayer dedupe twins, 5/5 discriminating. Doc `docs/offchain-runtime-lab-r270.md`. Recall 43/43, FP 12.
+
 ## r269 — Rust residual 65 -> 61 (16 Dec 2026)
 
 Gap-closure r266-r271, local lab only. precise-number-widening: `PreciseNumber::new(ident)` with typed u128-or-narrower parameter always Some, fail-closed twins pinned. Residual 65 -> 61, recall 43/43, FP 12. Doc `docs/rust-residual-r269.md`.
