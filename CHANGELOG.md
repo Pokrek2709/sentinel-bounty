@@ -1,3 +1,7 @@
+## r271 — Web2 funds lab (16 Dec 2026)
+
+Gap-closure r266-r271 closeout, local lab only. `lab/web2-funds-lab.js`: balance race, funds IDOR sibling, conditional overcommit twins, 3/3 discriminating. Doc `docs/web2-funds-lab-r271.md`. Recall 43/43, FP 12.
+
 ## r270 — Off-chain runtime lab (16 Dec 2026)
 
 Gap-closure r266-r271, local lab only. `lab/offchain-runtime-lab.js`: shell interpolation attacker/operator classification, update pinned-hash, key fingerprint, relayer dedupe twins, 5/5 discriminating. Doc `docs/offchain-runtime-lab-r270.md`. Recall 43/43, FP 12.
