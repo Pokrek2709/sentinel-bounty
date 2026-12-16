@@ -1,0 +1,152 @@
+{
+  "cases": {
+    "exponent": {
+      "asOf": "2026-12-15",
+      "claims": [
+        {
+          "assertedVerdict": "cocok",
+          "claim": {
+            "date": "2026-11-24",
+            "quote": "Sensitive admin actions are governed through a multisig rather than a single key.",
+            "source": "https://docs.exponent.finance/user-documentation/security"
+          },
+          "claimed": {
+            "comparator": "at-least",
+            "unit": "threshold",
+            "value": 2
+          },
+          "id": "multisig-threshold-core",
+          "reading": {
+            "observedAt": "2026-12-15",
+            "scope": "Solana (Exponent Core)",
+            "source": "Squads multisig account read (r233, completed r236): 3-of-5, time_lock 36000s",
+            "value": 3
+          },
+          "subject": "Squads multisig threshold, Exponent Core"
+        },
+        {
+          "assertedVerdict": "cocok",
+          "claim": {
+            "date": "2026-11-24",
+            "quote": "Exponent's admin parameters are governed by a multisig of multiple core contributors.",
+            "source": "https://docs.exponent.finance/user-documentation/security"
+          },
+          "claimed": {
+            "comparator": "at-least",
+            "unit": "threshold",
+            "value": 2
+          },
+          "id": "multisig-threshold-shared",
+          "reading": {
+            "observedAt": "2026-12-15",
+            "scope": "Solana (shared)",
+            "source": "Squads multisig account read (r233): 3-of-6, time_lock 14400s",
+            "value": 3
+          },
+          "subject": "Squads multisig threshold, shared CLMM/Order Book/Strategy Vaults/Risk-Tranching"
+        }
+      ],
+      "program": "Exponent",
+      "source": "docs/exponent-recon-r233.md"
+    },
+    "maxy": {
+      "asOf": "2026-12-14",
+      "claims": [
+        {
+          "assertedVerdict": "kontradiksi",
+          "claim": {
+            "date": "2026-12-14",
+            "quote": "Every upgrade passes through a 48-hour timelock on all five chains",
+            "source": "https://maxy.co/docs/upgrades-and-roles"
+          },
+          "claimed": {
+            "comparator": "at-least",
+            "unit": "seconds",
+            "value": 172800
+          },
+          "id": "timelock-delay-bnb",
+          "reading": {
+            "observedAt": "2026-12-14",
+            "scope": "BNB Chain",
+            "source": "getMinDelay() read-only re-verification (r229)",
+            "value": 0
+          },
+          "subject": "timelock delay on BNB Chain"
+        },
+        {
+          "assertedVerdict": "kontradiksi",
+          "claim": {
+            "date": "2026-12-14",
+            "quote": "Every upgrade passes through a 48-hour timelock on all five chains",
+            "source": "https://maxy.co/docs/upgrades-and-roles"
+          },
+          "claimed": {
+            "comparator": "at-least",
+            "unit": "seconds",
+            "value": 172800
+          },
+          "id": "timelock-delay-avalanche",
+          "reading": {
+            "observedAt": "2026-12-14",
+            "scope": "Avalanche",
+            "source": "getMinDelay() read-only re-verification (r229)",
+            "value": 0
+          },
+          "subject": "timelock delay on Avalanche"
+        },
+        {
+          "assertedVerdict": "kontradiksi",
+          "claim": {
+            "date": "2026-12-14",
+            "quote": "No single key can replace a contract's code",
+            "source": "https://maxy.co/docs/upgrades-and-roles"
+          },
+          "claimed": {
+            "comparator": "at-least",
+            "unit": "threshold",
+            "value": 2
+          },
+          "id": "multisig-threshold",
+          "reading": {
+            "observedAt": "2026-12-14",
+            "scope": "Base, Arbitrum, Robinhood Chain, BNB Chain, Avalanche",
+            "source": "Safe getThreshold()/getOwners() read-only (r229): 1-of-1 on all five chains",
+            "value": 1
+          },
+          "subject": "governance Safe threshold, all five chains"
+        }
+      ],
+      "program": "Maxy",
+      "source": "docs/maxy-governance-r229.md"
+    },
+    "prom": {
+      "asOf": "2026-12-16",
+      "claims": [
+        {
+          "assertedVerdict": "tidak-ada-klaim",
+          "claim": null,
+          "claimed": null,
+          "id": "timelock-configuration",
+          "noClaimSearch": {
+            "result": "no official multisig/timelock claim exists to contradict",
+            "searchedAt": "2026-12-16",
+            "sources": [
+              "PROM official docs/site searched for a multisig/timelock claim (r252/r253)",
+              "docs/prom-recon-r252.md",
+              "docs/prom-audit-r253.md"
+            ]
+          },
+          "reading": {
+            "observedAt": "2026-12-16",
+            "scope": "Ethereum L1 timelock",
+            "source": "public RPC reads + deployment-block RoleGranted logs (r253): single EOA 0x423545f72645811e49af907436bfbf0bc4a9a4c2 holds TIMELOCK_ADMIN+PROPOSER+CANCELLER+EXECUTOR",
+            "value": 3600
+          },
+          "subject": "L1 timelock delay and role holders"
+        }
+      ],
+      "program": "PROM",
+      "source": "docs/prom-audit-r253.md"
+    }
+  }
+}
