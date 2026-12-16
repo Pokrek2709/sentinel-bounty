@@ -1,3 +1,7 @@
+## r269 — Rust residual 65 -> 61 (16 Dec 2026)
+
+Gap-closure r266-r271, local lab only. precise-number-widening: `PreciseNumber::new(ident)` with typed u128-or-narrower parameter always Some, fail-closed twins pinned. Residual 65 -> 61, recall 43/43, FP 12. Doc `docs/rust-residual-r269.md`.
+
 ## r268 — Caller-guard proof, FP stays 12 honestly (16 Dec 2026)
 
 Gap-closure r266-r271, local lab only. `src/verification/caller-guard-proof.js`: protected only when every enumerated caller length-guards every parallel array. Aave recorded shape not-protected, `params.interestRateModes` unguarded (no length check in fetched tree; shorter panics atomically, longer truncates — the detector class), FP 12 unchanged, recall 43/43. Doc `docs/caller-guard-proof-r268.md`.

@@ -132,3 +132,37 @@ test('rust detectors r237: attribute spans exempt every rust-* detector', () => 
     assert.equal(inAttr.findings.length, 0, name);
   }
 });
+
+test('rust-unwrap-expect r269: PreciseNumber widening from typed parameter is exempt', () => {
+  const fromU64 = [
+    'impl From<u64> for Number {',
+    '    fn from(value: u64) -> Self {',
+    '        let pn = PreciseNumber::new(value.into()).unwrap();',
+    '        Number(pn.value.0)',
+    '    }',
+    '}',
+  ].join('\n');
+  assert.equal(unwrapCount(fromU64), 0);
+  const fromRatio = [
+    'pub fn from_ratio(num: u128, den: u128) -> Self {',
+    '    let num = PreciseNumber::new(num).unwrap();',
+    '    let den = PreciseNumber::new(den).unwrap();',
+    '}',
+  ].join('\n');
+  assert.equal(unwrapCount(fromRatio), 0);
+});
+
+test('rust-unwrap-expect r269: PreciseNumber dangerous twins still fire', () => {
+  // Parameter typed wider than u128.
+  assert.equal(unwrapCount(
+    'pub fn f(value: U256) {\n    let pn = PreciseNumber::new(value).unwrap();\n}'), 1);
+  // Shadowed by a let before the unwrap.
+  assert.equal(unwrapCount(
+    'pub fn f(value: u128) {\n    let value = compute();\n    let pn = PreciseNumber::new(value).unwrap();\n}'), 1);
+  // Expression argument, not a plain identifier.
+  assert.equal(unwrapCount(
+    'pub fn f(value: u128) {\n    let pn = PreciseNumber::new(value + 1).unwrap();\n}'), 1);
+  // Identifier is not a typed parameter of the enclosing function.
+  assert.equal(unwrapCount(
+    'pub fn f(other: u128) {\n    let pn = PreciseNumber::new(value).unwrap();\n}'), 1);
+});

@@ -143,6 +143,13 @@ const { rustAttributeSpans, matchInAttribute, rustTestLines } = require('./rust-
 //               compile-time constant path, so the result cannot
 //               depend on input. Variables, calls, expressions,
 //               and float constructors still fire.
+//   precise-number-widening (round 269)
+//               PreciseNumber::new(ident) / new(ident.into()) where
+//               ident is an enclosing-function parameter typed
+//               u128 or narrower: spl-math scales by 1e12 into a
+//               U256, and u128::MAX * 1e12 fits U256, so the
+//               Option is always Some. Untyped/shadowed/expression
+//               arguments still fire.
 //   size-of-try-to-vec
 //               x.try_to_vec().unwrap().len() (or .expect(..)):
 //               the Anchor/borsh size idiom — serializing an
@@ -169,6 +176,8 @@ const DECIMAL_WIDENING_RECEIVER = new RegExp(
   String.raw`\bDecimal::from_(?:i64|u64|i32|u32|i16|u16|i8|u8)\s*${NESTED_ARGS}\s*$`);
 const CONST_CONSTRUCTOR_RECEIVER =
   /::from_(?:u128|i128|u64|i64|u32|i32|u16|i16|u8|i8|usize|isize)\s*\(\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Z][A-Z0-9_]{1,}\s*\)\s*$/;
+const PRECISE_NUMBER_RECEIVER =
+  /\bPreciseNumber::new\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*\.\s*into\s*\(\s*\))?\s*\)\s*$/;
 const TRY_TO_VEC_RECEIVER = /\.try_to_vec\(\)\s*$/;
 const SIZE_OF_SUFFIX = new RegExp(
   String.raw`^\.(?:unwrap\(\)|expect\s*${NESTED_ARGS})\s*\.len\(\)`);
@@ -239,6 +248,41 @@ function earlyReturnGuard(lines, index, linePrefix, functionSpans) {
   return !resetRe.test(between);
 }
 
+// PreciseNumber widening (round 269): the argument identifier must
+// be a parameter of the enclosing function typed u128 or narrower,
+// with no shadowing `let` of the same name before the unwrap.
+function preciseNumberWidening(lines, index, prefix, functionSpans, linePrefix) {
+  const m = PRECISE_NUMBER_RECEIVER.exec(prefix);
+  if (!m) return false;
+  const ident = m[1];
+  const lineNumber = index + 1;
+  let fnStart = 0;
+  for (const span of functionSpans) {
+    if (lineNumber >= span.start && lineNumber <= span.end && span.start > fnStart) {
+      fnStart = span.start;
+    }
+  }
+  if (fnStart === 0) return false;
+  const scope = lines.slice(fnStart - 1, index + 1).join('\n');
+  const paramRe = new RegExp(
+    String.raw`\b${escapeRegExp(ident)}\s*:\s*(?:u128|u64|u32|u16|u8|usize)\b`);
+  if (!paramRe.test(scope)) return false;
+  const shadowRe = new RegExp(
+    String.raw`\blet\s+(?:mut\s+)?${escapeRegExp(ident)}\b`);
+  // Only lines before the unwrap: `let num = PreciseNumber::new(num)`
+  // shadows on the same line but its RHS still reads the parameter.
+  const before = lines.slice(fnStart - 1, index).join('\n');
+  if (shadowRe.test(before)) return false;
+  // Same-line shadow before the receiver (`let v = f(); new(v)`)
+  // also voids the parameter type; the `let x =` of the unwrap
+  // statement itself is after this point in linePrefix terms only
+  // when it binds a different name, so test the text before the
+  // PreciseNumber::new( receiver.
+  const recvAt = (linePrefix || '').lastIndexOf('PreciseNumber::new');
+  const head = recvAt >= 0 ? linePrefix.slice(0, recvAt) : '';
+  return !shadowRe.test(head.replace(/\blet\s+(?:mut\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*$/, ''));
+}
+
 function unwrapExemption(lines, index, matchIndex, attributeSpans, testLines, functionSpans, rest) {
   const lineNumber = index + 1;
   if (matchInAttribute(attributeSpans, lineNumber, matchIndex)) return 'attribute';
@@ -250,6 +294,9 @@ function unwrapExemption(lines, index, matchIndex, attributeSpans, testLines, fu
   if (LITERAL_RECEIVER.test(prefix)) return 'literal';
   if (DECIMAL_WIDENING_RECEIVER.test(prefix)) return 'decimal-widening';
   if (CONST_CONSTRUCTOR_RECEIVER.test(prefix)) return 'const-constructor';
+  if (preciseNumberWidening(lines, index, prefix, functionSpans, lines[index].slice(0, matchIndex))) {
+    return 'precise-number-widening';
+  }
   if (typeof rest === 'string' && TRY_TO_VEC_RECEIVER.test(prefix)
     && SIZE_OF_SUFFIX.test(rest)) return 'size-of-try-to-vec';
   const linePrefix = lines[index].slice(0, matchIndex);
