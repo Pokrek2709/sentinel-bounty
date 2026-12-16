@@ -1,3 +1,7 @@
+## r274 — MAXXING active hunting, blocked on user sign-in (16 Dec 2026)
+
+User explicit risk decision 23:02 WIB. Rules re-verified: safe harbour good-faith, own accounts/apps only, no heavy scanning. Unauthenticated boundary tested manually (5 requests): openapi Data API v1.2.0 42 paths, JWKS EdDSA x2, tokens no key 401 API_KEY_REQUIRED, fake app id 401 API_KEY_INVALID, nonexistent app usage 404. Own-account hunting blocked: developer app registration requires Google or MAXXING wallet sign-in in live browser (no API/email registration documented); exact two-app test-mode browser specification recorded. No candidate/draft/email/submit. Doc `docs/maxxing-hunting-r274.md`. Recall 43/43, FP 12.
+
 ## r273 — MAXXING audit, public source, no submit (16 Dec 2026)
 
 Program verified live at developers.maxxing.ad/security (Critical 5,000-25,000 USDC, safe harbour explicit, own-account testing only, no heavy automated scanning). Public source maxxingdotad/maxxing-wallet main 1697d1e, 203 files/28,119 lines, manual review frame/consent/permissions/vault/transport/server/webhooks clean. Home-app no-screen signing killed as candidate: stated trust point in SELF-CUSTODY, known limit. API/web production recon only. Honestly empty, no email/submit. Doc `docs/maxxing-audit-r273.md`. Recall 43/43, FP 12.
