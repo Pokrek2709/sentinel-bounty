@@ -337,3 +337,205 @@ test('parallel-array-length: registered in getDetector and language gate (round 
   assert.equal(wrong.skipped, 1);
   assert.equal(wrong.findings.length, 0);
 });
+
+// --- round 257: cross-file library validator guard ---
+
+const LIB_HEAD = '// SPDX-License-Identifier: MIT\npragma solidity ^0.8.0;\n';
+const VALIDATOR = `${LIB_HEAD}library ValidationLogic {
+  function validateFlashloan(address[] memory assets, uint256[] memory amounts) internal pure {
+    require(assets.length == amounts.length);
+  }
+}`;
+const FLASH_MAIN = (call) => `${LIB_HEAD}import {ValidationLogic} from './ValidationLogic.sol';
+contract FlashLoanLogic {
+  struct Params { address[] assets; uint256[] amounts; uint256[] modes; }
+  function executeFlashLoan(Params memory params) external {
+    ${call}
+    uint256[] memory premiums = new uint256[](params.assets.length);
+    for (uint256 i = 0; i < params.assets.length; ++i) {
+      premiums[i] = params.amounts[i] + params.modes[i] + uint256(uint160(params.assets[i]));
+    }
+  }
+}`;
+
+function runBundle(content, files, filename = 'aave/FlashLoanLogic.sol') {
+  const result = detect({ content, filename, language: 'solidity', files, ...IDS });
+  assert.equal(result.skipped, 0, result.errors.join('; '));
+  return result.findings;
+}
+
+function bundleWith(libContent, mainContent) {
+  return [
+    { filename: 'aave/FlashLoanLogic.sol', content: mainContent },
+    { filename: 'aave/ValidationLogic.sol', content: libContent },
+  ];
+}
+
+test('parallel-array-length: cross-file library validator proves its pair, remainder stays flagged (round 257)', () => {
+  const main = FLASH_MAIN('ValidationLogic.validateFlashloan(params.assets, params.amounts);');
+  // The Aave shape: assets == amounts is proven
+  // cross-file, modes is checked nowhere, so the
+  // finding stands but narrows to modes alone.
+  const partial = runBundle(main, bundleWith(VALIDATOR, main));
+  assert.equal(partial.length, 1);
+  assert.match(partial[0].description, /within params\.modes —/);
+  assert.doesNotMatch(partial[0].description, /within params\.amounts/);
+  // Without the bundle the same site is unproven for
+  // both amounts and modes.
+  const bare = runBundle(main, undefined);
+  assert.equal(bare.length, 1);
+  assert.match(bare[0].description, /within params\.amounts, params\.modes/);
+  // A validator covering the whole group exempts.
+  const fullLib = `${LIB_HEAD}library ValidationLogic {
+    function validateFlashloan(address[] memory assets, uint256[] memory amounts, uint256[] memory modes) internal pure {
+      require(assets.length == amounts.length && amounts.length == modes.length);
+    }
+  }`;
+  const fullMain = FLASH_MAIN(
+    'ValidationLogic.validateFlashloan(params.assets, params.amounts, params.modes);',
+  );
+  assert.equal(runBundle(fullMain, bundleWith(fullLib, fullMain)).length, 0);
+  // Bool validator consumed by require, and a nested
+  // same-library check helper inside the validator.
+  const boolLib = `${LIB_HEAD}library ValidationLogic {
+    function validateFlashloan(address[] memory assets, uint256[] memory amounts, uint256[] memory modes) internal pure returns (bool) {
+      return assets.length == amounts.length && amounts.length == modes.length;
+    }
+  }`;
+  const boolMain = FLASH_MAIN(
+    'require(ValidationLogic.validateFlashloan(params.assets, params.amounts, params.modes));',
+  );
+  assert.equal(runBundle(boolMain, bundleWith(boolLib, boolMain)).length, 0);
+  const nestedLib = `${LIB_HEAD}library ValidationLogic {
+    function validateFlashloan(address[] memory assets, uint256[] memory amounts, uint256[] memory modes) internal pure {
+      _checkPair(assets, amounts);
+      require(amounts.length == modes.length);
+    }
+    function _checkPair(address[] memory a, uint256[] memory b) internal pure {
+      require(a.length == b.length);
+    }
+  }`;
+  assert.equal(runBundle(fullMain, bundleWith(nestedLib, fullMain)).length, 0);
+  // Same-file library in a separate contract resolves
+  // through the single-file index, no bundle needed.
+  const sameFile = `${LIB_HEAD}library ValidationLogic {
+    function validateFlashloan(address[] memory assets, uint256[] memory amounts, uint256[] memory modes) internal pure {
+      require(assets.length == amounts.length && amounts.length == modes.length);
+    }
+  }
+  contract FlashLoanLogic {
+    struct Params { address[] assets; uint256[] amounts; uint256[] modes; }
+    function executeFlashLoan(Params memory params) external {
+      ValidationLogic.validateFlashloan(params.assets, params.amounts, params.modes);
+      for (uint256 i = 0; i < params.assets.length; ++i) {
+        params.amounts[i] += params.modes[i];
+      }
+    }
+  }`;
+  assert.equal(run(sameFile).length, 0);
+});
+
+test('parallel-array-length: cross-file dangerous twins stay flagged (round 257)', () => {
+  const main = FLASH_MAIN('ValidationLogic.validateFlashloan(params.assets, params.amounts);');
+  const flagged = (findings) => {
+    assert.equal(findings.length, 1);
+    assert.match(findings[0].description, /within params\.amounts, params\.modes/);
+  };
+  // Validator file absent from the bundle.
+  flagged(runBundle(main, [{ filename: 'aave/FlashLoanLogic.sol', content: main }]));
+  // Validator present at a path the import does not
+  // resolve to.
+  flagged(runBundle(main, [
+    { filename: 'aave/FlashLoanLogic.sol', content: main },
+    { filename: 'elsewhere/ValidationLogic.sol', content: VALIDATOR },
+  ]));
+  // Empty validator body, name notwithstanding.
+  flagged(runBundle(main, bundleWith(
+    VALIDATOR.replace('require(assets.length == amounts.length);', ''), main,
+  )));
+  // Validator checks the wrong pair.
+  flagged(runBundle(main, bundleWith(
+    VALIDATOR.replace('assets.length == amounts.length', 'assets.length == assets.length'), main,
+  )));
+  // Public library function: delegatecall to deployed
+  // code the bundle cannot prove.
+  flagged(runBundle(main, bundleWith(VALIDATOR.replace('internal pure', 'public pure'), main)));
+  // Modifier on the validator may skip its body.
+  flagged(runBundle(main, bundleWith(
+    VALIDATOR
+      .replace('library ValidationLogic {', 'library ValidationLogic {\n  modifier onlyX() { _; }')
+      .replace('internal pure {', 'internal pure onlyX {'),
+    main,
+  )));
+  // Assembly in the validator may rewrite a length.
+  flagged(runBundle(main, bundleWith(
+    VALIDATOR.replace(
+      'require(assets.length == amounts.length);',
+      'require(assets.length == amounts.length); assembly { }',
+    ),
+    main,
+  )));
+  // Possible early return before the check.
+  flagged(runBundle(main, bundleWith(
+    VALIDATOR.replace('require(', 'if (assets.length == 0) return; require('), main,
+  )));
+  // Possible early return inside a nested check helper
+  // of the validator: strictness propagates.
+  const nestedEarlyReturn = `${LIB_HEAD}library ValidationLogic {
+    function validateFlashloan(address[] memory assets, uint256[] memory amounts) internal pure {
+      _checkPair(assets, amounts);
+    }
+    function _checkPair(address[] memory a, uint256[] memory b) internal pure {
+      if (a.length == 0) return;
+      require(a.length == b.length);
+    }
+  }`;
+  flagged(runBundle(main, bundleWith(nestedEarlyReturn, main)));
+  // Overloads ambiguous at the called arity: the
+  // collapsed body may not be the one that runs.
+  const overloaded = `${LIB_HEAD}library ValidationLogic {
+    function validateFlashloan(address[] memory assets, uint256[] memory amounts) internal pure {
+      require(assets.length == amounts.length);
+    }
+    function validateFlashloan(uint256[] memory amounts, address[] memory assets) internal pure {}
+  }`;
+  flagged(runBundle(main, bundleWith(overloaded, main)));
+  // A contract, not a library: qualified call is an
+  // external call, not an inlined proof.
+  flagged(runBundle(main, bundleWith(VALIDATOR.replace('library', 'contract'), main)));
+  // Two side-effect imports defining the same library
+  // name: ambiguous, resolves to nothing.
+  const ambiguousMain = main.replace(
+    "import {ValidationLogic} from './ValidationLogic.sol';",
+    "import './ValidationLogic.sol';\nimport './OtherValidationLogic.sol';",
+  );
+  flagged(runBundle(ambiguousMain, [
+    { filename: 'aave/FlashLoanLogic.sol', content: ambiguousMain },
+    { filename: 'aave/ValidationLogic.sol', content: VALIDATOR },
+    { filename: 'aave/OtherValidationLogic.sol', content: VALIDATOR },
+  ]));
+  // Qualifier shadowed by a parameter is a call on
+  // that parameter, not on the library.
+  const shadowed = FLASH_MAIN('ValidationLogic.validateFlashloan(params.assets, params.amounts);')
+    .replace('Params memory params', 'Params memory params, address ValidationLogic');
+  flagged(runBundle(shadowed, bundleWith(VALIDATOR, shadowed)));
+  // Discarded bool validator result.
+  const boolLib = `${LIB_HEAD}library ValidationLogic {
+    function validateFlashloan(address[] memory assets, uint256[] memory amounts) internal pure returns (bool) {
+      return assets.length == amounts.length;
+    }
+  }`;
+  flagged(runBundle(main, bundleWith(boolLib, main)));
+  // Validator called after the loop does not dominate.
+  const lateMain = `${LIB_HEAD}import {ValidationLogic} from './ValidationLogic.sol';
+  contract FlashLoanLogic {
+    struct Params { address[] assets; uint256[] amounts; uint256[] modes; }
+    function executeFlashLoan(Params memory params) external {
+      for (uint256 i = 0; i < params.assets.length; ++i) {
+        params.amounts[i] += params.modes[i];
+      }
+      ValidationLogic.validateFlashloan(params.assets, params.amounts);
+    }
+  }`;
+  flagged(runBundle(lateMain, bundleWith(VALIDATOR, lateMain)));
+});

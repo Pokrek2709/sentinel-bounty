@@ -162,6 +162,28 @@ test('sol-file-index: resolveQualifiedCall resolves Lib.fn(...) through imports'
   assert.equal(index.resolveQualifiedCall('a/A.sol', 'Nope', 'max'), null);
 });
 
+test('sol-file-index: resolveQualifiedCall with argc fails closed on ambiguous overloads (round 257)', () => {
+  const index = buildFileIndex([
+    { file: 'a/A.sol', content: 'import {Math} from "./Math.sol"; contract A {}' },
+    {
+      file: 'a/Math.sol',
+      content: 'library Math {'
+        + ' function max(uint256 a, uint256 b) internal pure returns (uint256) { return a; }'
+        + ' function max(address a, address b) internal pure returns (address) { return a; }'
+        + ' function min(uint256 a) internal pure returns (uint256) { return a; } }',
+    },
+  ]);
+  // Unique at its arity resolves; ambiguous at its
+  // arity and wrong arity resolve to null, while the
+  // legacy no-argc lookup keeps its collapsed answer.
+  assert.equal(index.resolveQualifiedCall('a/A.sol', 'Math', 'min', 1).fn.name, 'min');
+  assert.equal(index.resolveQualifiedCall('a/A.sol', 'Math', 'max', 2), null);
+  assert.equal(index.resolveQualifiedCall('a/A.sol', 'Math', 'min', 2), null);
+  assert.equal(index.resolveQualifiedCall('a/A.sol', 'Math', 'max').fn.name, 'max');
+  // The record keeps every overload for such consumers.
+  assert.equal(index.getContract('a/Math.sol', 'Math').functions.length, 3);
+});
+
 // --- round 200: file-level constants --------------------------------------
 
 test('sol-file-index: resolveFileConstant follows named imports (round 200)', () => {

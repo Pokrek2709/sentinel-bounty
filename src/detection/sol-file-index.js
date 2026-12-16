@@ -166,6 +166,13 @@ function contractRecord(name, kind, bases, functions, stateVars, file, modifiers
     kind,
     bases: [...(bases || [])],
     functionsByName: new Map((functions || []).map((fn) => [fn.name, fn])),
+    // Every function node, overloads included (round
+    // 257): functionsByName collapses overloads to the
+    // last definition, so a consumer proving a fact
+    // from a callee body (the parallel-array-length
+    // cross-file check helper) needs the full list to
+    // fail closed when name + arity is ambiguous.
+    functions: [...(functions || [])],
     // Modifier definitions by name (round 202): the
     // unchecked-ERC20 detector's revert proof must enter
     // the modifiers on a token's transfer implementation
@@ -684,12 +691,27 @@ function buildFileIndex(files, options) {
     },
     // Resolve a qualified library call `Lib.fn(...)`: the
     // qualifier names a library visible from `fromFile`.
-    resolveQualifiedCall(fromFile, qualifierName, methodName) {
+    // With `argc` (round 257), the overload must be
+    // unique at that arity: functionsByName collapses
+    // overloads, so proving a fact from the collapsed
+    // body could prove it from the wrong definition —
+    // ambiguous name + arity resolves to null instead.
+    // Without `argc` the legacy collapsed lookup stands.
+    resolveQualifiedCall(fromFile, qualifierName, methodName, argc) {
       if (typeof fromFile !== 'string' || typeof qualifierName !== 'string'
         || typeof methodName !== 'string') return null;
       const resolved = resolveSymbol(fromFile, lastSegment(qualifierName));
       if (!resolved || resolved.contract.kind !== 'library') return null;
-      const fn = resolved.contract.functionsByName.get(methodName);
+      let fn;
+      if (Number.isInteger(argc)) {
+        const candidates = (resolved.contract.functions || [])
+          .filter((candidate) => candidate.name === methodName
+            && (candidate.params || []).length === argc);
+        if (candidates.length !== 1) return null;
+        [fn] = candidates;
+      } else {
+        fn = resolved.contract.functionsByName.get(methodName);
+      }
       if (!fn || !fn.body) return null;
       return calleeShape(fn, resolved.contract, resolved.file, 'library-qualified');
     },

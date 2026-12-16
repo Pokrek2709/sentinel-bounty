@@ -90,6 +90,16 @@ Proven from the body, never from a name or comment:
   relation and consumed by `require` / `if`. An empty
   `_checkLengths`, a discarded bool result, and a
   helper called with the wrong pair stay flagged.
+  Since round 257 the same proof works cross-file for
+  a qualified library validator `Lib.validate(a, b)`
+  resolved through the record's file bundle to an
+  internal/private library function (see
+  `docs/cross-file-guard-r257.md`): missing file,
+  ambiguous import or overload, public/external
+  library function, modifier or assembly on the
+  validator, possible early return before its check,
+  and partial-group coverage all stay flagged for the
+  unproven remainder.
 
 Dangerous twins are pinned in
 `tests/solidity-parallel-array-length.test.js`
@@ -106,10 +116,16 @@ commits — and whether that is a finding or acceptable
 input handling is the reviewer's call; the Across
 case is worse because the lengths were committed in a
 Merkle leaf before execution. Cross-file checks are
-not modelled (single-file analysis): a library
-validator in a sibling file does not exempt, and
-neither does a same-length modifier, whose invocation
-arguments are not in the subset AST. Assembly in a
+modelled since round 257 only as qualified library
+validators over the record bundle (above); a
+`using for` receiver call, a cross-file loop helper,
+and a same-length modifier — whose invocation
+arguments are not in the subset AST — do not exempt.
+The same-contract bool-helper model accumulates
+return-false guard facts without intersecting early
+return-true paths (EthenaMinting `verifyRoute` is
+exempt through it; its bypass branch is excluded by a
+caller enum check this detector does not model). Assembly in a
 function makes that function unmodelled and never
 flagged. State arrays maintained in lockstep by
 paired pushes elsewhere are not proven equal.
@@ -151,3 +167,17 @@ dynamic.
   round 241, no new failures. Kill switch
   `active: false`. Nothing live, emailed, submitted,
   or posted.
+
+## Measurement (round 257)
+
+- Cross-file library-validator guard built (above);
+  FP **12 → 12** under the round-201 sweep definition,
+  finding_ids identical. The Aave site narrows from
+  uncovered `params.amounts, params.interestRateModes`
+  to `params.interestRateModes` only —
+  `ValidationLogic.validateFlashloan` proves
+  assets == amounts in the bundle, and
+  `interestRateModes` is checked nowhere in the
+  fetched tree, so the finding stands rather than
+  being exempted blindly. Recall **43/43**
+  re-measured. Detail: `docs/cross-file-guard-r257.md`.

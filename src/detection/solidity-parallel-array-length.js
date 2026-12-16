@@ -44,10 +44,16 @@
 //      Facts come only from dominating positions:
 //      require / assert conjunctions, if-revert /
 //      if-return / if-break / if-continue guards, the
-//      containing branch of an if, a same-contract
-//      check helper whose own body requires the length
-//      relation (void) or returns it (bool, consumed
-//      by require / if), derived arrays
+//      containing branch of an if, a check helper whose
+//      own body requires the length relation (void) or
+//      returns it (bool, consumed by require / if) —
+//      same-contract, or cross-file (round 257) a
+//      qualified library call `Lib.validate(a, b)`
+//      resolved through the record's file bundle
+//      (`record.files`, the round-190/201 pattern the
+//      unchecked-ERC20 detector uses since round 202)
+//      to an internal/private library function whose
+//      body proves the relation — derived arrays
 //      (new T[](a.length), two arrays built from the
 //      same length expression, a plain alias), fixed
 //      state arrays, and a min(...) / ternary-min loop
@@ -77,8 +83,32 @@
 // dangerous-twin test. Modifier invocation arguments
 // are not in the subset AST, so a same-length modifier
 // cannot be proven to bind the right arrays and does
-// not exempt. One finding per entry function and loop
-// site.
+// not exempt. The cross-file form (round 257) is
+// narrower still: the qualifier must resolve through
+// the importing file's own imports to exactly one
+// library in the bundle, the function must be
+// internal/private (inlined — a public/external
+// library function is a delegatecall to deployed code
+// this bundle cannot prove), unique at its arity
+// (overloads are not collapsed), and its body must
+// prove the relation on every path that returns to
+// the caller: a modifier on the helper (it may skip
+// the body), assembly anywhere in it, or a possible
+// early return before the check all void the
+// cross-file proof (the same-contract helper model
+// keeps its round-242 semantics, early-return
+// intersection included as a documented limit),
+// as do a missing bundle file, an unresolved or
+// ambiguous import, and a validator that checks only
+// part of the group (the unchecked remainder stays
+// flagged — the Aave FlashLoanLogic shape, where
+// ValidationLogic.validateFlashloan proves
+// assets == amounts cross-file but interestRateModes
+// is checked nowhere). A `using for` receiver call
+// (`a.validate(b)`) is not modelled. Cross-file loop
+// helpers are not evaluated either: the bundle can
+// only suppress findings, never add one. One finding
+// per entry function and loop site.
 'use strict';
 
 const parseSolidity = require('./sol-parser.js');
@@ -90,6 +120,7 @@ const {
 } = require('./taint-engine.js');
 const { normalizeRawFinding } = require('./normalized-record.js');
 const { walkExpression, renderExpression, callName } = require('./sol-guards.js');
+const { fileIndexForRecord } = require('./sol-file-index.js');
 
 const DETECTOR_NAME = 'solidity-parallel-array-length';
 const SOL_LANGUAGES = new Set(['solidity', 'sol']);
@@ -357,44 +388,125 @@ function addTestRelations(test, positive, env, ctx) {
   }
 }
 
-// Relations a same-contract check helper proves about
-// the caller's argument paths, or null. Void helper:
-// top-level require / if-revert facts before any
-// parameter reassignment or return. Bool helper: the
-// returned test's facts. Name alone proves nothing.
-function checkHelperRelations(call, env, ctx) {
+// Resolve a check-helper call to { callee, helperCtx,
+// crossFile }, or null. Two forms prove anything:
+// a bare same-contract call, and (round 257) a
+// qualified library call `Lib.validate(a, b)` resolved
+// through the bundle index from the caller's file —
+// exactly one library definition, internal/private
+// (inlined; public/external library code is deployed
+// bytecode the bundle cannot prove), unique at its
+// arity. Everything else — a missing bundle file, an
+// unresolved or ambiguous import, an external contract
+// call, a `using for` receiver call — is null.
+function resolveCheckHelper(call, ctx, env) {
   const name = callName(call);
-  if (!name || BUILTIN_CALLS.has(name)) return null;
-  if (!call.callee || call.callee.type !== 'Identifier') return null;
-  const callee = resolveCallee(ctx, name, (call.arguments || []).length);
-  if (!callee || !callee.body || ctx.checkStack.has(callee)) return null;
+  if (!name || BUILTIN_CALLS.has(name) || !call.callee) return null;
+  const argc = (call.arguments || []).length;
+  if (call.callee.type === 'Identifier') {
+    const callee = resolveCallee(ctx, name, argc);
+    if (!callee || !callee.body) return null;
+    // Strictness (the all-paths early-return rule)
+    // propagates into nested helpers of a cross-file
+    // validator: a nested check that may return early
+    // proves no more than the validator itself would.
+    return { callee, helperCtx: ctx, crossFile: false, strict: !!ctx.strictCheck };
+  }
+  if (call.callee.type === 'MemberExpression' && !call.callee.computed
+    && call.callee.object && call.callee.object.type === 'Identifier'
+    && ctx.index && typeof ctx.file === 'string') {
+    const qualifier = call.callee.object.name;
+    // A qualifier shadowed by a caller variable is a
+    // call on that variable, not on the library.
+    if (ctx.stateRoots.has(qualifier)) return null;
+    if (env && env.knownRoots && env.knownRoots.has(qualifier)) return null;
+    const shape = ctx.index.resolveQualifiedCall(ctx.file, qualifier, name, argc);
+    if (!shape || !shape.fn || !shape.fn.body || !shape.record) return null;
+    if (shape.fn.visibility !== 'internal' && shape.fn.visibility !== 'private') return null;
+    return { callee: shape.fn, helperCtx: ctxForRecord(shape, ctx), crossFile: true, strict: true };
+  }
+  return null;
+}
+
+// A statement that may return to the caller without
+// running what follows it. Inside a check helper that
+// voids every later fact (and its own guard fact: the
+// returning path proves neither side) — unlike an
+// if-revert guard, whose exiting path never reaches
+// the caller's loop.
+function mayReturn(statement) {
+  let found = false;
+  walkExpression(statement, (node) => {
+    if (node.type === 'ReturnStatement') found = true;
+  });
+  return found;
+}
+
+function hasAssembly(fn) {
+  let found = false;
+  walkExpression(fn.body, (node) => {
+    if (node.type === 'AssemblyStatement') found = true;
+  });
+  return found;
+}
+
+// Relations a check helper proves about the caller's
+// argument paths, or null. Void helper: top-level
+// require / if-revert facts before any parameter
+// reassignment, possible early return, or return.
+// Bool helper: the returned test's facts. A modifier
+// on the helper (it may skip the body entirely) or
+// assembly anywhere in it (it may rewrite a memory
+// array's length word after the check) voids the
+// proof. Name alone proves nothing.
+function checkHelperRelations(call, env, ctx) {
+  const target = resolveCheckHelper(call, ctx, env);
+  if (!target) return null;
+  const { callee, helperCtx, crossFile, strict } = target;
+  if (ctx.checkStack.has(callee)) return null;
+  if ((callee.modifiers || []).length > 0) return null;
+  if (hasAssembly(callee)) return null;
   ctx.checkStack.add(callee);
   try {
-    const helperEnv = freshEnv(ctx);
+    const helperEnv = freshEnv(helperCtx);
     const paramNames = new Set((callee.params || []).map((p) => p.name).filter(Boolean));
+    helperEnv.knownRoots = new Set([...paramNames, ...helperCtx.stateRoots]);
     let returned = null;
     for (const statement of callee.body.body || []) {
       if (statement.type === 'ReturnStatement') {
         if (statement.argument) {
           const returnEnv = cloneEnv(helperEnv);
-          addTestRelations(statement.argument, true, returnEnv, ctx);
+          addTestRelations(statement.argument, true, returnEnv, helperCtx);
           returned = returnEnv.relations;
         }
         break;
       }
+      // A possible early return bypasses every later
+      // check on a path that still reaches the caller.
+      // Cross-file proof (round 257) stops here. The
+      // same-contract model keeps its round-242
+      // semantics — return-false guard facts accumulate
+      // without intersecting early return-true paths —
+      // a documented limit: tightening it in isolation
+      // flags EthenaMinting.verifyRoute, whose
+      // return-true bypass branch the caller excludes
+      // by an enum check this detector does not model
+      // (measured FP 12 -> 13), so the all-paths model
+      // belongs with caller-context facts, not here.
+      if (strict && mayReturn(statement)) break;
       if (reassignsAny(statement, paramNames)) break;
       if (statement.type === 'ExpressionStatement' && statement.expression
         && statement.expression.type === 'CallExpression') {
         const innerName = callName(statement.expression);
         if (innerName === 'require' || innerName === 'assert') {
-          addTestRelations((statement.expression.arguments || [])[0], true, helperEnv, ctx);
+          addTestRelations((statement.expression.arguments || [])[0], true, helperEnv, helperCtx);
           continue;
         }
-        const nested = checkHelperRelations(statement.expression, helperEnv, ctx);
+        const nested = checkHelperRelations(statement.expression, helperEnv, helperCtx);
         if (nested) for (const edge of nested) helperEnv.relations.add(edge);
       }
       if (statement.type === 'IfStatement' && branchExits(statement.consequent)) {
-        addTestRelations(statement.test, false, helperEnv, ctx);
+        addTestRelations(statement.test, false, helperEnv, helperCtx);
       }
     }
     const proven = returned && returned.size > 0 ? returned : helperEnv.relations;
@@ -403,7 +515,7 @@ function checkHelperRelations(call, env, ctx) {
     const mapped = new Set();
     for (const edge of proven) {
       const [from, to] = edge.split('>');
-      const mapNode = (node) => mapHelperNode(node, callee, call, env, ctx);
+      const mapNode = (node) => mapHelperNode(node, callee, call, env, ctx, crossFile);
       const mappedFrom = mapNode(from);
       const mappedTo = mapNode(to);
       if (mappedFrom && mappedTo && mappedFrom !== mappedTo) mapped.add(`${mappedFrom}>${mappedTo}`);
@@ -414,14 +526,18 @@ function checkHelperRelations(call, env, ctx) {
   }
 }
 
-function mapHelperNode(node, callee, call, env, ctx) {
+function mapHelperNode(node, callee, call, env, ctx, crossFile) {
   const base = baseNode(node);
   const offset = node === base ? 0 : (node.endsWith('+1') ? 1 : -1);
   if (base.startsWith('len:')) {
     const path = base.slice(4);
     const root = pathRoot(path);
     const paramIndex = (callee.params || []).findIndex((p) => p.name === root);
-    if (paramIndex === -1) return node; // state path, unchanged
+    // Same-contract state path, unchanged. Cross-file
+    // it is the library's own path, never a caller
+    // fact — mapping it by name would let a library
+    // constant impersonate a caller array.
+    if (paramIndex === -1) return crossFile ? null : node;
     const arg = (call.arguments || [])[paramIndex];
     const argPath = arg ? arrayPath(arg) : null;
     if (!argPath) return null;
@@ -436,6 +552,12 @@ function mapHelperNode(node, callee, call, env, ctx) {
     const classified = arg ? classifyOperand(arg, env, ctx) : null;
     if (!classified || !classified.node) return null;
     return offsetNode(classified.node, offset);
+  }
+  // const: nodes are universal; expr: nodes are
+  // helper-local renders and must not collide with a
+  // caller expression of the same text.
+  if (crossFile && base.startsWith('expr:')) {
+    return offsetNode(`expr:${callee.name}.${base.slice(5)}`, offset);
   }
   return node;
 }
@@ -486,6 +608,7 @@ function cloneEnv(env) {
     arrayAlias: new Map(env.arrayAlias),
     lengthAlias: new Map(env.lengthAlias),
     minAlias: new Map(env.minAlias),
+    knownRoots: env.knownRoots,
   };
 }
 
@@ -608,8 +731,58 @@ function bindLocal(name, value, env, ctx) {
 // --- per-function walk ---------------------------------------------------
 
 function resolveCallee(ctx, name, argc) {
-  const candidates = ctx.functionsByName.get(name) || [];
-  return candidates.find((fn) => (fn.params || []).length === argc) || null;
+  const candidates = (ctx.functionsByName.get(name) || [])
+    .filter((fn) => (fn.params || []).length === argc);
+  // Ambiguous overloads at one arity prove nothing:
+  // the body that would be read may not be the body
+  // that runs (round 257, same rule cross-file).
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+// State shape of one contract from its state-variable
+// nodes: roots, mapping roots, fixed-size arrays.
+function stateShape(stateVars) {
+  const stateRoots = new Set();
+  const mappingRoots = new Set();
+  const fixedStateArrays = new Map();
+  for (const stateVar of stateVars || []) {
+    if (!stateVar.name) continue;
+    stateRoots.add(stateVar.name);
+    const typeText = stateVar.typeText || '';
+    if (typeText.includes('mapping')) mappingRoots.add(stateVar.name);
+    const fixed = /\[(\d+)\]\s*$/.exec(typeText);
+    if (fixed && !typeText.includes('[]')) fixedStateArrays.set(stateVar.name, Number(fixed[1]));
+  }
+  return { stateRoots, mappingRoots, fixedStateArrays };
+}
+
+function functionsByNameOf(functions) {
+  const byName = new Map();
+  for (const fn of functions || []) {
+    if (!fn.name) continue;
+    if (!byName.has(fn.name)) byName.set(fn.name, []);
+    byName.get(fn.name).push(fn);
+  }
+  return byName;
+}
+
+// The analysis context for a library resolved through
+// the bundle index (round 257): its own functions (for
+// nested bare calls), its own state shape, and its own
+// file (for nested qualified calls through ITS
+// imports), sharing the caller's index and check stack
+// so recursion terminates across files too.
+function ctxForRecord(shape, callerCtx) {
+  const record = shape.record;
+  return {
+    contract: null,
+    functionsByName: functionsByNameOf(record.functions),
+    ...stateShape(record.stateVarNodes),
+    checkStack: callerCtx.checkStack,
+    index: callerCtx.index,
+    file: shape.file,
+    strictCheck: true,
+  };
 }
 
 function isEntryFunction(fn) {
@@ -711,14 +884,15 @@ function walkStatement(statement, env, ctx, fnCtx, collect) {
           if (path) invalidatePath(path, env);
         }
         scanCalls(expression, env, ctx, fnCtx);
-        // Bare void check-helper call: its proven facts
-        // hold from here on. A discarded bool result
-        // proves nothing and is not added.
-        if (expression.callee && expression.callee.type === 'Identifier'
-          && !BUILTIN_CALLS.has(name)) {
-          const callee = resolveCallee(ctx, name, (expression.arguments || []).length);
-          const returnsBool = callee && (callee.returnParams || []).some((p) => p.type === 'bool');
-          if (callee && !returnsBool) {
+        // Bare void check-helper call — same-contract or
+        // qualified library (round 257): its proven
+        // facts hold from here on. A discarded bool
+        // result proves nothing and is not added.
+        if (expression.callee && !BUILTIN_CALLS.has(name)) {
+          const target = resolveCheckHelper(expression, ctx, env);
+          const returnsBool = target
+            && (target.callee.returnParams || []).some((p) => p.type === 'bool');
+          if (target && !returnsBool) {
             const proven = checkHelperRelations(expression, env, ctx);
             if (proven) for (const edge of proven) env.relations.add(edge);
           }
@@ -943,7 +1117,11 @@ function analyzeFunction(fn, ctx) {
     }
   });
   if (hasAssembly) return fnCtx; // unmodelled, never flagged
-  walkBlock(fn.body.body || [], freshEnv(ctx), ctx, fnCtx, null);
+  const env = freshEnv(ctx);
+  // Round 257: a qualifier shadowed by a parameter,
+  // local, or state variable is not the library.
+  env.knownRoots = fnCtx.knownRoots;
+  walkBlock(fn.body.body || [], env, ctx, fnCtx, null);
   return fnCtx;
 }
 
@@ -1028,31 +1206,22 @@ function evaluateSite(site, mapPath, mapNode, outerRelations) {
 
 // --- contract analysis ---------------------------------------------------
 
-function analyzeContract(contract) {
+function analyzeContract(contract, shared) {
   const functions = (contract.functions || []).filter((fn) => fn.body && fn.name);
-  const functionsByName = new Map();
-  for (const fn of functions) {
-    if (!functionsByName.has(fn.name)) functionsByName.set(fn.name, []);
-    functionsByName.get(fn.name).push(fn);
-  }
-  const stateRoots = new Set();
-  const mappingRoots = new Set();
-  const fixedStateArrays = new Map();
-  for (const stateVar of contract.stateVars || []) {
-    if (!stateVar.name) continue;
-    stateRoots.add(stateVar.name);
-    const typeText = stateVar.typeText || '';
-    if (typeText.includes('mapping')) mappingRoots.add(stateVar.name);
-    const fixed = /\[(\d+)\]\s*$/.exec(typeText);
-    if (fixed && !typeText.includes('[]')) fixedStateArrays.set(stateVar.name, Number(fixed[1]));
-  }
+  const { stateRoots, mappingRoots, fixedStateArrays } = stateShape(contract.stateVars);
   const ctx = {
     contract,
-    functionsByName,
+    functionsByName: functionsByNameOf(functions),
     stateRoots,
     mappingRoots,
     fixedStateArrays,
     checkStack: new Set(),
+    // Round 257: the bundle index + this file's name,
+    // for resolving qualified library check helpers.
+    // Absent on a bare analyzeSolidity call — every
+    // cross-file proof then fails closed.
+    index: shared ? shared.index : null,
+    file: shared ? shared.file : null,
   };
   const analyzed = new Map();
   for (const fn of functions) analyzed.set(fn, analyzeFunction(fn, ctx));
@@ -1137,11 +1306,11 @@ function analyzeContract(contract) {
   return findings;
 }
 
-function analyzeSolidity(source) {
+function analyzeSolidity(source, shared) {
   const program = parseSolidity(source);
   const contracts = program.body.filter((node) => node.type === 'ContractDefinition');
   const findings = [];
-  for (const contract of contracts) findings.push(...analyzeContract(contract));
+  for (const contract of contracts) findings.push(...analyzeContract(contract, shared));
   return findings;
 }
 
@@ -1162,7 +1331,17 @@ function scanRecord(record) {
   }
   let rawFindings;
   try {
-    rawFindings = analyzeSolidity(record.content);
+    // Round 257: consume the record's file bundle
+    // (record.files, else the record's own content as
+    // a single-file index — the round-190/202 pattern)
+    // so a qualified library validator in a sibling
+    // file can prove its length guard. No bundle, no
+    // proof: resolution fails closed and the record
+    // analyzes exactly as before.
+    const index = fileIndexForRecord(record);
+    const file = typeof record.filename === 'string' && record.filename !== ''
+      ? record.filename : 'record.sol';
+    rawFindings = analyzeSolidity(record.content, { index, file });
   } catch (error) {
     if (error instanceof SolParseError) {
       throw new Error(`${DETECTOR_NAME}: failed to parse content as Solidity: ${error.message}`);
