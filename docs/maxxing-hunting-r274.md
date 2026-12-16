@@ -70,6 +70,33 @@ verification are not needed and must not be done.
    muhammadfaizalazmi@gmail.com, never send without separate
    user word.
 
-Verdict r274: unauthenticated API boundary clean on tested
-checks; own-account surface not yet assessed, blocked on user
-sign-in step above. No candidate, draft, email, or submit.
+Interim verdict before sign-in: unauthenticated API boundary
+clean on tested checks; own-account surface pending the user
+sign-in step above.
+
+## Completion — own-account browser session (16 Dec 2026, 23:11 WIB)
+
+The user signed in with Google themselves in the live browser.
+Two test-mode apps owned by the user were created, each listing
+only `http://localhost:3000` as website:
+
+- `sentinel-r274-a` — `app_3f1d9235b033a5ea0ea5`
+- `sentinel-r274-b` — `app_64066c15c495a847a6b8`
+
+No server secret was created or displayed. Manual own-account
+checks, no funds/trades/gas/heavy scanning:
+
+- Tokens for app A: 2 requests, both 502 `UPSTREAM_UNAVAILABLE`.
+- Chains for app A: 200.
+- Webhook for app A: created and listed (1 endpoint).
+- Sibling check from app B: webhook list 0; DELETE of app A's
+  webhook resource from app B returned 404.
+- Unregistered Origin: rejected with `ORIGIN_NOT_ALLOWED`.
+- Usage for app A: 7 calls, 2 errors.
+- Cleanup: webhook deleted (200); final webhook list 0.
+
+Verdict r274 (final): sibling isolation and Origin allowlist
+held on these checks. The tokens endpoint failing upstream
+(502 `UPSTREAM_UNAVAILABLE`, twice) is an availability
+candidate at low/info only, not a confirmed security finding.
+No email or submit.
