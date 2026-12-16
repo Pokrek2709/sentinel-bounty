@@ -1,3 +1,7 @@
+## r264 — Wormhole NTT audit, no submit (16 Dec 2026)
+
+User-authorised local audit without submit/login/deposit (explicit approval 16 Dec 2026 18:23 WIB to process the NTT repo with Sentinel detectors). Pins EVM v2.0.0+evm `c636cc15`, Solana v2.1.0+solana `4148bae7` (v3 tags out of scope wording). EVM sweep 34 files, 850 invocations, 1 finding false positive (performGovernance gated by guardian-quorum VAA + anti-replay); Solana parse 44 files, 220 invocations, 10 findings, none an authority/accounting break. Manual review: lock/burn balance-delta accounting, rate-limit queue/consume/refill, transceiver VAA + peer + replay checks, Solana redeem constraints and token-authority PDA. Duplicate-check: Cyfrin/Cantina/OtterSec/Neodyme public audits cover NTT. Honestly empty; no candidate, no PoC, no draft, nothing sent. Doc: `docs-archive/wormhole-ntt-audit-r264.md`. Recall 43/43, FP 12.
+
 
 ## r263 — Wormhole remainder audit, no submit (16 Dec 2026)
 
