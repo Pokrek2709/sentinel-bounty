@@ -352,3 +352,15 @@ Retrospective Bullpen/WhiteBIT/Flexa documents from recorded
 14–16 Dec 2026 data only all recommend tetap-watchlist with
 different blocker profiles (`docs/examples/risk-decision-*-r290.md`).
 The document authorizes nothing; the user's word does.
+
+## 13. Round-298 deployment-first gate (lab)
+
+Before any dynamic lab audit (r225/r260/r271 shapes), the lab
+service must be proven alive and a baseline recorded
+(`evaluateDeploymentFirstGate` / `probeLabService`,
+`docs/deployment-first-gate-r298.md`): fresh probe with expected
+status and marker, baseline after the probe with at least one
+2xx entry, lab environment and loopback/in-process service only.
+A dead service is a no-go, never a control holding. This gate
+covers the local lab only; live hunting still needs §11 plus the
+user's word.
