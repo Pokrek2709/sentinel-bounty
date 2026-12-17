@@ -50,6 +50,13 @@
 //   Only `confirmed` can pass the gate as a whole; the others
 //   are honest terminal states, recorded as such.
 //
+// Evidence receipt (round 299, mandatory for a confirmed claim):
+// this gate judges the draft text; src/analysis/evidence-receipt.js
+// judges the evidence files behind it (observation IDs + SHA-256,
+// recomputed host-side). A "confirmed" claim must pass
+// validatePreDraftGateWithReceipt — draft + receipt — not this
+// gate alone.
+//
 // Pure functions, zero I/O, zero network.
 'use strict';
 
