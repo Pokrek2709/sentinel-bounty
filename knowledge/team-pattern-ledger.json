@@ -1,0 +1,137 @@
+{
+  "entries": [
+    {
+      "area": "governance",
+      "bug_class": "governance-config",
+      "check": "Read timelock getMinDelay and Safe threshold/owners per chain and judge them against the dated docs claim (claim-vs-live r255, governance enumeration r254) before trusting any governance statement; a claim on one chain does not cover the others.",
+      "confidence": "confirmed",
+      "evidence": "r223 governance discrepancy; r229 readings pinned in docs/governance-enumeration-r254.md and docs/claim-vs-live-r255.md (Maxy kontradiksi)",
+      "first_seen": "r223",
+      "impact": "high",
+      "last_seen": "r229",
+      "observation": "Documented 48-hour (172800s) timelock and multisig/no-single-key governance contradicted by live readings: timelock delay 0 on BNB Chain and Avalanche, governance Safe threshold 1 (1-of-1, single owner) on all five chains.",
+      "occurrences": 2,
+      "pattern_kind": "config-vs-claim",
+      "program": "maxy",
+      "tags": [
+        "timelock",
+        "multisig",
+        "docs-claim"
+      ]
+    },
+    {
+      "area": "sdk",
+      "bug_class": "sdk-surface",
+      "check": "Audit the SDK/client library as a first-class surface (mandatory checklist r286), not as integration glue: request construction, signing defaults, error handling and retry paths get the same pass as contracts.",
+      "confidence": "confirmed",
+      "evidence": "r230 SDK audit; docs/surface-completeness-r286.md retrospective (SDK 5 of 12 reports)",
+      "first_seen": "r230",
+      "impact": "high",
+      "last_seen": "r230",
+      "observation": "The SDK/client surface produced 5 of the 12 submitted Maxy reports (3 High, 2 Low) in the r230 local SDK audit; a contracts-only reading would have walked past the richest surface on the target.",
+      "occurrences": 5,
+      "pattern_kind": "sloppy-area",
+      "program": "maxy",
+      "tags": [
+        "sdk",
+        "surface"
+      ]
+    },
+    {
+      "area": "prior-audit",
+      "bug_class": "duplicate-audit",
+      "check": "Before drafting, read the prior audit PDFs and full-text search contract/function/file/lines (duplicate check r256, pre-draft gate r237); same lines with an opposite auditor conclusion is a duplicate that kills the draft, not a distinction.",
+      "confidence": "confirmed",
+      "evidence": "r234 draft, r235 gap closure; docs/audit-duplicate-check-r256.md fixture (Exponent duplicate, Certora L-02)",
+      "first_seen": "r234",
+      "impact": "medium",
+      "last_seen": "r235",
+      "observation": "The r234 draft claimed a Medium accounting defect while listing the prior audit reports unread; at r235 the PDFs were read and Certora L-02 (Jun 2025) covered the exact ensure_trackers seeding lines (yield_token_position.rs:134-144) with the opposite conclusion, and the scenario proved unreachable. Draft became do-not-submit.",
+      "occurrences": 1,
+      "pattern_kind": "shallow-audit",
+      "program": "exponent",
+      "tags": [
+        "prior-audit",
+        "duplicate",
+        "pre-draft"
+      ]
+    },
+    {
+      "area": "consumer-registration",
+      "bug_class": "missing-code-check",
+      "check": "Every registration that stores a callback/consumer address needs an extcodesize/code.length check, or a fulfillment path that cannot lock funds when the target has no code; check sibling registrations for the same class.",
+      "confidence": "confirmed",
+      "evidence": "r192 Chainlink VRF v2.5 audit F1, local Foundry PoC; corpus label chainlink-f1-eoa-consumer (docs/corpus-v1.md, r204)",
+      "first_seen": "r192",
+      "impact": "low",
+      "last_seen": "r204",
+      "observation": "F1 (Low): addConsumer accepted an EOA consumer with no callback-target code check; fulfillment reverts for an address with no code and the subscription funds lock (CWE-754).",
+      "occurrences": 1,
+      "pattern_kind": "escaped-bug-class",
+      "program": "chainlink",
+      "tags": [
+        "vrf",
+        "eoa",
+        "callback"
+      ]
+    },
+    {
+      "area": "direct-funding",
+      "bug_class": "missing-code-check",
+      "check": "Every payer/consumer entry point that assumes a contract caller needs the code check or a refund/unlock path for EOAs; when the class is found once, sweep all sibling entries before drafting.",
+      "confidence": "confirmed",
+      "evidence": "r192 Chainlink VRF v2.5 audit F2, local Foundry PoC; corpus label chainlink-f2-eoa-direct-funding (docs/corpus-v1.md, r204)",
+      "first_seen": "r192",
+      "impact": "medium",
+      "last_seen": "r204",
+      "observation": "F2 (Medium): onTokenTransfer accepted direct funding from an EOA payer with no code check; the wrapper fee locked with no refund path (CWE-754). Same class as F1, sibling entry point.",
+      "occurrences": 1,
+      "pattern_kind": "escaped-bug-class",
+      "program": "chainlink",
+      "tags": [
+        "vrf",
+        "eoa",
+        "funding"
+      ]
+    },
+    {
+      "area": "feed-pricing",
+      "bug_class": "oracle-zero-answer",
+      "check": "A feed answer used as a divisor needs a dominating > 0 check; >= 0 does not exclude zero. Trace answer value flow from latestRoundData to every division site.",
+      "confidence": "confirmed",
+      "evidence": "r192 Chainlink VRF v2.5 audit F3, local Foundry PoC; corpus label chainlink-f3-zero-link-price (docs/corpus-v1.md, r204)",
+      "first_seen": "r192",
+      "impact": "low",
+      "last_seen": "r204",
+      "observation": "F3 (Low): a LINK feed answer of 0 passed the >= 0 check in _getFeedData and reached division in wrapper pricing, panicking instead of failing cleanly (CWE-369).",
+      "occurrences": 1,
+      "pattern_kind": "escaped-bug-class",
+      "program": "chainlink",
+      "tags": [
+        "vrf",
+        "oracle",
+        "division"
+      ]
+    },
+    {
+      "area": "feed-timestamp",
+      "bug_class": "oracle-staleness-underflow",
+      "check": "Staleness arithmetic needs a not-in-the-future check on updatedAt before subtracting from block.timestamp; test feed edge inputs (zero answer, future timestamp, stale round) as a set.",
+      "confidence": "confirmed",
+      "evidence": "r192 Chainlink VRF v2.5 audit F4, local Foundry PoC; corpus label chainlink-f4-future-feed-timestamp (docs/corpus-v1.md, r204)",
+      "first_seen": "r192",
+      "impact": "info",
+      "last_seen": "r204",
+      "observation": "F4 (Informational): a future feed updatedAt underflowed the staleness subtraction block.timestamp - updatedAt in the coordinator _getFeedData (CWE-191).",
+      "occurrences": 1,
+      "pattern_kind": "escaped-bug-class",
+      "program": "chainlink",
+      "tags": [
+        "vrf",
+        "oracle",
+        "timestamp"
+      ]
+    }
+  ],
+  "schema_version": 1
+}
