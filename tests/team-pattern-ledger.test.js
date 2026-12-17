@@ -38,12 +38,12 @@ function runCli(args, expectFail = false) {
   }
 }
 
-test('seed parses: 7 entries over maxy/exponent/chainlink, all four kinds represented', () => {
+test('seed parses: 8 entries over maxy/exponent/chainlink/polyester (r291 entry appended), all four kinds represented', () => {
   const ledger = seed();
-  assert.equal(ledger.entries.length, 7);
+  assert.equal(ledger.entries.length, 8);
   assert.deepEqual(
     [...new Set(ledger.entries.map((e) => e.program))].sort(),
-    ['chainlink', 'exponent', 'maxy'],
+    ['chainlink', 'exponent', 'maxy', 'polyester'],
   );
   assert.deepEqual(
     [...new Set(ledger.entries.map((e) => e.pattern_kind))].sort(),
@@ -101,9 +101,9 @@ test('query unknown program: empty with the not-clean note, kind/area/tag narrow
   assert.equal(none.total, 0);
   assert.match(none.note, /not evidence the team is clean/);
   const kind = queryLedger(ledger, { patternKind: 'shallow-audit' });
-  assert.equal(kind.total, 1);
-  assert.equal(kind.results[0].program, 'exponent');
-  assert.match(kind.results[0].observation, /Certora L-02/);
+  assert.equal(kind.total, 2);
+  assert.deepEqual(kind.results.map((x) => x.program).sort(), ['exponent', 'polyester']);
+  assert.match(kind.results.find((x) => x.program === 'exponent').observation, /Certora L-02/);
   const tag = queryLedger(ledger, { tag: 'oracle' });
   assert.equal(tag.total, 2);
   assert.throws(() => queryLedger(ledger, { patternKind: 'vibes' }), /pattern_kind must be/);
@@ -120,8 +120,8 @@ test('add new entry: appended once and found by query; input ledger not mutated'
   };
   const r = addEntry(ledger, entry);
   assert.equal(r.action, 'added');
-  assert.equal(r.ledger.entries.length, 8);
-  assert.equal(ledger.entries.length, 7, 'input ledger unchanged');
+  assert.equal(r.ledger.entries.length, 9);
+  assert.equal(ledger.entries.length, 8, 'input ledger unchanged');
   assert.equal(queryLedger(r.ledger, { program: 'rysk' }).total, 1);
 });
 
@@ -135,7 +135,7 @@ test('dedupe: same entry again (case/whitespace variant) is a duplicate no-op, o
   };
   const r = addEntry(ledger, again);
   assert.equal(r.action, 'duplicate');
-  assert.equal(r.ledger.entries.length, 7);
+  assert.equal(r.ledger.entries.length, 8);
   const stored = r.ledger.entries.find((e) => e.id === original.id);
   assert.equal(stored.occurrences, original.occurrences);
   assert.equal(stored.evidence, original.evidence);
@@ -150,7 +150,7 @@ test('merge: same observation with a new evidence pin stays one entry, pins comb
     last_seen: 'r287',
   });
   assert.equal(r.action, 'merged');
-  assert.equal(r.ledger.entries.length, 7);
+  assert.equal(r.ledger.entries.length, 8);
   const stored = r.ledger.entries.find((e) => e.id === original.id);
   assert.match(stored.evidence, /Certora L-02/);
   assert.match(stored.evidence, /CLI run r287/);
@@ -167,7 +167,7 @@ test('conflict: different observation/check on same identity is declared and not
   });
   assert.equal(r.action, 'conflict');
   assert.deepEqual(r.conflicts.map((c) => c.field), ['observation', 'check']);
-  assert.equal(r.ledger.entries.length, 7);
+  assert.equal(r.ledger.entries.length, 8);
   const stored = r.ledger.entries.find((e) => e.id === original.id);
   assert.equal(stored.observation, original.observation, 'old record stands');
 });
@@ -182,7 +182,7 @@ test('conflict resolution: explicit supersede replaces, first_seen preserved, co
   }, { supersede: true });
   assert.equal(r.action, 'superseded');
   assert.equal(r.conflicts.length, 1);
-  assert.equal(r.ledger.entries.length, 7);
+  assert.equal(r.ledger.entries.length, 8);
   const stored = r.ledger.entries.find((e) => e.id === original.id);
   assert.match(stored.observation, /now match/);
   assert.equal(stored.first_seen, original.first_seen);
@@ -242,8 +242,8 @@ test('CLI: query seed markdown, validate, template', () => {
   assert.match(md, /sdk-surface/);
   const validated = JSON.parse(runCli(['--validate']).stdout);
   assert.deepEqual(validated, {
-    ledger: SEED_PATH, valid: true, entries: 7,
-    programs: ['chainlink', 'exponent', 'maxy'],
+    ledger: SEED_PATH, valid: true, entries: 8,
+    programs: ['chainlink', 'exponent', 'maxy', 'polyester'],
   });
   assert.match(runCli(['--template']).stdout, /Pola tim \(r287\)/);
   const bad = runCli(['--kind', 'vibes'], true);
@@ -267,20 +267,20 @@ test('CLI write path: dry-run changes nothing, duplicate no-op, conflict exit 1 
   const dry = JSON.parse(runCli(['--ledger', ledgerPath, '--add', entryPath]).stdout);
   assert.equal(dry.action, 'added');
   assert.equal(dry.written, false);
-  assert.equal(parseLedger(fs.readFileSync(ledgerPath, 'utf8')).entries.length, 7);
+  assert.equal(parseLedger(fs.readFileSync(ledgerPath, 'utf8')).entries.length, 8);
 
   const written = JSON.parse(
     runCli(['--ledger', ledgerPath, '--add', entryPath, '--write']).stdout,
   );
   assert.equal(written.written, true);
-  assert.equal(parseLedger(fs.readFileSync(ledgerPath, 'utf8')).entries.length, 8);
+  assert.equal(parseLedger(fs.readFileSync(ledgerPath, 'utf8')).entries.length, 9);
 
   const dup = JSON.parse(
     runCli(['--ledger', ledgerPath, '--add', entryPath, '--write']).stdout,
   );
   assert.equal(dup.action, 'duplicate');
   assert.equal(dup.written, false);
-  assert.equal(parseLedger(fs.readFileSync(ledgerPath, 'utf8')).entries.length, 8);
+  assert.equal(parseLedger(fs.readFileSync(ledgerPath, 'utf8')).entries.length, 9);
 
   fs.writeFileSync(entryPath, JSON.stringify({
     ...entry, observation: 'Everything was read in full.',
