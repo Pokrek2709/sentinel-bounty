@@ -1,0 +1,532 @@
+{
+ "_note": "Synthetic fixtures shaped like the named programs' rule postures from round docs; quotes are fixture wording, NOT verbatim program text. now=2026-12-17T06:00:00.000Z",
+ "now": "2026-12-17T06:00:00.000Z",
+ "cases": {
+  "hookdeck-like": {
+   "program": "hookdeck-like (fixture shaped on r239/r246 explicit-rules program)",
+   "rules": {
+    "scope": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: in-scope assets are listed; anything not listed is out of scope",
+     "source": "fixture program page, rules section"
+    },
+    "own-accounts": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: test only with accounts you own; do not access other users' data",
+     "source": "fixture program page, rules section"
+    },
+    "rate-limit": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: keep automated traffic under 60 requests per minute",
+     "source": "fixture program page, rules section",
+     "statedMaxRequestsPerMinute": 60
+    },
+    "scanner-dos": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: no denial-of-service or load testing; manual testing only",
+     "source": "fixture program page, rules section"
+    },
+    "safe-harbor": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: good-faith research within these rules will not be pursued legally",
+     "source": "fixture program page, rules section"
+    },
+    "automated-ai": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: automated tools and AI assistance are permitted within the rate limit",
+     "source": "fixture program page, rules section"
+    }
+   },
+   "plannedMethod": {
+    "automated": true,
+    "aiAssisted": true,
+    "scanner": false,
+    "dos": false,
+    "loadTesting": false,
+    "thirdPartyAccounts": false,
+    "thirdPartyData": false
+   },
+   "scopeAssets": [
+    "api.fixture.example",
+    "dashboard.fixture.example"
+   ],
+   "scopeVerifiedAt": "2026-12-17T05:30:00.000Z",
+   "outOfScopeChecked": true,
+   "enrollments": [
+    {
+     "account": "own-a",
+     "enrolled": true,
+     "ownAccount": true,
+     "confirmedAt": "2026-12-17T05:30:00.000Z"
+    },
+    {
+     "account": "own-b",
+     "enrolled": true,
+     "ownAccount": true,
+     "confirmedAt": "2026-12-17T05:30:00.000Z"
+    }
+   ],
+   "rateBudget": {
+    "maxRequestsPerMinute": 30
+   },
+   "stopConditions": [
+    "third-party-data",
+    "instability",
+    "scope-ambiguity"
+   ],
+   "stopAction": "halt requests immediately, preserve redacted evidence, report to user before any further request",
+   "siblingLedger": {
+    "seedId": "idor-object-read",
+    "expectedIds": [
+     "idor-object-update",
+     "idor-object-delete",
+     "idor-list-filter"
+    ],
+    "entries": [
+     {
+      "id": "idor-object-update",
+      "relation": "sibling-endpoint"
+     },
+     {
+      "id": "idor-object-delete",
+      "relation": "sibling-endpoint"
+     },
+     {
+      "id": "idor-list-filter",
+      "relation": "variant-class"
+     }
+    ]
+   },
+   "blackoutCheckedAt": "2026-12-17T05:30:00.000Z",
+   "blackoutWindows": [],
+   "killSwitchActive": false,
+   "userWord": true
+  },
+  "ticko-like": {
+   "program": "ticko-like (fixture shaped on explicit-rules testnet program)",
+   "rules": {
+    "scope": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: in-scope assets are listed; anything not listed is out of scope",
+     "source": "fixture program page, rules section"
+    },
+    "own-accounts": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: test only with accounts you own; do not access other users' data",
+     "source": "fixture program page, rules section"
+    },
+    "rate-limit": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: keep automated traffic under 60 requests per minute",
+     "source": "fixture program page, rules section",
+     "statedMaxRequestsPerMinute": 60
+    },
+    "scanner-dos": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: no denial-of-service or load testing; manual testing only",
+     "source": "fixture program page, rules section"
+    },
+    "safe-harbor": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: good-faith research within these rules will not be pursued legally",
+     "source": "fixture program page, rules section"
+    },
+    "automated-ai": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: automated tools and AI assistance are permitted within the rate limit",
+     "source": "fixture program page, rules section"
+    }
+   },
+   "plannedMethod": {
+    "automated": true,
+    "aiAssisted": true,
+    "scanner": false,
+    "dos": false,
+    "loadTesting": false,
+    "thirdPartyAccounts": false,
+    "thirdPartyData": false
+   },
+   "scopeAssets": [
+    "api.fixture.example",
+    "dashboard.fixture.example"
+   ],
+   "scopeVerifiedAt": "2026-12-17T05:30:00.000Z",
+   "outOfScopeChecked": true,
+   "enrollments": [
+    {
+     "account": "own-a",
+     "enrolled": true,
+     "ownAccount": true,
+     "confirmedAt": "2026-12-17T05:30:00.000Z"
+    },
+    {
+     "account": "own-b",
+     "enrolled": true,
+     "ownAccount": true,
+     "confirmedAt": "2026-12-17T05:30:00.000Z"
+    }
+   ],
+   "rateBudget": {
+    "maxRequestsPerMinute": 30
+   },
+   "stopConditions": [
+    "third-party-data",
+    "instability",
+    "scope-ambiguity"
+   ],
+   "stopAction": "halt requests immediately, preserve redacted evidence, report to user before any further request",
+   "siblingLedger": {
+    "seedId": "idor-object-read",
+    "expectedIds": [
+     "idor-object-update",
+     "idor-object-delete",
+     "idor-list-filter"
+    ],
+    "entries": [
+     {
+      "id": "idor-object-update",
+      "relation": "sibling-endpoint"
+     },
+     {
+      "id": "idor-object-delete",
+      "relation": "sibling-endpoint"
+     },
+     {
+      "id": "idor-list-filter",
+      "relation": "variant-class"
+     }
+    ]
+   },
+   "blackoutCheckedAt": "2026-12-17T05:30:00.000Z",
+   "blackoutWindows": [],
+   "killSwitchActive": false,
+   "userWord": true
+  },
+  "maxxing-like": {
+   "program": "maxxing-like (fixture shaped on explicit-rules program, r274)",
+   "rules": {
+    "scope": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: in-scope assets are listed; anything not listed is out of scope",
+     "source": "fixture program page, rules section"
+    },
+    "own-accounts": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: test only with accounts you own; do not access other users' data",
+     "source": "fixture program page, rules section"
+    },
+    "rate-limit": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: manual pace expected; no burst tooling",
+     "source": "fixture program page, rules section"
+    },
+    "scanner-dos": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: no denial-of-service or load testing; manual testing only",
+     "source": "fixture program page, rules section"
+    },
+    "safe-harbor": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: good-faith research within these rules will not be pursued legally",
+     "source": "fixture program page, rules section"
+    },
+    "automated-ai": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: automated tools and AI assistance are permitted within the rate limit",
+     "source": "fixture program page, rules section"
+    }
+   },
+   "plannedMethod": {
+    "automated": true,
+    "aiAssisted": true,
+    "scanner": false,
+    "dos": false,
+    "loadTesting": false,
+    "thirdPartyAccounts": false,
+    "thirdPartyData": false
+   },
+   "scopeAssets": [
+    "api.fixture.example",
+    "dashboard.fixture.example"
+   ],
+   "scopeVerifiedAt": "2026-12-17T05:30:00.000Z",
+   "outOfScopeChecked": true,
+   "enrollments": [
+    {
+     "account": "own-a",
+     "enrolled": true,
+     "ownAccount": true,
+     "confirmedAt": "2026-12-17T05:30:00.000Z"
+    },
+    {
+     "account": "own-b",
+     "enrolled": true,
+     "ownAccount": true,
+     "confirmedAt": "2026-12-17T05:30:00.000Z"
+    }
+   ],
+   "rateBudget": {
+    "manualPace": true
+   },
+   "stopConditions": [
+    "third-party-data",
+    "instability",
+    "scope-ambiguity"
+   ],
+   "stopAction": "halt requests immediately, preserve redacted evidence, report to user before any further request",
+   "siblingLedger": {
+    "seedId": "idor-object-read",
+    "expectedIds": [
+     "idor-object-update",
+     "idor-object-delete",
+     "idor-list-filter"
+    ],
+    "entries": [
+     {
+      "id": "idor-object-update",
+      "relation": "sibling-endpoint"
+     },
+     {
+      "id": "idor-object-delete",
+      "relation": "sibling-endpoint"
+     },
+     {
+      "id": "idor-list-filter",
+      "relation": "variant-class"
+     }
+    ]
+   },
+   "blackoutCheckedAt": "2026-12-17T05:30:00.000Z",
+   "blackoutWindows": [],
+   "killSwitchActive": false,
+   "userWord": true
+  },
+  "maxy-api-like": {
+   "program": "maxy-api-like (fixture shaped on parked Maxy active-API surface)",
+   "rules": {
+    "scope": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: in-scope assets are listed; anything not listed is out of scope",
+     "source": "fixture program page, rules section"
+    },
+    "own-accounts": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: test only with accounts you own; do not access other users' data",
+     "source": "fixture program page, rules section"
+    },
+    "rate-limit": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: keep automated traffic under 60 requests per minute",
+     "source": "fixture program page, rules section",
+     "statedMaxRequestsPerMinute": 60
+    },
+    "scanner-dos": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: no denial-of-service or load testing; manual testing only",
+     "source": "fixture program page, rules section"
+    },
+    "safe-harbor": {
+     "state": "unknown",
+     "readAt": "2026-12-17T05:30:00.000Z"
+    },
+    "automated-ai": {
+     "state": "unknown",
+     "readAt": "2026-12-17T05:30:00.000Z"
+    }
+   },
+   "plannedMethod": {
+    "automated": true,
+    "aiAssisted": true,
+    "scanner": false,
+    "dos": false,
+    "loadTesting": false,
+    "thirdPartyAccounts": false,
+    "thirdPartyData": false
+   },
+   "scopeAssets": [
+    "api.fixture.example",
+    "dashboard.fixture.example"
+   ],
+   "scopeVerifiedAt": "2026-12-17T05:30:00.000Z",
+   "outOfScopeChecked": true,
+   "enrollments": [
+    {
+     "account": "own-a",
+     "enrolled": true,
+     "ownAccount": true,
+     "confirmedAt": "2026-12-17T05:30:00.000Z"
+    },
+    {
+     "account": "own-b",
+     "enrolled": true,
+     "ownAccount": true,
+     "confirmedAt": "2026-12-17T05:30:00.000Z"
+    }
+   ],
+   "rateBudget": {
+    "maxRequestsPerMinute": 30
+   },
+   "stopConditions": [
+    "third-party-data",
+    "instability",
+    "scope-ambiguity"
+   ],
+   "stopAction": "halt requests immediately, preserve redacted evidence, report to user before any further request",
+   "siblingLedger": {
+    "seedId": "idor-object-read",
+    "expectedIds": [
+     "idor-object-update",
+     "idor-object-delete",
+     "idor-list-filter"
+    ],
+    "entries": [
+     {
+      "id": "idor-object-update",
+      "relation": "sibling-endpoint"
+     },
+     {
+      "id": "idor-object-delete",
+      "relation": "sibling-endpoint"
+     },
+     {
+      "id": "idor-list-filter",
+      "relation": "variant-class"
+     }
+    ]
+   },
+   "blackoutCheckedAt": "2026-12-17T05:30:00.000Z",
+   "blackoutWindows": [],
+   "killSwitchActive": false,
+   "userWord": true
+  },
+  "bullpen-like": {
+   "program": "bullpen-like (fixture shaped on watchlist production program)",
+   "rules": {
+    "scope": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: in-scope assets are listed; anything not listed is out of scope",
+     "source": "fixture program page, rules section"
+    },
+    "own-accounts": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: test only with accounts you own; do not access other users' data",
+     "source": "fixture program page, rules section"
+    },
+    "rate-limit": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: keep automated traffic under 60 requests per minute",
+     "source": "fixture program page, rules section",
+     "statedMaxRequestsPerMinute": 60
+    },
+    "scanner-dos": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: no denial-of-service or load testing; manual testing only",
+     "source": "fixture program page, rules section"
+    },
+    "safe-harbor": {
+     "state": "explicit-compliant",
+     "readAt": "2026-12-17T05:30:00.000Z",
+     "quote": "fixture wording: good-faith research within these rules will not be pursued legally",
+     "source": "fixture program page, rules section"
+    },
+    "automated-ai": {
+     "state": "unknown",
+     "readAt": "2026-12-17T05:30:00.000Z"
+    }
+   },
+   "plannedMethod": {
+    "automated": true,
+    "aiAssisted": true,
+    "scanner": false,
+    "dos": false,
+    "loadTesting": false,
+    "thirdPartyAccounts": false,
+    "thirdPartyData": false
+   },
+   "scopeAssets": [
+    "api.fixture.example",
+    "dashboard.fixture.example"
+   ],
+   "scopeVerifiedAt": "2026-12-17T05:30:00.000Z",
+   "outOfScopeChecked": true,
+   "enrollments": [
+    {
+     "account": "own-a",
+     "enrolled": true,
+     "ownAccount": true,
+     "confirmedAt": "2026-12-17T05:30:00.000Z",
+     "kycTier": 1
+    },
+    {
+     "account": "own-b",
+     "enrolled": true,
+     "ownAccount": true,
+     "confirmedAt": "2026-12-17T05:30:00.000Z",
+     "kycTier": 1
+    }
+   ],
+   "rateBudget": {
+    "maxRequestsPerMinute": 30
+   },
+   "stopConditions": [
+    "third-party-data",
+    "instability",
+    "scope-ambiguity"
+   ],
+   "stopAction": "halt requests immediately, preserve redacted evidence, report to user before any further request",
+   "siblingLedger": {
+    "seedId": "idor-object-read",
+    "expectedIds": [
+     "idor-object-update",
+     "idor-object-delete",
+     "idor-list-filter"
+    ],
+    "entries": [
+     {
+      "id": "idor-object-update",
+      "relation": "sibling-endpoint"
+     },
+     {
+      "id": "idor-object-delete",
+      "relation": "sibling-endpoint"
+     },
+     {
+      "id": "idor-list-filter",
+      "relation": "variant-class"
+     }
+    ]
+   },
+   "blackoutCheckedAt": "2026-12-17T05:30:00.000Z",
+   "blackoutWindows": [],
+   "killSwitchActive": false,
+   "userWord": true,
+   "requiredKycTier": 2
+  }
+ }
+}

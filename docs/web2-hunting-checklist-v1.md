@@ -309,3 +309,26 @@ the atomic voucher credit once). Every unit carries a
 3/3 + 0/3, XSS 2/2 + 0/2, race 2/2 + 0/2) — a mechanical lab
 metric for the checklist and validators, not field skill; the vm
 sandbox is not a browser and no live session is authorised by it.
+
+## 11. Round-288 verbatim-rules pre-flight gate
+
+§1/§9's gate recorded that safe-harbor and automated-tools
+wordings were written down; it could not distinguish a program
+that states the rule from one silent on it. The round-288 gate
+(`evaluateLiveHuntingPreflight`, `docs/live-hunting-preflight-r288.md`)
+verifies the written rules verbatim on six dimensions (scope,
+own-accounts, rate-limit, scanner-dos, safe-harbor,
+automated-ai): explicit-compliant needs the quote, a source pin,
+and a read within 24h; explicit-prohibits-plan is no-go by the
+program's own words; unknown — unwritten, unfound, unread — is
+rejected, never passed. Enroll/own-account confirmation
+(including a stated KYC tier), rate budget within the stated
+limit, explicit stop conditions with a stop action, and a
+sibling ledger planned before the first request join it, with
+the §9 session gate folded in and its booleans derived from the
+verbatim record. Hookdeck/Ticko/MAXXING-shaped explicit rules
+pass; Maxy-API-shaped (safe harbor + automated/AI unstated) and
+Bullpen-shaped (automated unstated, KYC tier unmet) postures are
+no-go with per-gate reasons. A grey program becomes huntable
+only when it states the rule or the user records an explicit
+risk decision against the no-go — silence never cures a gate.
