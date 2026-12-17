@@ -332,3 +332,23 @@ Bullpen-shaped (automated unstated, KYC tier unmet) postures are
 no-go with per-gate reasons. A grey program becomes huntable
 only when it states the rule or the user records an explicit
 risk decision against the no-go — silence never cures a gate.
+
+## 12. Round-290 risk-decision document
+
+§11's grey no-go becomes huntable only on an explicit user risk
+decision, and round 290 gives that decision its document shape
+(`generateRiskDecision`, `docs/risk-decision-r290.md`): provenance
+with source pins + recorded dates first, what the written rules
+permit verbatim (quote + pin; a recorded summary is a weaker
+class, never upgraded), what is grey/unwritten, consequences
+(ban, reward forfeit, legal, KYC — stated/possible/unknown),
+recorded opening conditions, the current §11 verdict embedded by
+running the gate (absent record = not-run, never assumed go), the
+three options with a fail-closed recommendation (buka only on
+all-verbatim + go + conditions met + no unknown consequence;
+skip on a written prohibition; unknown on missing data;
+tetap-watchlist otherwise), and the exact user reply phrases.
+Retrospective Bullpen/WhiteBIT/Flexa documents from recorded
+14–16 Dec 2026 data only all recommend tetap-watchlist with
+different blocker profiles (`docs/examples/risk-decision-*-r290.md`).
+The document authorizes nothing; the user's word does.

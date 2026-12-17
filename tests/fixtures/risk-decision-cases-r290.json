@@ -1,0 +1,1101 @@
+{
+ "_note": "Synthetic discriminative cases (explicit/grey/prohibits/incomplete, fixture wording) plus retrospective Bullpen/WhiteBIT/Flexa records built ONLY from data already recorded in repo/docs/memory (dated 2026-12-14/15/16); no target was fetched, logged into, or hunted for r290. Retrospective summaries are recorded summaries, NOT verbatim program quotes. now=2026-12-17T06:00:00.000Z",
+ "now": "2026-12-17T06:00:00.000Z",
+ "cases": {
+  "explicit-complete": {
+   "program": "Explicit Fixture",
+   "targetClass": "explicit-rules web2 (fixture)",
+   "asOf": "2026-12-17",
+   "dataSources": [
+    {
+     "pin": "fixture program page, rules section",
+     "date": "2026-12-17",
+     "note": "synthetic fixture, quotes are fixture wording"
+    }
+   ],
+   "reward": {
+    "summary": "P1 $1,500 / P2 $1,000 / P3 $500 (fixture)",
+    "pin": "fixture program page"
+   },
+   "plannedMethod": "manual + AI-assisted, akun sendiri, tanpa scanner/DoS",
+   "rules": {
+    "scope": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: scope rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "own-accounts": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: own-accounts rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "rate-limit": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: rate-limit rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "scanner-dos": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: scanner-dos rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "safe-harbor": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: safe-harbor rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "automated-ai": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: automated-ai rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    }
+   },
+   "consequences": {
+    "account-ban": {
+     "assessment": "stated",
+     "detail": "fixture: good-faith testing within the rules does not ban the account",
+     "pin": "fixture program page"
+    },
+    "reward-forfeit": {
+     "assessment": "stated",
+     "detail": "fixture: public disclosure before fix forfeits the reward",
+     "pin": "fixture program page"
+    },
+    "legal": {
+     "assessment": "stated",
+     "detail": "fixture: safe harbor stated for in-rules research",
+     "pin": "fixture program page"
+    },
+    "kyc": {
+     "assessment": "stated",
+     "detail": "fixture: no KYC required for payout under the stated threshold",
+     "pin": "fixture program page"
+    }
+   },
+   "openingConditions": [
+    {
+     "condition": "aturan eksplisit terverifikasi verbatim",
+     "status": "met",
+     "pin": "fixture record r290"
+    }
+   ],
+   "preflightRecord": {
+    "program": "Explicit Fixture",
+    "rules": {
+     "scope": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: scope rule stated",
+      "source": "fixture program page, rules section"
+     },
+     "own-accounts": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: own-accounts rule stated",
+      "source": "fixture program page, rules section"
+     },
+     "rate-limit": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: rate-limit rule stated",
+      "source": "fixture program page, rules section",
+      "statedMaxRequestsPerMinute": 60
+     },
+     "scanner-dos": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: scanner-dos rule stated",
+      "source": "fixture program page, rules section"
+     },
+     "safe-harbor": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: safe-harbor rule stated",
+      "source": "fixture program page, rules section"
+     },
+     "automated-ai": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: automated-ai rule stated",
+      "source": "fixture program page, rules section"
+     }
+    },
+    "plannedMethod": {
+     "automated": true,
+     "aiAssisted": true,
+     "scanner": false,
+     "dos": false,
+     "loadTesting": false,
+     "thirdPartyAccounts": false,
+     "thirdPartyData": false
+    },
+    "scopeAssets": [
+     "api.fixture.example",
+     "dashboard.fixture.example"
+    ],
+    "scopeVerifiedAt": "2026-12-17T05:30:00.000Z",
+    "outOfScopeChecked": true,
+    "enrollments": [
+     {
+      "account": "own-a",
+      "enrolled": true,
+      "ownAccount": true,
+      "confirmedAt": "2026-12-17T05:30:00.000Z"
+     },
+     {
+      "account": "own-b",
+      "enrolled": true,
+      "ownAccount": true,
+      "confirmedAt": "2026-12-17T05:30:00.000Z"
+     }
+    ],
+    "rateBudget": {
+     "maxRequestsPerMinute": 30
+    },
+    "stopConditions": [
+     "third-party-data",
+     "instability",
+     "scope-ambiguity"
+    ],
+    "stopAction": "halt requests immediately, preserve redacted evidence, report to user before any further request",
+    "siblingLedger": {
+     "seedId": "idor-object-read",
+     "expectedIds": [
+      "idor-object-update",
+      "idor-object-delete"
+     ],
+     "entries": [
+      {
+       "id": "idor-object-update",
+       "relation": "sibling-endpoint"
+      },
+      {
+       "id": "idor-object-delete",
+       "relation": "sibling-endpoint"
+      }
+     ]
+    },
+    "blackoutCheckedAt": "2026-12-17T05:30:00.000Z",
+    "blackoutWindows": [],
+    "killSwitchActive": false,
+    "userWord": true
+   }
+  },
+  "grey-automated-unknown": {
+   "program": "Grey Fixture",
+   "targetClass": "explicit-rules web2 (fixture)",
+   "asOf": "2026-12-17",
+   "dataSources": [
+    {
+     "pin": "fixture program page, rules section",
+     "date": "2026-12-17",
+     "note": "synthetic fixture, quotes are fixture wording"
+    }
+   ],
+   "reward": {
+    "summary": "P1 $1,500 / P2 $1,000 / P3 $500 (fixture)",
+    "pin": "fixture program page"
+   },
+   "plannedMethod": "manual + AI-assisted, akun sendiri, tanpa scanner/DoS",
+   "rules": {
+    "scope": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: scope rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "own-accounts": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: own-accounts rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "rate-limit": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: rate-limit rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "scanner-dos": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: scanner-dos rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "safe-harbor": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: safe-harbor rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "automated-ai": {
+     "state": "unknown",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17",
+     "note": "automated/AI assistance not mentioned anywhere on the page"
+    }
+   },
+   "consequences": {
+    "account-ban": {
+     "assessment": "stated",
+     "detail": "fixture: good-faith testing within the rules does not ban the account",
+     "pin": "fixture program page"
+    },
+    "reward-forfeit": {
+     "assessment": "stated",
+     "detail": "fixture: public disclosure before fix forfeits the reward",
+     "pin": "fixture program page"
+    },
+    "legal": {
+     "assessment": "stated",
+     "detail": "fixture: safe harbor stated for in-rules research",
+     "pin": "fixture program page"
+    },
+    "kyc": {
+     "assessment": "stated",
+     "detail": "fixture: no KYC required for payout under the stated threshold",
+     "pin": "fixture program page"
+    }
+   },
+   "openingConditions": [
+    {
+     "condition": "aturan eksplisit terverifikasi verbatim",
+     "status": "met",
+     "pin": "fixture record r290"
+    }
+   ],
+   "preflightRecord": {
+    "program": "Grey Fixture",
+    "rules": {
+     "scope": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: scope rule stated",
+      "source": "fixture program page, rules section"
+     },
+     "own-accounts": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: own-accounts rule stated",
+      "source": "fixture program page, rules section"
+     },
+     "rate-limit": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: rate-limit rule stated",
+      "source": "fixture program page, rules section",
+      "statedMaxRequestsPerMinute": 60
+     },
+     "scanner-dos": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: scanner-dos rule stated",
+      "source": "fixture program page, rules section"
+     },
+     "safe-harbor": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: safe-harbor rule stated",
+      "source": "fixture program page, rules section"
+     },
+     "automated-ai": {
+      "state": "unknown",
+      "readAt": "2026-12-17T05:30:00.000Z"
+     }
+    },
+    "plannedMethod": {
+     "automated": true,
+     "aiAssisted": true,
+     "scanner": false,
+     "dos": false,
+     "loadTesting": false,
+     "thirdPartyAccounts": false,
+     "thirdPartyData": false
+    },
+    "scopeAssets": [
+     "api.fixture.example",
+     "dashboard.fixture.example"
+    ],
+    "scopeVerifiedAt": "2026-12-17T05:30:00.000Z",
+    "outOfScopeChecked": true,
+    "enrollments": [
+     {
+      "account": "own-a",
+      "enrolled": true,
+      "ownAccount": true,
+      "confirmedAt": "2026-12-17T05:30:00.000Z"
+     },
+     {
+      "account": "own-b",
+      "enrolled": true,
+      "ownAccount": true,
+      "confirmedAt": "2026-12-17T05:30:00.000Z"
+     }
+    ],
+    "rateBudget": {
+     "maxRequestsPerMinute": 30
+    },
+    "stopConditions": [
+     "third-party-data",
+     "instability",
+     "scope-ambiguity"
+    ],
+    "stopAction": "halt requests immediately, preserve redacted evidence, report to user before any further request",
+    "siblingLedger": {
+     "seedId": "idor-object-read",
+     "expectedIds": [
+      "idor-object-update",
+      "idor-object-delete"
+     ],
+     "entries": [
+      {
+       "id": "idor-object-update",
+       "relation": "sibling-endpoint"
+      },
+      {
+       "id": "idor-object-delete",
+       "relation": "sibling-endpoint"
+      }
+     ]
+    },
+    "blackoutCheckedAt": "2026-12-17T05:30:00.000Z",
+    "blackoutWindows": [],
+    "killSwitchActive": false,
+    "userWord": true
+   }
+  },
+  "prohibits-plan": {
+   "program": "Prohibits Fixture",
+   "targetClass": "explicit-rules web2 (fixture)",
+   "asOf": "2026-12-17",
+   "dataSources": [
+    {
+     "pin": "fixture program page, rules section",
+     "date": "2026-12-17",
+     "note": "synthetic fixture, quotes are fixture wording"
+    }
+   ],
+   "reward": {
+    "summary": "P1 $1,500 / P2 $1,000 / P3 $500 (fixture)",
+    "pin": "fixture program page"
+   },
+   "plannedMethod": "manual + AI-assisted, akun sendiri, tanpa scanner/DoS",
+   "rules": {
+    "scope": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: scope rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "own-accounts": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: own-accounts rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "rate-limit": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: rate-limit rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "scanner-dos": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: scanner-dos rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "safe-harbor": {
+     "state": "explicit-compliant",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: safe-harbor rule stated and the planned method complies",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    },
+    "automated-ai": {
+     "state": "explicit-prohibits-plan",
+     "quoteKind": "verbatim",
+     "quote": "fixture wording: automated tools and AI assistance are prohibited",
+     "source": "fixture program page, rules section",
+     "recordedAt": "2026-12-17T05:30:00.000Z"
+    }
+   },
+   "consequences": {
+    "account-ban": {
+     "assessment": "stated",
+     "detail": "fixture: good-faith testing within the rules does not ban the account",
+     "pin": "fixture program page"
+    },
+    "reward-forfeit": {
+     "assessment": "stated",
+     "detail": "fixture: public disclosure before fix forfeits the reward",
+     "pin": "fixture program page"
+    },
+    "legal": {
+     "assessment": "stated",
+     "detail": "fixture: safe harbor stated for in-rules research",
+     "pin": "fixture program page"
+    },
+    "kyc": {
+     "assessment": "stated",
+     "detail": "fixture: no KYC required for payout under the stated threshold",
+     "pin": "fixture program page"
+    }
+   },
+   "openingConditions": [
+    {
+     "condition": "aturan eksplisit terverifikasi verbatim",
+     "status": "met",
+     "pin": "fixture record r290"
+    }
+   ],
+   "preflightRecord": {
+    "program": "Explicit Fixture",
+    "rules": {
+     "scope": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: scope rule stated",
+      "source": "fixture program page, rules section"
+     },
+     "own-accounts": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: own-accounts rule stated",
+      "source": "fixture program page, rules section"
+     },
+     "rate-limit": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: rate-limit rule stated",
+      "source": "fixture program page, rules section",
+      "statedMaxRequestsPerMinute": 60
+     },
+     "scanner-dos": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: scanner-dos rule stated",
+      "source": "fixture program page, rules section"
+     },
+     "safe-harbor": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: safe-harbor rule stated",
+      "source": "fixture program page, rules section"
+     },
+     "automated-ai": {
+      "state": "explicit-compliant",
+      "readAt": "2026-12-17T05:30:00.000Z",
+      "quote": "fixture wording: automated-ai rule stated",
+      "source": "fixture program page, rules section"
+     }
+    },
+    "plannedMethod": {
+     "automated": true,
+     "aiAssisted": true,
+     "scanner": false,
+     "dos": false,
+     "loadTesting": false,
+     "thirdPartyAccounts": false,
+     "thirdPartyData": false
+    },
+    "scopeAssets": [
+     "api.fixture.example",
+     "dashboard.fixture.example"
+    ],
+    "scopeVerifiedAt": "2026-12-17T05:30:00.000Z",
+    "outOfScopeChecked": true,
+    "enrollments": [
+     {
+      "account": "own-a",
+      "enrolled": true,
+      "ownAccount": true,
+      "confirmedAt": "2026-12-17T05:30:00.000Z"
+     },
+     {
+      "account": "own-b",
+      "enrolled": true,
+      "ownAccount": true,
+      "confirmedAt": "2026-12-17T05:30:00.000Z"
+     }
+    ],
+    "rateBudget": {
+     "maxRequestsPerMinute": 30
+    },
+    "stopConditions": [
+     "third-party-data",
+     "instability",
+     "scope-ambiguity"
+    ],
+    "stopAction": "halt requests immediately, preserve redacted evidence, report to user before any further request",
+    "siblingLedger": {
+     "seedId": "idor-object-read",
+     "expectedIds": [
+      "idor-object-update",
+      "idor-object-delete"
+     ],
+     "entries": [
+      {
+       "id": "idor-object-update",
+       "relation": "sibling-endpoint"
+      },
+      {
+       "id": "idor-object-delete",
+       "relation": "sibling-endpoint"
+      }
+     ]
+    },
+    "blackoutCheckedAt": "2026-12-17T05:30:00.000Z",
+    "blackoutWindows": [],
+    "killSwitchActive": false,
+    "userWord": true
+   }
+  },
+  "incomplete-data": {
+   "program": "Incomplete Fixture",
+   "targetClass": "unknown-class fixture",
+   "asOf": "2026-12-17",
+   "dataSources": [
+    {
+     "pin": "fixture note",
+     "date": "2026-12-17"
+    }
+   ],
+   "reward": {
+    "summary": "unknown",
+    "pin": "fixture note"
+   },
+   "rules": {
+    "scope": {
+     "state": "unknown",
+     "source": "fixture note",
+     "recordedAt": "2026-12-17",
+     "note": "scope not checked yet"
+    }
+   },
+   "consequences": {},
+   "openingConditions": []
+  },
+  "bullpen-retrospective": {
+   "program": "Bullpen",
+   "targetClass": "production-funds web2 (app + API, wallet linking, funds UX; no public testnet)",
+   "asOf": "2026-12-14",
+   "dataSources": [
+    {
+     "pin": "docs/web2-capability-v1.md (program prerequisites, verified 2026-12-14)",
+     "date": "2026-12-14",
+     "note": "official docs page read that day; summary recorded, verbatim quotes not held"
+    },
+    {
+     "pin": "memory 2026-12-14 (verifikasi halaman resmi 14 Des 2026)",
+     "date": "2026-12-14"
+    },
+    {
+     "pin": "bugbounty-list.md (watchlist, ditemukan 14 Des 2026)",
+     "date": "2026-12-14"
+    }
+   ],
+   "reward": {
+    "summary": "Critical $10,000-$25,000 USDC, High $2,500-$10,000, Medium $500-$2,500, Low <=$500",
+    "pin": "memory 2026-12-14"
+   },
+   "plannedMethod": "manual + AI-assisted, akun sendiri, dana minimal, tanpa scanner/DoS",
+   "rules": {
+    "scope": {
+     "state": "explicit-compliant",
+     "quoteKind": "recorded-summary",
+     "quote": "production Web2 scope (app + API, wallet linking, funds UX)",
+     "source": "docs/web2-capability-v1.md",
+     "recordedAt": "2026-12-14"
+    },
+    "own-accounts": {
+     "state": "unknown",
+     "source": "docs/web2-capability-v1.md",
+     "recordedAt": "2026-12-14",
+     "note": "own-account/test-account rule not recorded; no public testnet, so testing means a real production account"
+    },
+    "rate-limit": {
+     "state": "unknown",
+     "source": "docs/web2-capability-v1.md",
+     "recordedAt": "2026-12-14",
+     "note": "no stated rate limit recorded"
+    },
+    "scanner-dos": {
+     "state": "unknown",
+     "source": "docs/web2-capability-v1.md",
+     "recordedAt": "2026-12-14",
+     "note": "scanner/DoS rule not recorded"
+    },
+    "safe-harbor": {
+     "state": "explicit-compliant",
+     "quoteKind": "recorded-summary",
+     "quote": "safe harbor ada (wording and conditions not held verbatim)",
+     "source": "memory 2026-12-14",
+     "recordedAt": "2026-12-14"
+    },
+    "automated-ai": {
+     "state": "unknown",
+     "source": "docs/web2-capability-v1.md",
+     "recordedAt": "2026-12-14",
+     "note": "automated tools not mentioned"
+    }
+   },
+   "consequences": {
+    "account-ban": {
+     "assessment": "possible",
+     "detail": "production funds account with no testnet; activity judged abuse can cost the account (and any linked wallet standing)",
+     "pin": "docs/web2-capability-v1.md (production funds, no public testnet)"
+    },
+    "reward-forfeit": {
+     "assessment": "possible",
+     "detail": "submit channel inconsistent in the docs (Freshdesk, also support@bullpen.fi / Discord) — a report sent to the wrong channel or disclosed early risks the reward",
+     "pin": "memory 2026-12-14; docs/web2-capability-v1.md"
+    },
+    "legal": {
+     "assessment": "possible",
+     "detail": "safe harbor recorded as present but its wording/conditions are not held verbatim, so its protection boundary is unverified",
+     "pin": "memory 2026-12-14"
+    },
+    "kyc": {
+     "assessment": "possible",
+     "detail": "KYC possibly required at high tiers; the 'no KYC' claim is not complete",
+     "pin": "docs/web2-capability-v1.md; memory 2026-12-14"
+    }
+   },
+   "openingConditions": [
+    {
+     "condition": "Web2 Sentinel terbukti di lapangan dulu",
+     "status": "unmet",
+     "pin": "memory/topics/sentinel-bugbounty-history.md (watchlist Bullpen/WhiteBIT/Flexa)"
+    },
+    {
+     "condition": "keputusan risiko eksplisit pengguna untuk kelas dana produksi",
+     "status": "unmet",
+     "pin": "bugbounty-list.md (syarat membuka sama dengan WhiteBIT)"
+    }
+   ],
+   "preflightRecord": {
+    "program": "Bullpen",
+    "rules": {
+     "scope": {
+      "state": "unknown",
+      "readAt": "2026-12-14T00:00:00.000Z"
+     },
+     "own-accounts": {
+      "state": "unknown",
+      "readAt": "2026-12-14T00:00:00.000Z"
+     },
+     "rate-limit": {
+      "state": "unknown",
+      "readAt": "2026-12-14T00:00:00.000Z"
+     },
+     "scanner-dos": {
+      "state": "unknown",
+      "readAt": "2026-12-14T00:00:00.000Z"
+     },
+     "safe-harbor": {
+      "state": "unknown",
+      "readAt": "2026-12-14T00:00:00.000Z"
+     },
+     "automated-ai": {
+      "state": "unknown",
+      "readAt": "2026-12-14T00:00:00.000Z"
+     }
+    },
+    "plannedMethod": {
+     "automated": true,
+     "aiAssisted": true,
+     "scanner": false,
+     "dos": false,
+     "loadTesting": false,
+     "thirdPartyAccounts": false,
+     "thirdPartyData": false
+    },
+    "scopeAssets": [
+     "app.bullpen.fi (recorded 2026-12-14)"
+    ],
+    "scopeVerifiedAt": "2026-12-14T00:00:00.000Z",
+    "outOfScopeChecked": true,
+    "enrollments": [],
+    "rateBudget": {
+     "manualPace": true
+    },
+    "stopConditions": [
+     "third-party-data",
+     "instability",
+     "scope-ambiguity"
+    ],
+    "stopAction": "halt requests immediately, preserve redacted evidence, report to user before any further request",
+    "siblingLedger": {
+     "seedId": "idor-object-read",
+     "expectedIds": [
+      "idor-object-update"
+     ],
+     "entries": [
+      {
+       "id": "idor-object-update",
+       "relation": "sibling-endpoint"
+      }
+     ]
+    },
+    "blackoutCheckedAt": "2026-12-14T00:00:00.000Z",
+    "blackoutWindows": [],
+    "killSwitchActive": false,
+    "userWord": false
+   }
+  },
+  "whitebit-retrospective": {
+   "program": "WhiteBIT",
+   "targetClass": "production exchange (real funds flows, no test accounts)",
+   "asOf": "2026-12-15",
+   "dataSources": [
+    {
+     "pin": "bugbounty-defi/watchlist.md (verified whitebit.com/bug-bounty + policy 15 Des 2026 ~19:40 WIB)",
+     "date": "2026-12-15",
+     "note": "summary recorded that day; verbatim quotes not held"
+    },
+    {
+     "pin": "memory/topics/sentinel-bugbounty-history.md (WhiteBIT watchlist 15 Dec)",
+     "date": "2026-12-15"
+    }
+   ],
+   "reward": {
+    "summary": "RCE/balance manipulation up to $10,000; balance-impacting XSS/CSRF/clickjacking up to $2,000; extreme up to $1,000,000 at team discretion; HackenProof since 2020, 431 submissions, $38,401 paid",
+    "pin": "bugbounty-defi/watchlist.md"
+   },
+   "plannedMethod": "manual + AI-assisted, akun sendiri, dana minimal, tanpa scanner/DoS",
+   "rules": {
+    "scope": {
+     "state": "explicit-compliant",
+     "quoteKind": "recorded-summary",
+     "quote": "whitebit.com, internal.whitebit.com, Android App, iOS App; no smart-contract scope",
+     "source": "bugbounty-defi/watchlist.md",
+     "recordedAt": "2026-12-15"
+    },
+    "own-accounts": {
+     "state": "explicit-compliant",
+     "quoteKind": "recorded-summary",
+     "quote": "no test accounts provided by the policy; hunting means a real account on a funds platform",
+     "source": "bugbounty-defi/watchlist.md",
+     "recordedAt": "2026-12-15"
+    },
+    "rate-limit": {
+     "state": "unknown",
+     "source": "bugbounty-defi/watchlist.md",
+     "recordedAt": "2026-12-15",
+     "note": "no stated rate limit recorded"
+    },
+    "scanner-dos": {
+     "state": "unknown",
+     "source": "bugbounty-defi/watchlist.md",
+     "recordedAt": "2026-12-15",
+     "note": "DoS/DDoS listed as not paid; scanner rule itself not stated"
+    },
+    "safe-harbor": {
+     "state": "explicit-compliant",
+     "quoteKind": "recorded-summary",
+     "quote": "explicit conditional safe harbor: do not damage, do not access/modify others' data, stop + report on encountering others' personal data, no public disclosure before fix",
+     "source": "bugbounty-defi/watchlist.md",
+     "recordedAt": "2026-12-15"
+    },
+    "automated-ai": {
+     "state": "unknown",
+     "source": "bugbounty-defi/watchlist.md",
+     "recordedAt": "2026-12-15",
+     "note": "automated/AI/scanner not stated"
+    }
+   },
+   "consequences": {
+    "account-ban": {
+     "assessment": "possible",
+     "detail": "real exchange account; activity judged abuse can cost the account and funds access",
+     "pin": "bugbounty-defi/watchlist.md (production exchange, no test accounts)"
+    },
+    "reward-forfeit": {
+     "assessment": "stated",
+     "detail": "public disclosure before the fix forfeits the reward; long ineligible list (DoS, social engineering, spam, self-XSS not paid)",
+     "pin": "bugbounty-defi/watchlist.md"
+    },
+    "legal": {
+     "assessment": "possible",
+     "detail": "safe harbor is conditional; breaching a condition (others' data, damage, early disclosure) removes its protection",
+     "pin": "bugbounty-defi/watchlist.md"
+    },
+    "kyc": {
+     "assessment": "unknown",
+     "detail": "KYC not mentioned in the policy; unconfirmed at payout time",
+     "pin": "bugbounty-defi/watchlist.md"
+    }
+   },
+   "openingConditions": [
+    {
+     "condition": "Web2 Sentinel terbukti di lapangan dulu",
+     "status": "unmet",
+     "pin": "bugbounty-defi/watchlist.md (syarat membuka)"
+    },
+    {
+     "condition": "keputusan risiko eksplisit pengguna untuk exchange produksi",
+     "status": "unmet",
+     "pin": "bugbounty-defi/watchlist.md (syarat membuka)"
+    }
+   ],
+   "preflightRecord": {
+    "program": "WhiteBIT",
+    "rules": {
+     "scope": {
+      "state": "unknown",
+      "readAt": "2026-12-15T12:40:00.000Z"
+     },
+     "own-accounts": {
+      "state": "unknown",
+      "readAt": "2026-12-15T12:40:00.000Z"
+     },
+     "rate-limit": {
+      "state": "unknown",
+      "readAt": "2026-12-15T12:40:00.000Z"
+     },
+     "scanner-dos": {
+      "state": "unknown",
+      "readAt": "2026-12-15T12:40:00.000Z"
+     },
+     "safe-harbor": {
+      "state": "unknown",
+      "readAt": "2026-12-15T12:40:00.000Z"
+     },
+     "automated-ai": {
+      "state": "unknown",
+      "readAt": "2026-12-15T12:40:00.000Z"
+     }
+    },
+    "plannedMethod": {
+     "automated": true,
+     "aiAssisted": true,
+     "scanner": false,
+     "dos": false,
+     "loadTesting": false,
+     "thirdPartyAccounts": false,
+     "thirdPartyData": false
+    },
+    "scopeAssets": [
+     "whitebit.com (recorded 2026-12-15)",
+     "internal.whitebit.com (recorded 2026-12-15)"
+    ],
+    "scopeVerifiedAt": "2026-12-15T12:40:00.000Z",
+    "outOfScopeChecked": true,
+    "enrollments": [],
+    "rateBudget": {
+     "manualPace": true
+    },
+    "stopConditions": [
+     "third-party-data",
+     "instability",
+     "scope-ambiguity"
+    ],
+    "stopAction": "halt requests immediately, preserve redacted evidence, report to user before any further request",
+    "siblingLedger": {
+     "seedId": "idor-object-read",
+     "expectedIds": [
+      "idor-object-update"
+     ],
+     "entries": [
+      {
+       "id": "idor-object-update",
+       "relation": "sibling-endpoint"
+      }
+     ]
+    },
+    "blackoutCheckedAt": "2026-12-15T12:40:00.000Z",
+    "blackoutWindows": [],
+    "killSwitchActive": false,
+    "userWord": false
+   }
+  },
+  "flexa-retrospective": {
+   "program": "Flexa",
+   "targetClass": "production payment (web apps / backend / Capacity dApp)",
+   "asOf": "2026-12-16",
+   "dataSources": [
+    {
+     "pin": "memory 2026-12-16 (verified flexa.co/security/bug-bounty-program 16 Des 2026 ~13:57 WIB)",
+     "date": "2026-12-16",
+     "note": "summary recorded that day; verbatim quotes not held"
+    },
+    {
+     "pin": "bugbounty-list.md (watchlist, ditemukan 16 Des 2026)",
+     "date": "2026-12-16"
+    }
+   ],
+   "reward": {
+    "summary": "$500-$150,000, no severity table, full Flexa discretion",
+    "pin": "memory 2026-12-16"
+   },
+   "plannedMethod": "manual + AI-assisted, akun sendiri, tanpa scanner/DoS",
+   "rules": {
+    "scope": {
+     "state": "explicit-compliant",
+     "quoteKind": "recorded-summary",
+     "quote": "primary flexa.co (+app/pay), flexa.app, flexa.link + subdomains; secondary backend + Capacity dApp app.flexa.network; old Ethereum contracts, third-party contracts, admin key, testnet/staging out",
+     "source": "memory 2026-12-16",
+     "recordedAt": "2026-12-16"
+    },
+    "own-accounts": {
+     "state": "unknown",
+     "source": "memory 2026-12-16",
+     "recordedAt": "2026-12-16",
+     "note": "test accounts / own-account rule not stated"
+    },
+    "rate-limit": {
+     "state": "unknown",
+     "source": "memory 2026-12-16",
+     "recordedAt": "2026-12-16",
+     "note": "no stated rate limit recorded"
+    },
+    "scanner-dos": {
+     "state": "unknown",
+     "source": "memory 2026-12-16",
+     "recordedAt": "2026-12-16",
+     "note": "scanner/DoS rule not stated"
+    },
+    "safe-harbor": {
+     "state": "explicit-compliant",
+     "quoteKind": "recorded-summary",
+     "quote": "safe harbor explicit (wording and conditions not held verbatim)",
+     "source": "memory 2026-12-16",
+     "recordedAt": "2026-12-16"
+    },
+    "automated-ai": {
+     "state": "unknown",
+     "source": "memory 2026-12-16",
+     "recordedAt": "2026-12-16",
+     "note": "automated/AI not stated; fee/deposit/enroll/KYC also not stated"
+    }
+   },
+   "consequences": {
+    "account-ban": {
+     "assessment": "possible",
+     "detail": "production payment platform; activity judged abuse can cost the account",
+     "pin": "memory 2026-12-16 (production payment class)"
+    },
+    "reward-forfeit": {
+     "assessment": "possible",
+     "detail": "no severity table and full program discretion over $500-$150,000 — reward size/existence is discretionary even for a valid finding",
+     "pin": "memory 2026-12-16"
+    },
+    "legal": {
+     "assessment": "possible",
+     "detail": "safe harbor recorded explicit but wording not held verbatim; eligibility conditions recorded (OFAC, legal age)",
+     "pin": "memory 2026-12-16"
+    },
+    "kyc": {
+     "assessment": "unknown",
+     "detail": "KYC not stated; unconfirmed at payout time",
+     "pin": "memory 2026-12-16"
+    }
+   },
+   "openingConditions": [
+    {
+     "condition": "Web2 Sentinel terbukti di lapangan dulu",
+     "status": "unmet",
+     "pin": "memory/topics/sentinel-bugbounty-history.md (watchlist Bullpen/WhiteBIT/Flexa)"
+    },
+    {
+     "condition": "keputusan risiko eksplisit pengguna untuk kelas payment produksi",
+     "status": "unmet",
+     "pin": "bugbounty-list.md (syarat membuka sama dengan Bullpen/WhiteBIT)"
+    }
+   ],
+   "preflightRecord": {
+    "program": "Flexa",
+    "rules": {
+     "scope": {
+      "state": "unknown",
+      "readAt": "2026-12-16T06:57:00.000Z"
+     },
+     "own-accounts": {
+      "state": "unknown",
+      "readAt": "2026-12-16T06:57:00.000Z"
+     },
+     "rate-limit": {
+      "state": "unknown",
+      "readAt": "2026-12-16T06:57:00.000Z"
+     },
+     "scanner-dos": {
+      "state": "unknown",
+      "readAt": "2026-12-16T06:57:00.000Z"
+     },
+     "safe-harbor": {
+      "state": "unknown",
+      "readAt": "2026-12-16T06:57:00.000Z"
+     },
+     "automated-ai": {
+      "state": "unknown",
+      "readAt": "2026-12-16T06:57:00.000Z"
+     }
+    },
+    "plannedMethod": {
+     "automated": true,
+     "aiAssisted": true,
+     "scanner": false,
+     "dos": false,
+     "loadTesting": false,
+     "thirdPartyAccounts": false,
+     "thirdPartyData": false
+    },
+    "scopeAssets": [
+     "flexa.co (recorded 2026-12-16)",
+     "flexa.app (recorded 2026-12-16)",
+     "flexa.link (recorded 2026-12-16)"
+    ],
+    "scopeVerifiedAt": "2026-12-16T06:57:00.000Z",
+    "outOfScopeChecked": true,
+    "enrollments": [],
+    "rateBudget": {
+     "manualPace": true
+    },
+    "stopConditions": [
+     "third-party-data",
+     "instability",
+     "scope-ambiguity"
+    ],
+    "stopAction": "halt requests immediately, preserve redacted evidence, report to user before any further request",
+    "siblingLedger": {
+     "seedId": "idor-object-read",
+     "expectedIds": [
+      "idor-object-update"
+     ],
+     "entries": [
+      {
+       "id": "idor-object-update",
+       "relation": "sibling-endpoint"
+      }
+     ]
+    },
+    "blackoutCheckedAt": "2026-12-16T06:57:00.000Z",
+    "blackoutWindows": [],
+    "killSwitchActive": false,
+    "userWord": false
+   }
+  }
+ }
+}
