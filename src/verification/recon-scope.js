@@ -64,6 +64,7 @@
 // Input shape: see tests/fixtures/recon-cases-r259.json.
 
 const { evaluateGovernance } = require('./governance-enumeration');
+const { evaluateSurfaceCompleteness } = require('../analysis/surface-completeness');
 
 const VERDICTS = Object.freeze(['siap-audit', 'recon-lanjut', 'parkir']);
 const METHODS = new Set(['source-audit', 'config-recon', 'black-box', 'mixed']);
@@ -98,6 +99,14 @@ const RECON_TEMPLATE = [
   '  daftar kosong wajib catatan pencarian ketiadaan.',
   '- Stop condition: <satu per baris, tidak boleh kosong>',
   '- Gate prasyarat: <item> — met|pending|blocked',
+  '- Checklist permukaan wajib (r286), satu baris per permukaan',
+  '  termasuk yang tidak disebut wording scope: contracts,',
+  '  frontend, api, sdk, relayer, keeper, deploy-scripts, docs',
+  '  (+ permukaan lain yang ditemukan) — tiap baris',
+  '  assessed|unreachable|pending + bukti/alasan. Permukaan',
+  '  tanpa baris meng-cap siap-audit (validateReconWithSurfaces);',
+  '  di akhir audit, pending memblokir verdict audit tuntas /',
+  '  honestly empty (surface-completeness fase verdict).',
   '- Verdict: siap-audit | recon-lanjut | parkir',
   '',
   'Verdict diturunkan validator, bukan dinyatakan: gate pending /',
@@ -350,9 +359,46 @@ function validateReconWithGovernance(reconInput, governanceInput) {
   };
 }
 
+// Compose with the r286 unwritten-surface gate at recon time:
+// the written scope is never the whole surface (Maxy: the SDK
+// alone produced 5 of 12 reports), so a recon record that is
+// siap-audit on its own is capped to recon-lanjut while any
+// mandatory surface (contracts/frontend/api/sdk/relayer/keeper/
+// deploy-scripts/docs) is not even enumerated, or is pending
+// with no reason/plan. Pending WITH a plan is legitimate at
+// recon time — assessing it is the audit round's job; the same
+// checklist at phase 'verdict' then blocks any audit-complete /
+// honestly-empty claim while it stays pending.
+function validateReconWithSurfaces(reconInput, surfaceInput) {
+  const recon = validateReconScope(reconInput);
+  const surfaces = evaluateSurfaceCompleteness(surfaceInput, { phase: 'recon' });
+  const errors = [...recon.errors];
+  let verdict = recon.verdict;
+  const caps = [...recon.caps];
+  if (!surfaces.complete && verdict === 'siap-audit') {
+    verdict = 'recon-lanjut';
+    caps.push({
+      verdict: 'recon-lanjut',
+      why: `r286 surface checklist incomplete at recon: ${surfaces.blockers.join('; ')}`,
+    });
+    if (recon.assertedVerdict === 'siap-audit') {
+      errors.push('assertedVerdict "siap-audit" disagrees with surface-capped verdict "recon-lanjut"');
+    }
+  }
+  return {
+    ok: errors.length === 0,
+    verdict,
+    recon,
+    surfaces,
+    caps,
+    errors,
+  };
+}
+
 module.exports = {
   VERDICTS,
   RECON_TEMPLATE,
   validateReconScope,
   validateReconWithGovernance,
+  validateReconWithSurfaces,
 };
