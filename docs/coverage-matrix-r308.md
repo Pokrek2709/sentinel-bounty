@@ -78,3 +78,19 @@ validation waits for a real audit round to carry a matrix.
 Also in this round: docs-index/SKILL anchors for the r302–r307
 audit/recon docs, which were missing — measured baseline at
 r307 was crossref 6/8, not 8/8 as previously recorded.
+
+## Round 326 addendum — unreachable mitigation + reporting rules
+
+Field rounds landed large unreachable remainders (Intmax
+r314 10/56, r317 12/56, Keeper r318 15/56, Maxy r315 16/32,
+Superstate r316 23/56) recorded only as reason strings. Since
+r326 an unreachable cell additionally requires a cause class
+and a recorded attempt at all six public alternative sources
+in fixed order (explorer verified source, official docs,
+public IDL/ABI, release artifact, package registry, audit
+archive) before it may be declared unreachable; clean claims
+are banned while unreachable > 0; honestly-empty must name
+denominator + unreachable in the same sentence; elevated
+(>25%) requires escalation, dominant (>=50%) blocks
+honestly-empty. Full procedure:
+`docs/unreachable-denominator-mitigation-r326.md`.

@@ -108,6 +108,10 @@ function normalizePin(raw, i) {
     detectorInvocations: invocations,
     textReviewed: raw.textReviewed === true,
     findings,
+    // r326 mitigation record, carried through so a derived
+    // coverage cell can be declared unreachable (see below).
+    unreachableCause: raw.unreachableCause,
+    alternativeSourceAttempts: raw.alternativeSourceAttempts,
   };
 }
 
@@ -302,9 +306,26 @@ function deriveSweepCoverageCells(result, domain) {
     const evidence = `${file.path} sha256:${file.pinnedSha256.slice(0, 12)}… `
       + `pin ${result.pin.source}${result.pin.ref ? ` @ ${result.pin.ref}` : ''}`;
     if (file.status === 'unreachable') {
+      // r326: a sweep-unreachable file is not yet a coverage-
+      // unreachable cell. Without the cause class + ordered
+      // alternative-source attempt record it derives as pending
+      // (mitigation not done, honestly-empty blocked); with the
+      // record it derives as unreachable and the r308 matrix
+      // validates the record fail-closed.
+      if (file.unreachableCause && file.alternativeSourceAttempts) {
+        return {
+          asset: file.path, domain: cleanDomain,
+          status: 'unreachable', reason: file.reason,
+          unreachableCause: file.unreachableCause,
+          alternativeSourceAttempts: file.alternativeSourceAttempts,
+        };
+      }
       return {
         asset: file.path, domain: cleanDomain,
-        status: 'unreachable', reason: file.reason,
+        status: 'pending',
+        reason: `${file.reason} — r326 mitigation record missing `
+          + '(unreachableCause + alternativeSourceAttempts), so this '
+          + 'cell is pending mitigation, not unreachable',
       };
     }
     if (file.status === '0-invokasi') {

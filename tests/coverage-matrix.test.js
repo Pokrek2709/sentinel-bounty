@@ -15,11 +15,30 @@ const { promisify } = require('node:util');
 
 const execFileAsync = promisify(execFile);
 const {
+  ALTERNATIVE_SOURCE_ORDER,
   buildCoverageMatrix,
   verifyCoverageAnchor,
   deriveCoverageWorkOrders,
+  deriveUnreachableMitigationWorkOrders,
+  validateCoverageClaim,
   renderCoverageMarkdown,
 } = require('../src/analysis/coverage-matrix');
+
+// r326: a complete ordered alternative-source attempt record.
+function attempts() {
+  return ALTERNATIVE_SOURCE_ORDER.map((source) => ({
+    source,
+    outcome: source === 'explorer-verified-source' ? 'not-found' : 'not-applicable',
+    evidence: `lab check ${source}: nothing public found`,
+    attemptedAt: '2026-12-18',
+  }));
+}
+function unreachableCell(asset, domain, reason, cause = 'source-not-public') {
+  return {
+    asset, domain, status: 'unreachable', reason,
+    unreachableCause: cause, alternativeSourceAttempts: attempts(),
+  };
+}
 const { validateWorkOrders } = require('../src/analysis/gap-work-order');
 
 function base() {
@@ -41,10 +60,8 @@ function base() {
         asset: 'Vault.sol', domain: 'accounting',
         status: 'tested-negative', evidence: 'forge lab 4/4', method: 'lab PoC attempt',
       },
-      {
-        asset: 'Vault.sol', domain: 'oracle',
-        status: 'unreachable', reason: 'no oracle in this contract, checked imports',
-      },
+      unreachableCell('Vault.sol', 'oracle',
+        'no oracle in this contract, checked imports'),
       {
         asset: 'api', domain: 'access-control',
         status: 'tested-negative', evidence: 'lab sibling A/B', method: 'lab IDOR A/B',
@@ -74,16 +91,14 @@ test('coverage: full denominator, no positive -> honestly-empty allowed', () => 
       asset: 'api', domain: 'accounting', status: 'tested-negative',
       evidence: 'lab ledger check', method: 'lab',
     },
-    {
-      asset: 'api', domain: 'oracle', status: 'unreachable',
-      reason: 'api serves no price data, checked routes',
-    },
+    unreachableCell('api', 'oracle',
+      'api serves no price data, checked routes', 'backend-service'),
   );
   const m = buildCoverageMatrix(input);
   assert.equal(m.complete, true);
   assert.equal(m.canClaimHonestlyEmpty, true);
   assert.equal(m.accountedRatio, 1);
-  assert.match(renderCoverageMarkdown(m), /Honestly-empty claim allowed/);
+  assert.match(renderCoverageMarkdown(m), /Honestly empty over denominator 6 cells/);
 });
 
 test('coverage: a positive cell blocks honestly-empty even when complete', () => {
@@ -186,4 +201,144 @@ test('coverage CLI: incomplete matrix exits 1, complete exits 0', async () => {
   fs.writeFileSync(file, JSON.stringify(full));
   const { stdout } = await execFileAsync(process.execPath, [cli, '--input', file]);
   assert.equal(JSON.parse(stdout).canClaimHonestlyEmpty, true);
+});
+
+// --- r326 unreachable-denominator mitigation ---
+
+function fullMatrix(unreachableCount) {
+  // 2 assets x 3 domains = 6; first N cells unreachable.
+  const cells = [];
+  let n = 0;
+  for (const asset of ['Vault.sol', 'api']) {
+    for (const domain of ['access-control', 'accounting', 'oracle']) {
+      n += 1;
+      cells.push(n <= unreachableCount
+        ? unreachableCell(asset, domain, `lab unreachable ${n}`,
+          n % 2 ? 'source-not-public' : 'runtime-device')
+        : {
+          asset, domain, status: 'tested-negative',
+          evidence: 'lab pin', method: 'lab',
+        });
+    }
+  }
+  return buildCoverageMatrix({
+    target: 'lab-vault',
+    anchor: { source: 'docs/scope.md @ abc123', recordedAt: '2026-12-18' },
+    assets: [{ id: 'Vault.sol' }, { id: 'api' }],
+    domains: ['access-control', 'accounting', 'oracle'],
+    cells,
+  });
+}
+
+test('r326: unreachable without cause/attempts, wrong order, no evidence pin throw', () => {
+  const noAttempts = base();
+  noAttempts.cells[2] = {
+    asset: 'Vault.sol', domain: 'oracle', status: 'unreachable',
+    reason: 'checked imports', unreachableCause: 'source-not-public',
+  };
+  assert.throws(() => buildCoverageMatrix(noAttempts),
+    /without alternativeSourceAttempts/);
+  const noCause = base();
+  noCause.cells[2] = {
+    asset: 'Vault.sol', domain: 'oracle', status: 'unreachable',
+    reason: 'checked imports', alternativeSourceAttempts: attempts(),
+  };
+  assert.throws(() => buildCoverageMatrix(noCause), /unreachableCause/);
+  const short = base();
+  short.cells[2].alternativeSourceAttempts = attempts().slice(0, 5);
+  assert.throws(() => buildCoverageMatrix(short), /account for all 6 sources/);
+  const swapped = base();
+  const list = attempts();
+  [list[0], list[1]] = [list[1], list[0]];
+  swapped.cells[2].alternativeSourceAttempts = list;
+  assert.throws(() => buildCoverageMatrix(swapped), /fixed mitigation order/);
+  const noPin = base();
+  noPin.cells[2].alternativeSourceAttempts = attempts()
+    .map((a) => ({ ...a, evidence: '' }));
+  assert.throws(() => buildCoverageMatrix(noPin), /evidence pin/);
+  const stray = base();
+  stray.cells[0].unreachableCause = 'backend-service';
+  assert.throws(() => buildCoverageMatrix(stray), /only unreachable cells/);
+});
+
+test('r326: honestly-empty claim without denominator+unreachable in same sentence rejected', () => {
+  const m = fullMatrix(1); // 1/6 unreachable, noted
+  assert.equal(m.canClaimHonestlyEmpty, true);
+  assert.equal(validateCoverageClaim(null, 'Honestly empty.').ok, false);
+  assert.match(validateCoverageClaim(null, 'Honestly empty.').errors[0],
+    /without an anchored denominator/);
+  assert.equal(validateCoverageClaim(m, 'Audit honestly empty, nothing found.').ok,
+    false);
+  // Numbers in a different sentence do not count.
+  assert.equal(validateCoverageClaim(m,
+    'Denominator 6 cells, unreachable 1. Honestly empty.').ok, false);
+  assert.equal(validateCoverageClaim(m,
+    'Honestly empty over denominator 6 cells (5 tested-negative, '
+    + '1 unreachable, 0 positive).').ok, true);
+  // Wrong numbers are rejected too.
+  assert.equal(validateCoverageClaim(m,
+    'Honestly empty over denominator 56 cells (1 unreachable).').ok, false);
+});
+
+test('r326: clean claim with unreachable > 0 rejected, negated clean accepted', () => {
+  const m = fullMatrix(1);
+  assert.equal(m.canClaimClean, false);
+  for (const claim of [
+    'The vault is clean.',
+    'Kontrak ini bersih.',
+    'No findings in this audit.',
+    'Tidak ada temuan pada audit ini.',
+  ]) {
+    assert.equal(validateCoverageClaim(m, claim).ok, false, claim);
+  }
+  assert.equal(validateCoverageClaim(m,
+    'Honestly empty over denominator 6 cells (1 unreachable); '
+    + 'not proof the vault is clean, bukan bukti bersih.').ok, true);
+  const allTested = fullMatrix(0);
+  assert.equal(allTested.canClaimClean, true);
+  assert.equal(validateCoverageClaim(allTested, 'The vault is clean.').ok, true);
+});
+
+test('r326: elevated needs remainder note, dominant blocks honestly-empty', () => {
+  const elevated = fullMatrix(2); // 2/6 = 33% > 25%
+  assert.equal(elevated.unreachableLevel, 'elevated');
+  assert.equal(elevated.escalationRequired, true);
+  assert.equal(elevated.canClaimHonestlyEmpty, true);
+  assert.equal(validateCoverageClaim(elevated,
+    'Honestly empty over denominator 6 cells (2 unreachable).').ok, false);
+  assert.equal(validateCoverageClaim(elevated,
+    'Honestly empty over denominator 6 cells (2 unreachable) — '
+    + 'coverage-limited, remainder unexamined.').ok, true);
+  const dominant = fullMatrix(3); // 3/6 = 50%
+  assert.equal(dominant.unreachableLevel, 'dominant');
+  assert.equal(dominant.canClaimHonestlyEmpty, false);
+  assert.equal(validateCoverageClaim(dominant,
+    'Honestly empty over denominator 6 cells (3 unreachable) — '
+    + 'coverage-limited, remainder unexamined.').ok, false);
+  assert.match(renderCoverageMarkdown(dominant), /partial verdict only/);
+  assert.deepEqual(dominant.unreachableByCause,
+    { 'source-not-public': 2, 'runtime-device': 1 });
+});
+
+test('r326: mitigation work orders per unreachable cell, open when escalated', () => {
+  const noted = deriveUnreachableMitigationWorkOrders(fullMatrix(1));
+  assert.equal(noted.length, 1);
+  assert.equal(noted[0].status, 'parked');
+  assert.match(noted[0].reason, /source-not-public/);
+  assert.match(noted[0].reason, /explorer-verified-source:not-found/);
+  assert.match(noted[0].reason, /next step:/);
+  assert.equal(validateWorkOrders(noted).ok, true);
+  const escalated = deriveUnreachableMitigationWorkOrders(fullMatrix(3));
+  assert.equal(escalated.length, 3);
+  assert.ok(escalated.every((wo) => wo.status === 'open'));
+  assert.equal(validateWorkOrders(escalated).ok, true);
+});
+
+test('r326: rendered verdict obeys the reporting validator', () => {
+  for (const n of [0, 1, 2, 3]) {
+    const m = fullMatrix(n);
+    const rendered = renderCoverageMarkdown(m);
+    assert.equal(validateCoverageClaim(m, rendered).ok, true,
+      `rendered n=${n}: ${validateCoverageClaim(m, rendered).errors}`);
+  }
 });

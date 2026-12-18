@@ -22,7 +22,7 @@ const {
   deriveSweepCoverageCells,
   renderSweepMarkdown,
 } = require('../src/analysis/text-sweep-fallback');
-const { buildCoverageMatrix } = require('../src/analysis/coverage-matrix');
+const { ALTERNATIVE_SOURCE_ORDER, buildCoverageMatrix } = require('../src/analysis/coverage-matrix');
 
 const VAULT = 'contract Vault { function withdraw() external {} }\n';
 const TOKEN = 'contract Token { function mint() external {} }\n';
@@ -201,8 +201,22 @@ test('text-sweep: coverage cells keep text vs detector method distinct (r308)', 
   const byAsset = new Map(cells.map((c) => [c.asset, c]));
   assert.match(byAsset.get('Vault.sol').method, /^detector-sweep/);
   assert.match(byAsset.get('Token.sol').method, /^text-sweep-fallback/);
-  assert.equal(byAsset.get('Ghost.sol').status, 'unreachable');
+  // r326: sweep-unreachable without the mitigation record is
+  // pending mitigation, not a coverage-unreachable cell.
+  assert.equal(byAsset.get('Ghost.sol').status, 'pending');
+  assert.match(byAsset.get('Ghost.sol').reason, /r326 mitigation record missing/);
   assert.equal(byAsset.get('Idle.sol').status, 'pending');
+  // With cause + ordered attempt record it derives unreachable.
+  const mitigated = classifySweep(base([{
+    path: 'Ghost.sol', sha256: sha256Hex('ghost'),
+    unreachableCause: 'source-not-public',
+    alternativeSourceAttempts: ALTERNATIVE_SOURCE_ORDER.map((source) => ({
+      source, outcome: 'not-found',
+      evidence: `lab check ${source}`, attemptedAt: '2026-12-18',
+    })),
+  }]));
+  assert.equal(deriveSweepCoverageCells(mitigated, 'access-control')[0].status,
+    'unreachable');
   // The cells feed the r308 matrix unchanged.
   const matrix = buildCoverageMatrix({
     target: 'lab-vault',
