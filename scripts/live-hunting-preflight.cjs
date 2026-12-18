@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('live-hunting-preflight.cjs'); // r324 emergency-stop freeze
 // Live-hunting pre-flight gate CLI (round 288). Offline: reads a
 // preflight record JSON (program rules verified verbatim, enroll
 // state, stop conditions, planned sibling ledger), prints the

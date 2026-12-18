@@ -1,3 +1,4 @@
+require('./freeze-gate.cjs').freezeGate('measure-fp.cjs'); // r324 emergency-stop freeze
 // FP-sweep harness (round 171, G-20, Track A).
 //
 // Runs EVERY registered detector in-process over the 118-file

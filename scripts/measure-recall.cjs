@@ -1,3 +1,4 @@
+require('./freeze-gate.cjs').freezeGate('measure-recall.cjs'); // r324 emergency-stop freeze
 // Recall-measurement harness (round 149, Track A).
 //
 // Runs each label's expected detector IN-PROCESS over the labeled

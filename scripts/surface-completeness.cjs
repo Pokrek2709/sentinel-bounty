@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('surface-completeness.cjs'); // r324 emergency-stop freeze
 // Surface completeness CLI (round 286). Local only: reads a
 // structured JSON checklist already on disk; never fetches or
 // touches the network. Exit 0 when the gate is complete for the

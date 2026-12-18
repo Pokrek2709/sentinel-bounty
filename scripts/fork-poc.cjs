@@ -1,3 +1,4 @@
+require('./freeze-gate.cjs').freezeGate('fork-poc.cjs'); // r324 emergency-stop freeze
 // Fork-PoC helper (round 147, fork-based PoC capability).
 //
 // Thin wrapper around a local Anvil fork + `forge test --fork-url`.

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('diff-priority.cjs'); // r324 emergency-stop freeze
 // Diff-first audit prioritization CLI (round 284). Local only: the
 // repo must already be on disk and both pins must already exist in
 // it — this script never fetches, clones, or touches the network.

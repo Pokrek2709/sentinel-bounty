@@ -1,4 +1,5 @@
 'use strict';
+require('./freeze-gate.cjs').freezeGate('dependency-advisory.cjs'); // r324 emergency-stop freeze
 
 // Dependency-advisory reachability CLI (round 227).
 // Method doc: docs/dependency-advisory-v1.md.

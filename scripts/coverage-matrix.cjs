@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('coverage-matrix.cjs'); // r324 emergency-stop freeze
 // Coverage-matrix CLI (round 308). Offline: reads a JSON record
 // { target, anchor, assets, domains, cells }, builds the
 // anchored coverage matrix, derives r301 work orders for the

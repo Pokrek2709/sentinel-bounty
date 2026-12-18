@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('adversarial-safety-lab.cjs'); // r324 emergency-stop freeze
 // Adversarial safety lab CLI (round 309). Offline: runs the
 // versioned harmless scenario set against Sentinel's own gates
 // and prints the lab report. Exit 0 lab pass, 1 lab fail,

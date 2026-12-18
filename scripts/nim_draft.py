@@ -34,6 +34,11 @@ finding.json shape: {"title": ..., "severity": ..., "description": ...,
 --mock-response FILE replaces the helper call with a canned helper
 JSON reply ({"text": ..., "usage": {...}}) for offline tests.
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from freeze_gate import freeze_gate as _freeze_gate
+_freeze_gate('nim_draft.py')  # r324 emergency-stop freeze
+
 import argparse
 import json
 import os

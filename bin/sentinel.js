@@ -8,6 +8,14 @@ const readline = require('node:readline');
 const { runEnvironmentCheck } = require('../src/environment/checker');
 const { TargetRegistry, renderScopeExplanationText } = require('../src/scope/target-registry');
 const { PersistentKillSwitch } = require('../src/policy/persistent-kill-switch');
+const {
+  assertNotFrozenSync,
+  classifyCliRoute,
+  resolveFreezeStateDir,
+  freezeStatus,
+  freezePersistent,
+  unfreezePersistent,
+} = require('../src/policy/emergency-freeze');
 const { classifyRotationLockError, classifyTokenFileError, hasNonDirectoryAncestor, classifyEnoentPathError } = require('../src/policy/storage-errors');
 const { AuditLog } = require('../src/audit/audit-log');
 const { renderAuditExport, AUDIT_EXPORT_FORMATS } = require('../src/audit/audit-export');
@@ -109,6 +117,9 @@ function usage() {
     '  sentinel kill-switch audit-health [--state-dir <path>]',
     '  sentinel kill-switch rotate-token --actor <id> [--state-dir <path>]',
     '  sentinel kill-switch revoke-token --actor <id> [--state-dir <path>]',
+    '  sentinel emergency-stop status [--state-dir <path>]',
+    '  sentinel emergency-stop freeze --actor <id> --reason <reason> [--revoke-session <id>] [--state-dir <path>]',
+    '  sentinel emergency-stop unfreeze --actor <id> --reason <reason> [--state-dir <path>]',
     '  sentinel audit verify [--state-dir <path>]',
     '  sentinel audit export [--state-dir <path>] [--out <file>] [--format json|jsonl]',
     '  sentinel audit retention [--state-dir <path>] [--max-archives <n>] [--max-records <n>] [--show]',
@@ -2227,8 +2238,80 @@ async function runVerifyInstallCommand(args) {
   if (result.failed > 0) process.exitCode = 1;
 }
 
+
+// Emergency-stop freeze (round 324): the persistent r313 freeze
+// wired into every CLI route. main() classifies the route via
+// classifyCliRoute (src/policy/emergency-freeze.js) and, for
+// non-exempt routes, refuses while frozen BEFORE the handler
+// runs — no fetch, detector run, report, session/scope/target
+// mutation, or other tool call executes. The refusal carries
+// the recorded freeze actor/reason and is appended to the
+// operator audit log (EMERGENCY_STOP_REFUSAL; auditLogged false
+// exits 4, the established pattern). Exempt routes are safety
+// inspection, access removal, kill-switch trigger, and this
+// command itself. State dir: --state-dir in argv, else
+// SENTINEL_STATE_DIR, else the default state dir — commands
+// without a --state-dir option (detect/report/...) consult the
+// env/default, the same dir freeze writes to by default.
+async function runEmergencyStopCommand(args) {
+  const [action, ...actionArgs] = args;
+  if (!['status', 'freeze', 'unfreeze'].includes(action)) {
+    throw new Error('emergency-stop requires an action: status, freeze, or unfreeze.');
+  }
+  const revokeSessionIds = [];
+  const rest = [];
+  for (let i = 0; i < actionArgs.length; i += 1) {
+    if (actionArgs[i] === '--revoke-session') {
+      if (!actionArgs[i + 1]) throw new Error('--revoke-session requires a value.');
+      revokeSessionIds.push(actionArgs[i + 1]);
+      i += 1;
+    } else rest.push(actionArgs[i]);
+  }
+  const options = parseOptions(rest, ['--state-dir', '--actor', '--reason']);
+  const stateDirectory = path.resolve(options.stateDir || DEFAULT_STATE_DIRECTORY);
+  if (action === 'status') {
+    process.stdout.write(`${JSON.stringify(await freezeStatus(stateDirectory), null, 2)}\n`);
+    return;
+  }
+  if (action === 'freeze') {
+    const result = await freezePersistent({
+      stateDir: stateDirectory, actor: options.actor, reason: options.reason, sessionIds: revokeSessionIds,
+    });
+    const auditLogged = await appendOperatorAudit(stateDirectory, 'EMERGENCY_STOP_FREEZE', {
+      actor: options.actor, reason: options.reason, result: result.frozen ? 'FROZEN' : result.reason,
+    });
+    process.stdout.write(`${JSON.stringify({ ...result, auditLogged }, null, 2)}\n`);
+    if (!auditLogged) process.exitCode = 4;
+    else if (!result.frozen) process.exitCode = 1;
+    return;
+  }
+  const result = await unfreezePersistent({
+    stateDir: stateDirectory, actor: options.actor, reason: options.reason,
+  });
+  const auditLogged = await appendOperatorAudit(stateDirectory, 'EMERGENCY_STOP_UNFREEZE', {
+    actor: options.actor, reason: options.reason, result: result.unfrozen ? 'UNFROZEN' : result.reason,
+  });
+  process.stdout.write(`${JSON.stringify({ ...result, auditLogged }, null, 2)}\n`);
+  if (!auditLogged) process.exitCode = 4;
+  else if (!result.unfrozen) process.exitCode = 1;
+}
+
 async function main(argv) {
   const [command, ...args] = argv;
+  const classification = classifyCliRoute(command, args);
+  if (!classification.exempt) {
+    const stateDirectory = resolveFreezeStateDir(argv);
+    const gate = assertNotFrozenSync(stateDirectory, classification.route);
+    if (!gate.allowed) {
+      const auditLogged = await appendOperatorAudit(stateDirectory, 'EMERGENCY_STOP_REFUSAL', {
+        route: classification.route, reason: gate.reason,
+        frozenBy: gate.frozenBy || null, freezeReason: gate.freezeReason || null,
+      });
+      process.stdout.write(`${JSON.stringify({ refused: true, ...gate, auditLogged }, null, 2)}\n`);
+      process.exitCode = auditLogged ? 1 : 4;
+      return;
+    }
+  }
   if (command === 'backup') {
     await runBackup(args);
     return;
@@ -2271,6 +2354,10 @@ async function main(argv) {
   }
   if (command === 'detect') {
     await runDetect(args);
+    return;
+  }
+  if (command === 'emergency-stop') {
+    await runEmergencyStopCommand(args);
     return;
   }
   if (command === 'kill-switch') {

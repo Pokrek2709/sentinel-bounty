@@ -1,4 +1,5 @@
 const { spawn } = require('node:child_process');
+const { assertNotFrozenSync, resolveFreezeStateDir } = require('../policy/emergency-freeze');
 const fs = require('node:fs/promises');
 
 function requireString(value, field) {
@@ -45,13 +46,14 @@ class ControlledExecution {
   #approvalGate;
   #governor;
   #killSwitch;
+  #emergencyStop;
   #tools;
   #spawnProcess;
   #timeoutMs;
   #cancellationGraceMs;
   #killPollIntervalMs;
 
-  constructor({ registry, approvalGate, governor, killSwitch, tools = {}, spawnProcess = spawn, timeoutMs = 60_000, cancellationGraceMs = 1_000, killPollIntervalMs = 100 } = {}) {
+  constructor({ registry, approvalGate, governor, killSwitch, emergencyStop, tools = {}, spawnProcess = spawn, timeoutMs = 60_000, cancellationGraceMs = 1_000, killPollIntervalMs = 100 } = {}) {
     if (!registry || typeof registry.evaluate !== 'function' || typeof registry.getScopeFingerprint !== 'function') throw new TypeError('registry is required.');
     if (!approvalGate || typeof approvalGate.authorize !== 'function') throw new TypeError('approvalGate is required.');
     if (!governor || typeof governor.acquire !== 'function' || typeof governor.release !== 'function') throw new TypeError('governor is required.');
@@ -64,6 +66,15 @@ class ControlledExecution {
     this.#approvalGate = approvalGate;
     this.#governor = governor;
     this.#killSwitch = killSwitch;
+    // Emergency-stop freeze (round 324): checked before execution
+    // and polled during it, mirroring the kill switch. Callers may
+    // inject { assertNotFrozen }; the default binds the persistent
+    // freeze in SENTINEL_STATE_DIR / the canonical state dir, so
+    // omitting the dep does not silently unbind the freeze.
+    if (emergencyStop !== undefined && (!emergencyStop || typeof emergencyStop.assertNotFrozen !== 'function')) throw new TypeError('emergencyStop must provide assertNotFrozen().');
+    this.#emergencyStop = emergencyStop || {
+      assertNotFrozen: async () => assertNotFrozenSync(resolveFreezeStateDir([]), 'controlled-execution'),
+    };
     this.#tools = Object.freeze(Object.fromEntries(Object.entries(tools).map(([name, definition]) => {
       requireString(name, 'tool name');
       if (!definition || typeof definition.command !== 'string' || !Array.isArray(definition.args)) throw new TypeError(`Tool ${name} must define a command and fixed args.`);
@@ -79,6 +90,8 @@ class ControlledExecution {
   async execute({ targetId, requestUrl, action, toolName, approvalId, estimatedRequests, scopeFingerprint }) {
     const killStatus = await this.#killSwitch.assertNotTriggered();
     if (!killStatus.allowed) return result(false, killStatus.reason, killStatus.reason === 'KILL_SWITCH_ACTIVE' ? { cancellation: 'KILL_SWITCH_ACTIVE' } : {});
+    const freezeStatus = await this.#emergencyStop.assertNotFrozen();
+    if (!freezeStatus.allowed) return result(false, freezeStatus.reason, { cancellation: 'EMERGENCY_STOP_FROZEN', freeze: freezeStatus });
 
     const tool = this.#tools[toolName];
     if (!tool) return result(false, 'TOOL_NOT_ALLOWLISTED', { toolName });
@@ -197,6 +210,8 @@ class ControlledExecution {
           if (typeof this.#killSwitch.heartbeatWorker === 'function') await this.#killSwitch.heartbeatWorker(workerId);
           const currentKillStatus = await this.#killSwitch.assertNotTriggered();
           if (!currentKillStatus.allowed) await terminate({ cause: 'KILL_SWITCH' });
+          const currentFreezeStatus = await this.#emergencyStop.assertNotFrozen();
+          if (!currentFreezeStatus.allowed) await terminate({ cause: 'KILL_SWITCH' });
         } catch {
           // An unreadable kill-switch state is fail-closed: stop the child.
           // terminate() itself can throw (e.g. signalling a process

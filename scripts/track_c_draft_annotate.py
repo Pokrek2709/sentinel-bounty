@@ -32,6 +32,11 @@ Usage:
       --nim-draft
       # live: write draft.md.variants.md for human review
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from freeze_gate import freeze_gate as _freeze_gate
+_freeze_gate('track_c_draft_annotate.py')  # r324 emergency-stop freeze
+
 import argparse
 import hashlib
 import json

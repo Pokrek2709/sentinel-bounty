@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('pattern-quarantine.cjs'); // r324 emergency-stop freeze
 // Pattern-quarantine CLI (round 311). Offline: reads a JSON
 // record { store?, operations: [{op, ...}] } where op is
 // submit|approve|reject|rollback, applies them in order, and

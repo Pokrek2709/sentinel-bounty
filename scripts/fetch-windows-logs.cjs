@@ -1,3 +1,4 @@
+require('./freeze-gate.cjs').freezeGate('fetch-windows-logs.cjs'); // r324 emergency-stop freeze
 // Windows CI log archiver (round 99).
 //
 // Rounds 91-92 archived the four red-run logs by hand: the operator

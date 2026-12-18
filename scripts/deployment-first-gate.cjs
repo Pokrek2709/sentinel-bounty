@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('deployment-first-gate.cjs'); // r324 emergency-stop freeze
 // Deployment-first gate CLI (round 298). Offline: reads a lab
 // deployment record JSON (service, liveness probe, baseline),
 // prints the per-gate verdict, exit 0 only on go. Never contacts

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('independent-falsifier.cjs'); // r324 emergency-stop freeze
 // Independent falsifier CLI (round 300). Offline: reads a
 // falsifier record JSON (blind replay + negative control),
 // prints the verdict, exit 0 only when the claim survived.

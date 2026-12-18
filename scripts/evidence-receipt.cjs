@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('evidence-receipt.cjs'); // r324 emergency-stop freeze
 // Evidence receipt CLI (round 299). Offline, local files only.
 //   validate: --input <receipt.json> [--base-dir <dir>] [--json]
 //             exit 0 only when every evidence file exists and its

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('chain-dig.cjs'); // r324 emergency-stop freeze
 // Offline CLI for src/analysis/chain-dig.js (round 283).
 // Reads only local files; never touches the network. The
 // operator encodes sweep results / a dug chain from source

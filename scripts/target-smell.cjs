@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('target-smell.cjs'); // r324 emergency-stop freeze
 // Offline CLI for src/analysis/target-smell.js (round 282).
 // Reads only local files; never touches the network. The operator
 // supplies structured signals read from public program pages /

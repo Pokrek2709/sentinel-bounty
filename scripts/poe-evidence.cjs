@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('poe-evidence.cjs'); // r324 emergency-stop freeze
 // POE evidence CLI (round 310). Offline: reads a JSON record
 // { claim, sourceTexts } and prints the POE verdict. Exit 0
 // when the claim is mechanically valid at its stated level,

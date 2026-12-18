@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('credential-isolation.cjs'); // r324 emergency-stop freeze
 // Credential-isolation CLI (round 313). Offline: reads a JSON
 // record { baseEnv, allowlist?, secretRefs?, exception?,
 // now? } and prints the isolated env construction (names and

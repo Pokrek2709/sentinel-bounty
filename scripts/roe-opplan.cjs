@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('roe-opplan.cjs'); // r324 emergency-stop freeze
 // RoE/OPPLAN CLI (round 312). Offline: reads a JSON record
 // { roe, objectives, now?, actions?: [{objectiveId, requests,
 // noise, at}] }, builds the plan, runs the actions through the

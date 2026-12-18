@@ -1,3 +1,4 @@
+require('./freeze-gate.cjs').freezeGate('check-deployed-versions.cjs'); // r324 emergency-stop freeze
 // Deployed-version check helper (round 178, scope completeness).
 //
 // Reads `version()` from each deployed proxy through read-only

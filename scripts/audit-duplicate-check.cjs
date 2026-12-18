@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('audit-duplicate-check.cjs'); // r324 emergency-stop freeze
 // Offline CLI for src/analysis/audit-duplicate-check.js (round
 // 256). Reads only local files; never touches the network.
 // --template prints the ledger/search template to fill in before

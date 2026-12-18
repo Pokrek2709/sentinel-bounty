@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('gap-work-order.cjs'); // r324 emergency-stop freeze
 // Gap work-order CLI (round 301). Offline: reads a JSON record
 // { surface: <r286 checklist input>, trace?: <round trace
 // record> }, derives structured work orders from the coverage

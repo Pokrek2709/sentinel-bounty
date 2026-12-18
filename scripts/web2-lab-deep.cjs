@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('web2-lab-deep.cjs'); // r324 emergency-stop freeze
 // Offline CLI for the round-260 deep Web2 lab validation
 // (lab/web2-lab-deep.js). Runs the synthetic in-process lab twice
 // (fresh instance each time) and prints per-class lab recall /

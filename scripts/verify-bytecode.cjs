@@ -1,3 +1,4 @@
+require('./freeze-gate.cjs').freezeGate('verify-bytecode.cjs'); // r324 emergency-stop freeze
 // Bytecode-vs-source comparison helper (round 146, scope completeness).
 //
 // Offline-only: reads deployed and locally compiled runtime bytecode

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('text-sweep-fallback.cjs'); // r324 emergency-stop freeze
 // Text-sweep fallback CLI (round 321). Offline: reads a JSON
 // record { target, pin:{source,ref?,recordedAt}, files:[...],
 // patterns?:[{id,pattern,flags?}] }. Each file is pinned by

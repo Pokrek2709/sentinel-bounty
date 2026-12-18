@@ -1,4 +1,5 @@
 'use strict';
+require('./freeze-gate.cjs').freezeGate('variant-search.cjs'); // r324 emergency-stop freeze
 
 // Variant search CLI (round 226): sibling/variant pass over source
 // already on disk. Local files only — no network, no target, no

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('risk-decision.cjs'); // r324 emergency-stop freeze
 // Risk-decision document generator CLI (round 290). Offline:
 // reads a risk-decision record JSON (written rules verbatim or
 // recorded, grey dimensions, consequences, opening conditions,

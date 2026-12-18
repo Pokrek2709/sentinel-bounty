@@ -80,6 +80,7 @@ const path = require('node:path');
 const { AuditLog } = require('../audit/audit-log');
 const { ApprovalGate } = require('../policy/approval-gate');
 const { PersistentKillSwitch } = require('../policy/persistent-kill-switch');
+const { assertNotFrozenSync } = require('../policy/emergency-freeze');
 const { RequestGovernor } = require('../policy/request-governor');
 const { TargetRegistry, normalizeUrl } = require('../scope/target-registry');
 const { PublicHttpAdapter } = require('./public-http-adapter');
@@ -249,6 +250,14 @@ async function resolveFetchContext({ stateDir, url, timeoutMs, maxBodyBytes, pro
   const guard = await killSwitch.assertNotTriggered();
   if (!guard.allowed) {
     return { allowed: false, reason: guard.reason, targetId: entry.target_id };
+  }
+  // Emergency-stop freeze (round 324): module-level, so preview,
+  // mint, and run refuse while frozen even for direct callers,
+  // not only via the CLI choke point. Checked before any
+  // approval token is minted or spent.
+  const freeze = assertNotFrozenSync(stateDir, 'fetch');
+  if (!freeze.allowed) {
+    return { allowed: false, reason: freeze.reason, targetId: entry.target_id, freeze };
   }
   // Non-default ports are refused before any approval is spent
   // (round 127, B3): scope ignores the port, so without this a

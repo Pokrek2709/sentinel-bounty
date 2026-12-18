@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('deployed-vs-source.cjs'); // r324 emergency-stop freeze
 // Offline CLI for src/verification/deployed-vs-source.js (round 238).
 // Reads only local files; never touches the network. --live-plan
 // prints the read-only fetches a real round would run OUTSIDE this

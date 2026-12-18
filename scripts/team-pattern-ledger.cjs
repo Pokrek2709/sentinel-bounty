@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('team-pattern-ledger.cjs'); // r324 emergency-stop freeze
 // Team-pattern ledger CLI (round 287). Local only: reads/writes a
 // ledger JSON already on disk; never fetches or touches the
 // network. Default ledger is the seeded

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('recon-scope.cjs'); // r324 emergency-stop freeze
 // Offline CLI for src/verification/recon-scope.js (round 259).
 // Reads only local files; never touches the network. --template
 // prints the vague-scope recon checklist to fill in before

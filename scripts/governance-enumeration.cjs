@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('governance-enumeration.cjs'); // r324 emergency-stop freeze
 // Offline CLI for src/verification/governance-enumeration.js (round 254).
 // Reads only local files; never touches the network. --live-plan
 // prints the read-only reads a real round would run OUTSIDE this

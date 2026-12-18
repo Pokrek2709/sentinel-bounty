@@ -1,3 +1,4 @@
+require('./freeze-gate.cjs').freezeGate('bench-detect.cjs'); // r324 emergency-stop freeze
 // Detect-pipeline benchmark (round 120).
 //
 // Measures the detect pipeline on a fixed, reproducible corpus —

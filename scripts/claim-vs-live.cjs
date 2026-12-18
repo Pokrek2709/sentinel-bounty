@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('claim-vs-live.cjs'); // r324 emergency-stop freeze
 // Offline CLI for src/verification/claim-vs-live.js (round 255).
 // Reads only local files; never touches the network. --template
 // prints the pinned-claim template to fill in before judging.

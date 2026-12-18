@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./freeze-gate.cjs').freezeGate('actor-trust-map.cjs'); // r324 emergency-stop freeze
 // Actor trust map CLI (round 285). Local only: reads a structured
 // JSON input and/or a source file already on disk; never fetches,
 // clones, or touches the network. Exit 0 when the map is complete
