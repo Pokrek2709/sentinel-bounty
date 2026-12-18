@@ -297,11 +297,19 @@ function validateDraftWithClaimGate(draftText, claimInput, auditDuplicateInput) 
   if (claimGate.ok && claimGate.verdict !== 'kontradiksi') {
     errors.push(`claim verdict is "${claimGate.verdict}", not "kontradiksi" — no discrepancy to submit`);
   }
+  // Round 322: a source-proven, runtime-unconfirmed draft has
+  // no gate errors yet is not submit-ready, so `ok` keys on the
+  // pre-draft gate's own ok (confirmed only), not error count.
+  const sourceProvenPassed = preDraftGate.gatePassed
+    && preDraftGate.verdict === 'source-proven-runtime-unconfirmed';
   return {
-    ok: errors.length === 0,
+    ok: errors.length === 0 && preDraftGate.ok,
     verdict: !claimGate.ok ? 'claim-unverified'
       : (claimGate.verdict !== 'kontradiksi' ? claimGate.verdict
-        : (!preDraftGate.ok ? 'pre-draft-incomplete' : 'kontradiksi')),
+        : (preDraftGate.ok ? 'kontradiksi'
+          : (sourceProvenPassed
+            ? 'source-proven-runtime-unconfirmed' : 'pre-draft-incomplete'))),
+    submitRequiresUserWord: preDraftGate.submitRequiresUserWord,
     preDraftGate,
     claimGate,
     errors,

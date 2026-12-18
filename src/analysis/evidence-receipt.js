@@ -217,6 +217,13 @@ function validatePreDraftGateWithReceipt(draftText, auditDuplicateInput, receipt
   const evidenceReceipt = validateEvidenceReceipt(receipt, receiptOptions);
   const errors = [
     ...preDraftGate.errors,
+    // Round 322: source-proven passes its own entry checks with
+    // no gate errors; name why it still is not a confirmed
+    // claim here, so ok:false never reads as a bare mystery.
+    ...(preDraftGate.verdict === 'source-proven-runtime-unconfirmed'
+      ? ['verdict is "source-proven, runtime-unconfirmed" — not a confirmed claim; '
+        + 'sending/submitting requires a separate explicit user word']
+      : []),
     ...evidenceReceipt.errors.map((e) => `evidence-receipt: ${e}`),
   ];
   return {

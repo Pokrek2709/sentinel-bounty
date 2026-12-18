@@ -51,7 +51,7 @@ const { validatePreDraftGate } = require('./pre-draft-gate');
 
 // Same pin shape the pre-draft gate accepts, so a rendered
 // reachable sequence passes its pin check by construction.
-const PIN = /^[\w./-]+\.(?:rs|sol|js|ts|py|go|move):\d+(?:-\d+)?$/;
+const PIN = /^[\w./-]+\.(?:rs|sol|tsx|jsx|js|ts|py|go|move):\d+(?:-\d+)?$/;
 const VISIBILITIES = Object.freeze(['external', 'public', 'internal', 'private']);
 const GUARD_KINDS = Object.freeze([
   'access-control', 'reentrancy', 'pause', 'input-validation', 'signature', 'custom',
@@ -615,10 +615,19 @@ function validateChainWithPreDraft(chain, draftText, auditDuplicateInput) {
     };
   }
   const preDraftGate = validatePreDraftGate(draftText, auditDuplicateInput);
+  // Round 322: a source-proven, runtime-unconfirmed draft that
+  // passes its entry checks is a candidate of that class —
+  // eligible, never ok/submit-ready, submit needs a separate
+  // explicit user word.
+  const sourceProvenPassed = preDraftGate.gatePassed
+    && preDraftGate.verdict === 'source-proven-runtime-unconfirmed';
   return {
     ok: preDraftGate.ok,
-    verdict: preDraftGate.ok ? 'candidate' : 'pre-draft-incomplete',
+    verdict: preDraftGate.ok ? 'candidate'
+      : (sourceProvenPassed
+        ? 'source-proven-runtime-unconfirmed' : 'pre-draft-incomplete'),
     candidateEligible: true,
+    submitRequiresUserWord: preDraftGate.submitRequiresUserWord,
     chain: chainResult,
     preDraftGate,
     errors: preDraftGate.errors,

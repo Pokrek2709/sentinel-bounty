@@ -225,7 +225,10 @@ Before any report leaves, the coordinator ticks each item:
     an explicit `Verdict: confirmed` line. A draft that fails
     the gate is not polished or submitted; the r234 Exponent
     draft and its Certora L-02 ledger are the fixtures that
-    must fail.
+    must fail. Round 322 adds the second gate outcome below:
+    a `source-proven, runtime-unconfirmed` draft that passes
+    its entry checks is `gatePassed`, never submit-ready, and
+    leaves only on a separate explicit user word.
 
 ## Optional drafting aid (round 197)
 
@@ -241,6 +244,36 @@ against this standard's banned phrases and no-AI-mention rule.
 Variants are advisory: adopted wording is rewritten and re-pinned
 by hand, the annotation is deleted, and checklist item 13 records
 that this happened. Nothing about the aid appears in the report.
+
+## Source-proven, runtime-unconfirmed (round 322)
+
+One verdict class sits between confirmed and needs-evidence:
+the reachable sequence is proven from pinned source and a lab
+model PoC, but a named runtime condition is explicitly
+untested (the Keeper TON Connect shape, r319). The draft
+carries `Verdict: source-proven, runtime-unconfirmed` and
+must pass `validatePreDraftGate` entry checks: pinned
+reachable sequence, lab model PoC with controls and an
+observed outcome, duplicate check scoped to public sources
+with private duplicate status stated unknown, the r256
+ledger, and an explicit untested runtime falsifier stating
+the condition that would kill the claim.
+
+Claim discipline for this class is mechanical. The report
+body states runtime is not confirmed and names the
+falsifier. It never claims "confirmed", device-verified or
+device-tested, production exploitability, or submit-ready.
+Severity may be assessed against the program's own
+definition, quoted verbatim, as an assessment — not as a
+measured runtime result. Symmetrically, a `confirmed` draft
+that admits runtime is unconfirmed is rejected by the gate
+and downgraded to this class.
+
+Passing entry is `gatePassed`, never submit-ready. Sending
+or submitting a report in this class requires a separate
+explicit user word, every time; the verdict authorises
+nothing by itself. Full definition:
+`docs/source-proven-runtime-unconfirmed-r322.md`.
 
 ## When there is no confirmed finding
 
