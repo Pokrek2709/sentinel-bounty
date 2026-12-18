@@ -128,7 +128,7 @@ function usage() {
     '  sentinel report stats <report.json> [--json]',
     '  sentinel report render <report.json> --format markdown|json|html|csv|summary|jsonl [--out <file>]',
     '  sentinel report-diff <old-report.json> <new-report.json> [--format markdown|json] [--out <diff.md>]',
-    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|all-js|tainted-pickle|tainted-include|tainted-unserialize|tainted-py-command-execution|tainted-py-eval-exec|tainted-php-command-execution|tainted-php-file-upload|tainted-php-sql-injection|tainted-py-ssrf|tainted-php-path-traversal|solidity-unchecked-erc20-transfer|tainted-py-xpath|rust-unwrap-expect|rust-unsafe-block|rust-transmute|rust-static-mut|rust-unchecked-arithmetic|tainted-py-ldap|ts-attestor-balance-delta|solidity-digest-scope|solidity-fee-cap|solidity-arbitrary-call|solidity-spot-price|solidity-strict-balance-equality|solidity-push-payment-dos|solidity-vote-gated-action|solidity-missing-code-check|solidity-oracle-zero-answer|solidity-oracle-staleness-underflow|solidity-flash-loan-balance-repayment|solidity-noop-verifier|solidity-arbitrary-delegatecall|solidity-parallel-array-length|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
+    '  sentinel detect [--detector stub|secret-scan|dangerous-call|insecure-crypto|hardcoded-credential|insecure-transport|tainted-deserialize|tainted-command-execution|tainted-sql|tainted-xss|tainted-ssti|tainted-path-traversal|tainted-ssrf|tainted-ldap|tainted-xpath|tainted-open-redirect|solidity-reentrancy|solidity-access-control|solidity-unprotected-initializer|solidity-rounding|solidity-tx-origin|solidity-weak-randomness|solidity-oracle-dependence|solidity-signature-replay|solidity-unchecked-call|solidity-cross-function-reentrancy|tainted-xxe|tainted-redos|tainted-prototype-pollution|all-js|tainted-pickle|tainted-include|tainted-unserialize|tainted-py-command-execution|tainted-py-eval-exec|tainted-php-command-execution|tainted-php-file-upload|tainted-php-sql-injection|tainted-py-ssrf|tainted-php-path-traversal|solidity-unchecked-erc20-transfer|tainted-py-xpath|rust-unwrap-expect|rust-unsafe-block|rust-transmute|rust-static-mut|rust-unchecked-arithmetic|tainted-py-ldap|ts-attestor-balance-delta|solidity-digest-scope|solidity-fee-cap|solidity-arbitrary-call|solidity-spot-price|solidity-strict-balance-equality|solidity-push-payment-dos|solidity-vote-gated-action|solidity-missing-code-check|solidity-oracle-zero-answer|solidity-oracle-staleness-underflow|solidity-flash-loan-balance-repayment|solidity-noop-verifier|solidity-arbitrary-delegatecall|solidity-parallel-array-length|ts-async-response-slot-race|<path>] --input <record.json> [--session-id <id>] [--target-id <id>] [--asset-id <id>] [--out <findings.json>] [--ai-verify]',
     '  sentinel verify-install [--state-dir <path>] [--skill-dir <path>] [--fix]',
     '',
     'The checker performs no network requests and does not invoke security tools.',
@@ -1951,6 +1951,17 @@ async function runDetect(args) {
   // variable with no dominating length proof
   // (CWE-20), one finding per entry and loop site, at
   // the loop's line;
+  // `ts-async-response-slot-race` (round 320) is the
+  // sixty-second real detector and the SECOND
+  // TYPESCRIPT detector — a regex scan over
+  // operator-supplied text (no JS parse path:
+  // TypeScript rejects the Acorn parser), flagging a
+  // single-slot promise bridge that rejects the
+  // previous request and overwrites the slot before
+  // the new request is displayed, then resolves
+  // whatever promise currently sits in the slot on
+  // approval with no request-id check (CWE-362), one
+  // finding per slot, never carrying a literal value;
   // a path loads a custom detector module
   // from inside the skill directory (refused with a named
   // DETECTOR_* error when it is missing, malformed, a

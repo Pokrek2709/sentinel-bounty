@@ -526,3 +526,19 @@ registry check once Builder A's detector lands.
   and RustSec advisory-db all fetched successfully via the proxy.
   DVWA's HEAD commit was verified via the GitHub API; the two CVE
   records were read via web search (NVD).
+
+## Round 320 addition — synthetic TypeScript async-race label
+
+- `synthetic/ts-async-response-slot-race-01.ts` (label
+  `syn-ts-async-response-slot-race-01`): SYNTHETIC minimal
+  extraction of the Keeper TON Connect response-routing
+  pattern pinned in round 319
+  (`docs/keeper-tonconnect-routing-r319.md`;
+  TonConnectSubscription.tsx:38-56,91-102,150-161,
+  native-bridge.ts:21-30), written for round 320. Not a
+  copy of the upstream file; no upstream source was copied
+  into the corpus. Negative fixtures (queue/serialization,
+  resolve by request id, reject-new-when-busy, single
+  normal request) are test fixtures under
+  `tests/fixtures/ts-async-response-slot-race/`, not corpus
+  labels.

@@ -548,5 +548,16 @@
     "label-source": "Local audit ~/workspace/bugbounty-defi/sparklend/AUDIT.md F-05 (B-F1) + poc/test/B_F1_ALMProxyDelegateCall.t.sol (2 tests pass); code sparkdotfi/spark-alm-controller @ 9c7dffe3c1171428684bc63cbbfb17e23b8a7bf3, src/ALMProxy.sol copied byte-identical from the local audit tree (cmp-verified round 213)",
     "note": "Manual auth-revocation class (round 213): doDelegateCall (ALMProxy.sol:43) is onlyRole(CONTROLLER) gated, so access-control shapes look sound; the flaw is delegatecall-into-own-storage persistence across role revocation, spanning ALMProxyFreezable.removeController. No detector models revocation persistence. Round-213 probe of all 22 solidity detectors: zero findings on this file (arbitrary-call silent because the call is role-gated).",
     "source": "sparklend"
+  },
+  {
+    "cwe": "CWE-362",
+    "detector-expected": "ts-async-response-slot-race",
+    "file": "synthetic/ts-async-response-slot-race-01.ts",
+    "flaw": "A second injected request rejects the first promise and overwrites the single response slot before onTransaction runs; onTransaction throws 'already in progress' unawaited, so the first prompt stays displayed, and approval resolves whatever promise is in the slot now with a response carrying the displayed request's id — the signed response goes to the second requester and the first is told it was cancelled.",
+    "function": "useInjectedBridgeRequestsSubscription",
+    "id": "syn-ts-async-response-slot-race-01",
+    "label-source": "Round-319 Keeper TON Connect routing analysis (docs/keeper-tonconnect-routing-r319.md): TonConnectSubscription.tsx:38-56 (reject previous + overwrite slot), :91-102 (onTransaction throws, unawaited), :150-161 (approval resolves current slot occupant with displayed id), native-bridge.ts:21-30 (bridge resolves by queryId only).",
+    "note": "SYNTHETIC file: minimal extraction of the round-319 pattern, not a copy of the upstream TonConnectSubscription.tsx. Round r320: detector-expected set to ts-async-response-slot-race, the new regex-first TypeScript detector for this shape; negative fixtures (queue/serialization, resolve by request id, reject-new-when-busy, single normal request) live in tests/fixtures/ts-async-response-slot-race/.",
+    "source": "synthetic"
   }
 ]
