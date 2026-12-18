@@ -150,6 +150,19 @@ const { rustAttributeSpans, matchInAttribute, rustTestLines } = require('./rust-
 //               U256, and u128::MAX * 1e12 fits U256, so the
 //               Option is always Some. Untyped/shadowed/expression
 //               arguments still fire.
+//   decimal-loop-bound (round 325)
+//               Decimal::from_u128(ident) where a preceding
+//               `while ident > CONST { ident /= <int>=2 }` loop
+//               (no break, no other write to ident in or after
+//               the loop) bounds ident by an in-file u128 const
+//               proven <= 2^96-1, so the Option is always Some.
+//   decimal-trunc-to-u128 (round 325)
+//               ident.to_u128() where ident = root.trunc(),
+//               root is Decimal-typed in-file (param, annotated
+//               let, self.<Decimal field>, Decimal:: ctor) and
+//               assert!(root.is_sign_positive()) precedes it with
+//               no reassignment of root/ident: a non-negative
+//               Decimal is <= 7.9e28 < u128::MAX, always Some.
 //   size-of-try-to-vec
 //               x.try_to_vec().unwrap().len() (or .expect(..)):
 //               the Anchor/borsh size idiom — serializing an
@@ -283,6 +296,137 @@ function preciseNumberWidening(lines, index, prefix, functionSpans, linePrefix) 
   return !shadowRe.test(head.replace(/\blet\s+(?:mut\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*$/, ''));
 }
 
+// Enclosing-function scope text before the unwrap line, plus the
+// line prefix. Returns null outside any function span.
+function fnScopeBefore(lines, index, functionSpans, linePrefix) {
+  const lineNumber = index + 1;
+  let fnStart = 0;
+  for (const span of functionSpans) {
+    if (lineNumber >= span.start && lineNumber <= span.end && span.start > fnStart) {
+      fnStart = span.start;
+    }
+  }
+  if (fnStart === 0) return null;
+  return lines.slice(fnStart - 1, index).join('\n')
+    + (index > fnStart - 1 ? '\n' : '') + linePrefix;
+}
+
+const MAX_U96 = (1n << 96n) - 1n;
+
+// In-file `const NAME: u128 = <expr>;` proven <= 2^96-1. Only
+// literal and (1 << N) [- 1] forms are evaluated; anything else
+// (cross-file const, call, arithmetic) fails closed.
+function constProvenWithinU96(lines, name) {
+  const re = new RegExp(
+    String.raw`\bconst\s+${escapeRegExp(name)}\s*:\s*u128\s*=\s*([^;]+);`);
+  const m = re.exec(lines.join('\n'));
+  if (!m) return false;
+  const expr = m[1].trim();
+  const shift = /^\(?\s*1(?:u128)?\s*<<\s*(\d+)\s*\)?\s*(?:-\s*1)?$/.exec(expr);
+  if (shift) {
+    const n = BigInt(shift[1]);
+    const value = expr.includes('-') ? (1n << n) - 1n : (1n << n);
+    return value <= MAX_U96;
+  }
+  if (/^\d[\d_]*$/.test(expr)) return BigInt(expr.replace(/_/g, '')) <= MAX_U96;
+  return false;
+}
+
+// Decimal loop bound (round 325): see exemption list above.
+function decimalLoopBound(lines, index, prefix, functionSpans, linePrefix) {
+  const m = /\bDecimal::from_u128\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/.exec(prefix);
+  if (!m) return false;
+  const ident = m[1];
+  const scope = fnScopeBefore(lines, index, functionSpans, linePrefix);
+  if (scope === null) return false;
+  const loopRe = new RegExp(
+    String.raw`\bwhile\s+${escapeRegExp(ident)}\s*>=?\s*([A-Z][A-Z0-9_]*)\s*\{`, 'g');
+  let loop = null;
+  let lm;
+  while ((lm = loopRe.exec(scope)) !== null) loop = lm;
+  if (!loop || !constProvenWithinU96(lines, loop[1])) return false;
+  // Brace-match the loop body.
+  const bodyStart = loop.index + loop[0].length;
+  let depth = 1;
+  let i = bodyStart;
+  while (i < scope.length && depth > 0) {
+    if (scope[i] === '{') depth += 1;
+    else if (scope[i] === '}') depth -= 1;
+    i += 1;
+  }
+  if (depth !== 0) return false;
+  const body = scope.slice(bodyStart, i - 1);
+  const after = scope.slice(i);
+  if (/\bbreak\b/.test(body)) return false;
+  // Body must divide ident by an integer >= 2 and write ident in
+  // no other way (no plain/compound assignment, no &mut borrow).
+  const divRe = new RegExp(
+    String.raw`\b${escapeRegExp(ident)}\s*/=\s*(\d[\d_]*)\b`);
+  const div = divRe.exec(body);
+  if (!div || BigInt(div[1].replace(/_/g, '')) < 2n) return false;
+  const writeRe = new RegExp(
+    String.raw`(?:\b${escapeRegExp(ident)}\s*(?:[+\-*/%&|^]|<<|>>)?=[^=]|\blet\s+(?:mut\s+)?${escapeRegExp(ident)}\b|&\s*mut\s+${escapeRegExp(ident)}\b)`, 'g');
+  const writes = [...body.matchAll(writeRe)];
+  if (writes.length !== 1 || !writes[0][0].includes('/=')) return false;
+  // After the loop ident must not be mentioned at all before the
+  // receiver, except the `let ident =` binding of this statement.
+  const head = after.replace(
+    new RegExp(String.raw`\blet\s+(?:mut\s+)?${escapeRegExp(ident)}\s*=\s*Decimal::from_u128\s*\(\s*${escapeRegExp(ident)}\s*\)\s*$`), '');
+  return !new RegExp(String.raw`\b${escapeRegExp(ident)}\b`).test(head);
+}
+
+// Decimal trunc to u128 (round 325): see exemption list above.
+function decimalTruncToU128(lines, index, prefix, functionSpans, linePrefix) {
+  const m = /(?:^|[^A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*to_u128\(\)\s*$/.exec(prefix);
+  if (!m) return false;
+  const ident = m[1];
+  const scope = fnScopeBefore(lines, index, functionSpans, linePrefix);
+  if (scope === null) return false;
+  const truncRe = new RegExp(
+    String.raw`\blet\s+${escapeRegExp(ident)}\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*trunc\(\)\s*;`);
+  const trunc = truncRe.exec(scope);
+  if (!trunc) return false;
+  const root = trunc[1];
+  if (root === ident) return false;
+  const assertRe = new RegExp(
+    String.raw`\bassert!\s*\(\s*(?:${escapeRegExp(root)}\s*\.\s*is_sign_positive\(\)|!\s*${escapeRegExp(root)}\s*\.\s*is_sign_negative\(\))\s*\)`);
+  const assertion = assertRe.exec(scope);
+  if (!assertion || assertion.index > trunc.index) return false;
+  // Root must be Decimal-typed by in-file evidence.
+  const fileText = lines.join('\n');
+  let decimalTyped = new RegExp(
+    String.raw`\b${escapeRegExp(root)}\s*:\s*&?\s*Decimal\b`).test(scope)
+    || new RegExp(
+      String.raw`\blet\s+(?:mut\s+)?${escapeRegExp(root)}\s*=\s*Decimal::`).test(scope);
+  if (!decimalTyped) {
+    const fieldAssign = new RegExp(
+      String.raw`\blet\s+(?:mut\s+)?${escapeRegExp(root)}\s*=\s*self\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*;`)
+      .exec(scope);
+    if (fieldAssign) {
+      decimalTyped = new RegExp(
+        String.raw`\b${escapeRegExp(fieldAssign[1])}\s*:\s*Decimal\b`).test(fileText);
+    }
+  }
+  if (!decimalTyped) return false;
+  // No reassignment/shadowing of root or ident anywhere in scope
+  // beyond their single bindings (the trunc let for ident; the
+  // final `let ident = ...<receiver>` binding is stripped first).
+  const cleaned = scope.replace(
+    new RegExp(String.raw`\blet\s+(?:mut\s+)?${escapeRegExp(ident)}\s*=\s*[^;]*$`), '');
+  for (const name of [root, ident]) {
+    const lets = [...cleaned.matchAll(new RegExp(
+      String.raw`\blet\s+(?:mut\s+)?${escapeRegExp(name)}\b`, 'g'))];
+    if (lets.length > 1) return false;
+    const unbound = cleaned.replace(new RegExp(
+      String.raw`\blet\s+(?:mut\s+)?${escapeRegExp(name)}\b[^=;]*=`, 'g'), '');
+    if (new RegExp(String.raw`\b${escapeRegExp(name)}\s*(?:[+\-*/%&|^]|<<|>>)?=[^=]`)
+      .test(unbound)) return false;
+    if (new RegExp(String.raw`&\s*mut\s+${escapeRegExp(name)}\b`).test(cleaned)) return false;
+  }
+  return true;
+}
+
+
 function unwrapExemption(lines, index, matchIndex, attributeSpans, testLines, functionSpans, rest) {
   const lineNumber = index + 1;
   if (matchInAttribute(attributeSpans, lineNumber, matchIndex)) return 'attribute';
@@ -296,6 +440,12 @@ function unwrapExemption(lines, index, matchIndex, attributeSpans, testLines, fu
   if (CONST_CONSTRUCTOR_RECEIVER.test(prefix)) return 'const-constructor';
   if (preciseNumberWidening(lines, index, prefix, functionSpans, lines[index].slice(0, matchIndex))) {
     return 'precise-number-widening';
+  }
+  if (decimalLoopBound(lines, index, prefix, functionSpans, lines[index].slice(0, matchIndex))) {
+    return 'decimal-loop-bound';
+  }
+  if (decimalTruncToU128(lines, index, prefix, functionSpans, lines[index].slice(0, matchIndex))) {
+    return 'decimal-trunc-to-u128';
   }
   if (typeof rest === 'string' && TRY_TO_VEC_RECEIVER.test(prefix)
     && SIZE_OF_SUFFIX.test(rest)) return 'size-of-try-to-vec';

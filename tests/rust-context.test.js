@@ -166,3 +166,120 @@ test('rust-unwrap-expect r269: PreciseNumber dangerous twins still fire', () => 
   assert.equal(unwrapCount(
     'pub fn f(other: u128) {\n    let pn = PreciseNumber::new(value).unwrap();\n}'), 1);
 });
+
+test('rust-unwrap-expect r325: loop-bound and trunc-to-u128 shapes are exempt', () => {
+  // dec_num from_precise_number shape: loop exit bounds num by an
+  // in-file const proven <= 2^96-1.
+  assert.equal(unwrapCount([
+    'const MAX_U96: u128 = (1 << 96) - 1;',
+    'fn f(pn: &Number) -> Decimal {',
+    '    let mut num = pn.value.as_u128();',
+    '    let mut n = 0;',
+    '    while num > MAX_U96 {',
+    '        n += 1;',
+    '        num /= 10;',
+    '    }',
+    '    let num = Decimal::from_u128(num).unwrap();',
+    '    num',
+    '}',
+  ].join('\n')), 0);
+  // dec_num to_precise_number shape: Decimal field, sign assert,
+  // trunc, then to_u128.
+  assert.equal(unwrapCount([
+    'pub struct DNum { pub value: Decimal }',
+    'impl DNum {',
+    '    fn to_precise_number(&self) -> u128 {',
+    '        let d = self.value;',
+    '        assert!(d.is_sign_positive());',
+    '        let int_part = d.trunc();',
+    '        Number::from(int_part.to_u128().unwrap())',
+    '    }',
+    '}',
+  ].join('\n')), 0);
+  // Decimal-typed parameter root also proves the trunc shape.
+  assert.equal(unwrapCount([
+    'fn f(d: Decimal) -> u128 {',
+    '    assert!(!d.is_sign_negative());',
+    '    let int_part = d.trunc();',
+    '    int_part.to_u128().unwrap()',
+    '}',
+  ].join('\n')), 0);
+});
+
+test('rust-unwrap-expect r325: dangerous twins still fire', () => {
+  const loopHead = [
+    'const MAX_U96: u128 = (1 << 96) - 1;',
+    'fn f() {',
+    '    let mut num = compute();',
+  ];
+  // Break can exit the loop above the bound.
+  assert.equal(unwrapCount([...loopHead,
+    '    while num > MAX_U96 { if stop() { break; } num /= 10; }',
+    '    let num = Decimal::from_u128(num).unwrap();',
+    '}'].join('\n')), 1);
+  // Reassignment after the loop voids the bound.
+  assert.equal(unwrapCount([...loopHead,
+    '    while num > MAX_U96 { num /= 10; }',
+    '    num = compute();',
+    '    let num = Decimal::from_u128(num).unwrap();',
+    '}'].join('\n')), 1);
+  // Division by 1 makes no progress; bound const too large;
+  // const not defined in-file (cross-crate DENOM shape).
+  assert.equal(unwrapCount([...loopHead,
+    '    while num > MAX_U96 { num /= 1; }',
+    '    Decimal::from_u128(num).unwrap()',
+    '}'].join('\n')), 1);
+  assert.equal(unwrapCount([
+    'const BIG: u128 = (1 << 100) - 1;',
+    'fn f() {',
+    '    let mut num = compute();',
+    '    while num > BIG { num /= 10; }',
+    '    Decimal::from_u128(num).unwrap()',
+    '}',
+  ].join('\n')), 1);
+  assert.equal(unwrapCount([
+    'fn f() {',
+    '    let mut den = Number::DENOM;',
+    '    let den = den / 10u128.pow(n as u32);',
+    '    Decimal::from_u128(den).unwrap()',
+    '}',
+  ].join('\n')), 1);
+  // f64 root: positive trunc can still exceed u128.
+  assert.equal(unwrapCount([
+    'fn f(d: f64) -> u128 {',
+    '    assert!(d.is_sign_positive());',
+    '    let int_part = d.trunc();',
+    '    int_part.to_u128().unwrap()',
+    '}',
+  ].join('\n')), 1);
+  // No sign assert; wrong-direction assert; reassigned ident;
+  // trunc of a product (scaled-frac shape) is range dataflow.
+  assert.equal(unwrapCount([
+    'fn f(d: Decimal) -> u128 {',
+    '    let int_part = d.trunc();',
+    '    int_part.to_u128().unwrap()',
+    '}',
+  ].join('\n')), 1);
+  assert.equal(unwrapCount([
+    'fn f(d: Decimal) -> u128 {',
+    '    assert!(d.is_sign_negative());',
+    '    let int_part = d.trunc();',
+    '    int_part.to_u128().unwrap()',
+    '}',
+  ].join('\n')), 1);
+  assert.equal(unwrapCount([
+    'fn f(d: Decimal) -> u128 {',
+    '    assert!(d.is_sign_positive());',
+    '    let mut int_part = d.trunc();',
+    '    int_part = compute();',
+    '    int_part.to_u128().unwrap()',
+    '}',
+  ].join('\n')), 1);
+  assert.equal(unwrapCount([
+    'fn f(d: Decimal) -> u128 {',
+    '    assert!(d.is_sign_positive());',
+    '    let scaled = (d * scale).trunc();',
+    '    scaled.to_u128().unwrap()',
+    '}',
+  ].join('\n')), 1);
+});

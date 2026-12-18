@@ -125,7 +125,12 @@ a lead, never a verdict.
   receiver with no reset in between and no deeper brace nesting
   than the unwrap; `Decimal::from_i64/u64/…` widening
   constructors; `Type::from_<int>(CONST_PATH)` const-argument
-  constructors; and the `try_to_vec().unwrap().len()` size idiom.
+  constructors; the `try_to_vec().unwrap().len()` size idiom;
+  `PreciseNumber::new(ident)` from a u128-or-narrower typed
+  parameter (round 269); `Decimal::from_u128(ident)` bounded
+  by a preceding divide-down while loop against an in-file
+  const proven ≤ 2^96−1, and `ident.to_u128()` on a
+  sign-asserted Decimal trunc (round 325).
   Everything else still fires — `try_into()` conversions,
   `get_return_data()` after CPI, `.expect()` on CPI results,
   `as_ref()` on Option state, `from_u128(var)`/`from_f64(var)`,
@@ -133,7 +138,9 @@ a lead, never a verdict.
   liveness verdict is manual, and merely abort-safe is not
   exempt. See `docs/rust-context-pre-draft-gate-r237.md` and
   `docs/rust-residual-verdict-r258.md` (exponent_core residual
-  142 → 74 → 65, remainder recorded as limits).
+  142 → 74 → 65, remainder recorded as limits),
+  `docs/rust-residual-r269.md` (65 → 61), and
+  `docs/rust-residual-r325.md` (61 → 59, classified by cause).
 - **No parser.** Comments, string literals, and
   documentation examples match exactly like real code.
   Triage stays the operator's job, and the validator's
