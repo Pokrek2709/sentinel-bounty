@@ -109,6 +109,25 @@
 // helpers are not evaluated either: the bundle can
 // only suppress findings, never add one. One finding
 // per entry function and loop site.
+//
+// Round 323 wires the round-268 caller-guard proof
+// into this detector: a record may carry
+// `caller_guard_proof` (one proof object or an array
+// of them, the evaluateCallerGuardProof input shape)
+// enumerating the callers of a public/external
+// library entrypoint with pinned length-equality
+// guards. A finding is suppressed ONLY when a proof
+// matches it exactly (library == contract, function
+// == entry function, proof arrays covering the whole
+// parallel group AND the loop-bound array) and the
+// verdict is `protected`; the suppression is recorded
+// in the result's `suppressed` list with its reasons
+// and pins, never silent. `not-protected` (the Aave
+// r268 shape), `unverified`/unknown, a mismatched or
+// malformed proof, and a non-array loop bound (a
+// count bound is not proven by array equality) all
+// keep the finding, annotated with the verdict —
+// fail-closed, absence of proof suppresses nothing.
 'use strict';
 
 const parseSolidity = require('./sol-parser.js');
@@ -121,6 +140,7 @@ const {
 const { normalizeRawFinding } = require('./normalized-record.js');
 const { walkExpression, renderExpression, callName } = require('./sol-guards.js');
 const { fileIndexForRecord } = require('./sol-file-index.js');
+const { evaluateCallerGuardProof } = require('../verification/caller-guard-proof.js');
 
 const DETECTOR_NAME = 'solidity-parallel-array-length';
 const SOL_LANGUAGES = new Set(['solidity', 'sol']);
@@ -167,6 +187,9 @@ function makeFinding({ entryFn, contractName, site, group, uncovered, boundText 
       line,
       column,
       source: group.join(', '),
+      group: group.slice(),
+      uncovered: uncovered.slice(),
+      bound: boundText,
       notes,
     }],
     discovery_tool: DETECTOR_NAME,
@@ -1314,6 +1337,100 @@ function analyzeSolidity(source, shared) {
   return findings;
 }
 
+
+// --- caller-guard wiring (round 323) -------------------------------------
+//
+// See the header note. Matching is exact and fail-closed: a proof that
+// does not name this contract + entry function, or whose arrays do not
+// cover the parallel group plus the loop-bound array, is `unknown` for
+// this finding and suppresses nothing.
+function callerGuardProofsOf(record) {
+  const raw = record.caller_guard_proof;
+  if (raw === undefined || raw === null) return [];
+  return Array.isArray(raw) ? raw : [raw];
+}
+
+function boundArrayPath(boundText) {
+  const match = /^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\.length$/.exec(String(boundText || '').trim());
+  return match ? match[1] : null;
+}
+
+function applyCallerGuardProofs(rawFindings, proofs) {
+  const kept = [];
+  const suppressed = [];
+  for (const raw of rawFindings) {
+    const ev = (raw.evidence || [])[0] || {};
+    const group = Array.isArray(ev.group) ? ev.group : [];
+    const boundArray = boundArrayPath(ev.bound);
+    let annotation = null;
+    let suppress = null;
+    for (const proof of proofs) {
+      let verdict = 'unknown';
+      let reasons = [];
+      let unguarded = [];
+      try {
+        if (!proof || typeof proof !== 'object' || Array.isArray(proof)) {
+          reasons = [{ code: 'proof-malformed', detail: 'caller_guard_proof entry is not an object' }];
+        } else if (proof.library !== ev.contract || proof.function !== ev.function) {
+          reasons = [{ code: 'proof-mismatch',
+            detail: `proof names ${proof.library || '?'}.${proof.function || '?'}, finding is ${ev.contract}.${ev.function}` }];
+        } else if (!boundArray) {
+          reasons = [{ code: 'bound-not-array-length',
+            detail: `loop bound ${ev.bound} is not an array length; caller length-equality does not prove it` }];
+        } else if (!Array.isArray(proof.arrays)
+          || ![...group, boundArray].every((a) => proof.arrays.includes(a))) {
+          reasons = [{ code: 'proof-arrays-incomplete',
+            detail: `proof arrays do not cover the parallel group plus bound array (${[...group, boundArray].join(', ')})` }];
+        } else {
+          const result = evaluateCallerGuardProof(proof);
+          verdict = result.verdict === 'unverified' ? 'unknown' : result.verdict;
+          reasons = result.reasons;
+          unguarded = result.unguarded;
+          if (result.verdict === 'protected') {
+            suppress = { proof, reasons };
+            break;
+          }
+        }
+      } catch (error) {
+        verdict = 'unknown';
+        reasons = [{ code: 'proof-malformed', detail: error instanceof Error ? error.message : String(error) }];
+      }
+      if (!annotation) annotation = { verdict, reasons, unguarded };
+    }
+    if (suppress) {
+      suppressed.push({
+        finding_id: raw.finding_id,
+        detector: DETECTOR_NAME,
+        contract: ev.contract,
+        function: ev.function,
+        group: group.slice(),
+        bound: ev.bound,
+        verdict: 'protected',
+        reason: 'every enumerated caller length-guards every parallel array (caller-guard proof r268, wired r323)',
+        reasons: suppress.reasons,
+        callers: (suppress.proof.callers || []).map((c) => ({
+          contract: c.contract || null, function: c.function || null, pin: c.pin || null,
+          guards: (c.guards || []).map((g) => ({ kind: g.kind || null, arrays: g.arrays || [], pin: g.pin || null })),
+        })),
+      });
+      continue;
+    }
+    if (annotation) {
+      raw.evidence.push({
+        type: 'caller-guard-proof',
+        verdict: annotation.verdict,
+        unguarded: annotation.unguarded,
+        reasons: annotation.reasons,
+        notes: annotation.verdict === 'not-protected'
+          ? `caller-guard proof: not-protected (unguarded: ${annotation.unguarded.join(', ') || 'see reasons'}); finding stands`
+          : 'caller-guard proof: unknown/unverified; fail-closed, finding stands (absence of proof suppresses nothing)',
+      });
+    }
+    kept.push(raw);
+  }
+  return { kept, suppressed };
+}
+
 // Scan one content record into raw findings. Throws on a
 // record that cannot be scanned; the caller counts those in
 // `skipped`. Returns { rawFindings, truncated }.
@@ -1348,15 +1465,19 @@ function scanRecord(record) {
     }
     throw error;
   }
-  const truncated = Math.max(0, rawFindings.length - MAX_FINDINGS_PER_RECORD);
-  const kept = rawFindings.slice(0, MAX_FINDINGS_PER_RECORD);
+  const proofs = callerGuardProofsOf(record);
+  const wired = proofs.length > 0
+    ? applyCallerGuardProofs(rawFindings, proofs)
+    : { kept: rawFindings, suppressed: [] };
+  const truncated = Math.max(0, wired.kept.length - MAX_FINDINGS_PER_RECORD);
+  const kept = wired.kept.slice(0, MAX_FINDINGS_PER_RECORD);
 
   for (const raw of kept) {
     if (typeof record.session_id === 'string' && record.session_id.trim() !== '') raw.session_id = record.session_id;
     if (typeof record.target_id === 'string' && record.target_id.trim() !== '') raw.target_id = record.target_id;
     if (typeof record.asset_id === 'string' && record.asset_id.trim() !== '') raw.asset_id = record.asset_id;
   }
-  return { rawFindings: kept, truncated };
+  return { rawFindings: kept, truncated, suppressed: wired.suppressed };
 }
 
 function solidityParallelArrayLengthDetector(input, defaults) {
@@ -1378,13 +1499,15 @@ function solidityParallelArrayLengthDetector(input, defaults) {
 
   const findings = [];
   const errors = [];
+  const suppressed = [];
   let skipped = 0;
   for (const record of records) {
     try {
       if (!record || typeof record !== 'object' || Array.isArray(record)) {
         throw new Error(`${DETECTOR_NAME}: each record must be an object with a "content" string.`);
       }
-      const { rawFindings, truncated } = scanRecord(record);
+      const { rawFindings, truncated, suppressed: recordSuppressed } = scanRecord(record);
+      suppressed.push(...recordSuppressed);
       for (const raw of rawFindings) {
         if (tool) raw.discovery_tool = tool;
         findings.push(normalizeRawFinding(raw, defaults));
@@ -1397,7 +1520,7 @@ function solidityParallelArrayLengthDetector(input, defaults) {
       errors.push(error instanceof Error ? error.message : String(error));
     }
   }
-  return { findings, skipped, errors };
+  return { findings, skipped, errors, suppressed };
 }
 
 module.exports = solidityParallelArrayLengthDetector;
