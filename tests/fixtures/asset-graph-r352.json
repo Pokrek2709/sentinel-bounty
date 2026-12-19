@@ -1,0 +1,389 @@
+{
+ "cases": {
+  "mixedProgram": {
+   "input": {
+    "name": "mixed-program",
+    "conditions": {
+     "sourceAvailability": "public",
+     "accountAvailability": "free-self-serve",
+     "accountCount": 2
+    },
+    "nodes": [
+     {
+      "id": "program",
+      "kind": "program",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "app-domain",
+      "kind": "domain",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "api",
+      "kind": "api",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "core-repo",
+      "kind": "repo",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "sdk-package",
+      "kind": "package",
+      "scope": "in-scope",
+      "passiveSource": "package-registry"
+     },
+     {
+      "id": "mobile-app",
+      "kind": "mobile",
+      "scope": "in-scope",
+      "passiveSource": "store-listing"
+     },
+     {
+      "id": "browser-extension",
+      "kind": "extension",
+      "scope": "in-scope",
+      "passiveSource": "store-listing"
+     },
+     {
+      "id": "vault-contract",
+      "kind": "contract",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "dev-docs",
+      "kind": "docs",
+      "scope": "in-scope",
+      "passiveSource": "official-docs"
+     },
+     {
+      "id": "mainnet-deployment",
+      "kind": "deployment",
+      "scope": "in-scope",
+      "passiveSource": "deployment-registry"
+     },
+     {
+      "id": "third-party-auth",
+      "kind": "domain",
+      "scope": "out-of-scope",
+      "passiveSource": "official-docs"
+     },
+     {
+      "id": "legacy-domain",
+      "kind": "domain",
+      "scope": "unknown",
+      "passiveSource": "official-docs"
+     }
+    ],
+    "edges": [
+     {
+      "from": "program",
+      "to": "app-domain",
+      "kind": "owned",
+      "passiveSource": "official-scope"
+     },
+     {
+      "from": "program",
+      "to": "api",
+      "kind": "owned",
+      "passiveSource": "official-scope"
+     },
+     {
+      "from": "program",
+      "to": "core-repo",
+      "kind": "owned",
+      "passiveSource": "official-scope"
+     },
+     {
+      "from": "program",
+      "to": "mobile-app",
+      "kind": "owned",
+      "passiveSource": "official-scope"
+     },
+     {
+      "from": "mobile-app",
+      "to": "api",
+      "kind": "calls",
+      "passiveSource": "official-docs"
+     },
+     {
+      "from": "browser-extension",
+      "to": "api",
+      "kind": "calls",
+      "passiveSource": "public-source"
+     },
+     {
+      "from": "api",
+      "to": "vault-contract",
+      "kind": "calls",
+      "passiveSource": "official-docs"
+     },
+     {
+      "from": "core-repo",
+      "to": "sdk-package",
+      "kind": "imports",
+      "passiveSource": "public-source"
+     },
+     {
+      "from": "core-repo",
+      "to": "mainnet-deployment",
+      "kind": "deploys",
+      "passiveSource": "deployment-registry"
+     },
+     {
+      "from": "app-domain",
+      "to": "api",
+      "kind": "shared-auth",
+      "passiveSource": "official-docs"
+     },
+     {
+      "from": "api",
+      "to": "mobile-app",
+      "kind": "shared-data",
+      "passiveSource": "official-docs"
+     },
+     {
+      "from": "app-domain",
+      "to": "third-party-auth",
+      "kind": "shared-auth",
+      "passiveSource": "official-docs"
+     },
+     {
+      "from": "dev-docs",
+      "to": "api",
+      "kind": "calls",
+      "passiveSource": "official-docs"
+     }
+    ]
+   },
+   "expected": {
+    "reachable": 9,
+    "inScope": 9,
+    "outOfScopeContextOnly": 1,
+    "unknownScope": 1,
+    "honestTotal": 11,
+    "honestUnreachable": 2
+   }
+  },
+  "closedSourceTwoAccounts": {
+   "input": {
+    "name": "closed-source-two-accounts",
+    "conditions": {
+     "sourceAvailability": "closed",
+     "accountAvailability": "free-self-serve",
+     "accountCount": 2
+    },
+    "nodes": [
+     {
+      "id": "program",
+      "kind": "program",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "app-domain",
+      "kind": "domain",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "api",
+      "kind": "api",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "mobile-app",
+      "kind": "mobile",
+      "scope": "in-scope",
+      "passiveSource": "store-listing"
+     },
+     {
+      "id": "server-repo",
+      "kind": "repo",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "help-docs",
+      "kind": "docs",
+      "scope": "in-scope",
+      "passiveSource": "official-docs"
+     }
+    ],
+    "edges": [
+     {
+      "from": "program",
+      "to": "app-domain",
+      "kind": "owned",
+      "passiveSource": "official-scope"
+     },
+     {
+      "from": "mobile-app",
+      "to": "api",
+      "kind": "calls",
+      "passiveSource": "official-docs"
+     },
+     {
+      "from": "app-domain",
+      "to": "api",
+      "kind": "shared-auth",
+      "passiveSource": "official-docs"
+     },
+     {
+      "from": "api",
+      "to": "mobile-app",
+      "kind": "shared-data",
+      "passiveSource": "official-docs"
+     }
+    ]
+   },
+   "expected": {
+    "reachable": 4,
+    "inScope": 5,
+    "unreachableInScope": 1,
+    "honestTotal": 6
+   }
+  },
+  "publicSourceNoAccount": {
+   "input": {
+    "name": "public-source-no-account",
+    "conditions": {
+     "sourceAvailability": "public",
+     "accountAvailability": "unavailable",
+     "accountCount": 0
+    },
+    "nodes": [
+     {
+      "id": "program",
+      "kind": "program",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "core-repo",
+      "kind": "repo",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "sdk-package",
+      "kind": "package",
+      "scope": "in-scope",
+      "passiveSource": "package-registry"
+     },
+     {
+      "id": "vault-contract",
+      "kind": "contract",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "app-domain",
+      "kind": "domain",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "api",
+      "kind": "api",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "mainnet-deployment",
+      "kind": "deployment",
+      "scope": "in-scope",
+      "passiveSource": "deployment-registry"
+     }
+    ],
+    "edges": [
+     {
+      "from": "program",
+      "to": "core-repo",
+      "kind": "owned",
+      "passiveSource": "official-scope"
+     },
+     {
+      "from": "core-repo",
+      "to": "sdk-package",
+      "kind": "imports",
+      "passiveSource": "public-source"
+     },
+     {
+      "from": "core-repo",
+      "to": "mainnet-deployment",
+      "kind": "deploys",
+      "passiveSource": "deployment-registry"
+     },
+     {
+      "from": "app-domain",
+      "to": "api",
+      "kind": "shared-auth",
+      "passiveSource": "official-docs"
+     }
+    ]
+   },
+   "expected": {
+    "reachable": 4,
+    "inScope": 6,
+    "unreachableInScope": 2,
+    "honestTotal": 7
+   }
+  },
+  "unknownScopeHeavy": {
+   "input": {
+    "name": "unknown-scope-heavy",
+    "conditions": {},
+    "nodes": [
+     {
+      "id": "program",
+      "kind": "program",
+      "scope": "in-scope",
+      "passiveSource": "official-scope"
+     },
+     {
+      "id": "maybe-domain",
+      "kind": "domain",
+      "scope": "unknown",
+      "passiveSource": "official-docs"
+     },
+     {
+      "id": "maybe-repo",
+      "kind": "repo",
+      "scope": "unknown",
+      "passiveSource": "public-source"
+     },
+     {
+      "id": "partner-api",
+      "kind": "api",
+      "scope": "out-of-scope",
+      "passiveSource": "official-docs"
+     }
+    ],
+    "edges": [
+     {
+      "from": "program",
+      "to": "maybe-domain",
+      "kind": "owned",
+      "passiveSource": "official-docs"
+     }
+    ]
+   },
+   "expected": {
+    "reachable": 0,
+    "inScope": 0,
+    "unknownScope": 2,
+    "honestTotal": 3,
+    "honestUnreachable": 3
+   }
+  }
+ }
+}

@@ -102,6 +102,7 @@ const NO_SKILL_ANCHOR = {
   'bnb-chain-audit-r349.md': 'round-349 audit doc; no SKILL.md paragraph describes the round',
   'patchstack-npm-audit-r350.md': 'round-350 audit doc; no SKILL.md paragraph describes the round',
   'target-condition-router-r351.md': 'round-351 router doc; behavior described in the doc itself, no SKILL.md paragraph yet',
+  'asset-graph-r352.md': 'round-352 asset-graph doc; behavior described in the doc itself, no SKILL.md paragraph yet',
 };
 
 async function listDocs() {
