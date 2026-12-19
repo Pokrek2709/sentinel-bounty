@@ -1,0 +1,155 @@
+{
+  "cases": {
+    "mixedBundle": {
+      "input": {
+        "target": "synthetic-program",
+        "artifacts": [
+          {
+            "id": "app-bundle",
+            "kind": "js-bundle",
+            "pin": {
+              "ref": "app.4f2a.js",
+              "sha256": "6f725bff271a1a4ab4b25648f4929418b62126ba05969c83dff762f5a8faf43c"
+            },
+            "content": "const API_BASE_URL='https://api.example.com/api/v2';\nconst STAGING='https://staging.internal.example.com/api/v2';\nfetch('/api/v2/documents/:documentId?userId=42');\naxios.post('/api/v2/admin/users/:userId/impersonate');\nfetch(`/api/v2/workspaces/${workspaceId}/members`,{method:'DELETE'});\nconst legacy='/legacy/v1/export';\nif(hasRole('admin')){showAdmin();}\nconst requiredRole='staff';\nif(isEnabled('newCheckout')){render();}\nconst featureFlags={betaSearch:false,publicHome:true};\nconst q=gql`query GetDocument($documentId: ID!) { document { id } }`;\nconst m=gql`mutation UpdateDocument($documentId: ID!) { updateDocument { id } }`;\nconst ws=new WebSocket('wss://rt.example.com/socket?token=synthetic-ws-token-value');\nsocket.emit('admin:alert',{});\nsocket.on('message',handle);\nconst secretKey='synthetic-secret-value-1234567890';\nconst publishableKey='pk_test_syntheticpublishable123';\nconst params=new URLSearchParams(location.search);params.get('redirect');",
+            "scope": "in",
+            "source": "public-bundle"
+          },
+          {
+            "id": "app-config",
+            "kind": "json-config",
+            "pin": {
+              "ref": "config.json",
+              "sha256": "f18d8bc0aab45260cb3618960bafc1258161a5226361a1bb6f06e2243c6838f1"
+            },
+            "content": "{\"baseURL\":\"https://api.example.com/api/v2\",\"featureFlags\":{\"betaSearch\":true,\"internalTools\":false},\"roles\":[\"user\",\"admin\"]}",
+            "scope": "in",
+            "source": "public-bundle"
+          },
+          {
+            "id": "landing",
+            "kind": "html",
+            "pin": {
+              "ref": "index.html",
+              "sha256": "151b568a8e8a279117713c6e182033c7de41eeb1ba413c051b4e2e52b3b17de0"
+            },
+            "content": "<a href=\"/settings/profile\">Profile</a><form action=\"/api/v2/login\"></form><script src=\"/assets/app.js\"></script>",
+            "scope": "in",
+            "source": "public-bundle"
+          },
+          {
+            "id": "api-spec",
+            "kind": "openapi",
+            "pin": {
+              "ref": "openapi.yaml",
+              "sha256": "7ef1effa3e08ced7c3467c61d0b89ca26242376909d28c41f8d2f80b5d1760c6"
+            },
+            "content": "openapi: 3.0.0\npaths:\n  /api/v2/documents/{documentId}:\n    get:\n      parameters:\n        - name: documentId\n          in: path",
+            "scope": "in",
+            "source": "public-docs"
+          }
+        ]
+      },
+      "expected": {
+        "extractedItems": 26,
+        "inScopeItems": 26,
+        "unknownScopeItems": 0,
+        "outOfScopeContextOnly": 0,
+        "missingArtifactKinds": 2,
+        "honestTotal": 29,
+        "honestSettled": 11,
+        "honestUnprovenOrUnreachable": 18
+      },
+      "expectedHypotheses": 15,
+      "expectedHighPriority": 7
+    },
+    "publicClean": {
+      "input": {
+        "target": "synthetic-program",
+        "artifacts": [
+          {
+            "id": "clean-bundle",
+            "kind": "js-bundle",
+            "pin": {
+              "ref": "clean.1b.js",
+              "sha256": "e5e3df66def33b04cb44b388f325dcb7c3c5debf39f5418890bde60179930cf5"
+            },
+            "content": "const API_BASE_URL='https://api.example.com/api/v2';\nfetch('/api/v2/public/articles');\nconst q=gql`query ListArticles { articles { id } }`;\nconst featureFlags={publicHome:true};\nif(hasRole('user')){render();}\nconst publishableKey='pk_live_syntheticpublishable456';",
+            "scope": "in",
+            "source": "public-bundle"
+          }
+        ]
+      },
+      "expected": {
+        "extractedItems": 6,
+        "inScopeItems": 6,
+        "unknownScopeItems": 0,
+        "outOfScopeContextOnly": 0,
+        "missingArtifactKinds": 5,
+        "honestTotal": 12,
+        "honestSettled": 6,
+        "honestUnprovenOrUnreachable": 6
+      },
+      "expectedHypotheses": 0,
+      "expectedHighPriority": 0
+    },
+    "unknownScopeBundle": {
+      "input": {
+        "artifacts": [
+          {
+            "id": "mystery-bundle",
+            "kind": "js-bundle",
+            "pin": {
+              "ref": "mystery.js",
+              "sha256": "6d9784b73d6449e430944809022a31e68db0db3b7226027b506965d6d7596b6b"
+            },
+            "content": "fetch('/api/v2/internal/metrics');const FF_HIDDEN_PANEL=true;",
+            "scope": "unknown",
+            "source": "operator-supplied-local"
+          }
+        ]
+      },
+      "expected": {
+        "extractedItems": 2,
+        "inScopeItems": 0,
+        "unknownScopeItems": 2,
+        "outOfScopeContextOnly": 0,
+        "missingArtifactKinds": 5,
+        "honestTotal": 8,
+        "honestSettled": 0,
+        "honestUnprovenOrUnreachable": 8
+      },
+      "expectedHypotheses": 2,
+      "expectedHighPriority": 1
+    },
+    "outOfScopePartner": {
+      "input": {
+        "artifacts": [
+          {
+            "id": "partner-bundle",
+            "kind": "js-bundle",
+            "pin": {
+              "ref": "partner.js",
+              "sha256": "f3c88232c0255c90af2d7e2e9288dca1b63366fc3aef23d1f80d7d2970a9dbd4"
+            },
+            "content": "fetch('/api/v2/admin/partner-tools');\nconst token='synthetic-partner-token-0987654321';",
+            "scope": "out",
+            "source": "public-bundle"
+          }
+        ]
+      },
+      "expected": {
+        "extractedItems": 2,
+        "inScopeItems": 0,
+        "unknownScopeItems": 0,
+        "outOfScopeContextOnly": 2,
+        "missingArtifactKinds": 5,
+        "honestTotal": 6,
+        "honestSettled": 0,
+        "honestUnprovenOrUnreachable": 6
+      },
+      "expectedHypotheses": 0,
+      "expectedHighPriority": 0
+    }
+  }
+}

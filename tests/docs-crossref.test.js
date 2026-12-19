@@ -106,6 +106,7 @@ const NO_SKILL_ANCHOR = {
   'feature-flow-graph-r353.md': 'round-353 feature-flow-graph doc; behavior described in the doc itself, no SKILL.md paragraph yet',
   'hypothesis-notebook-r354.md': 'round-354 hypothesis-notebook doc; behavior described in the doc itself, no SKILL.md paragraph yet',
   'historical-surface-mining-r355.md': 'round-355 historical-surface-mining doc; behavior described in the doc itself, no SKILL.md paragraph yet',
+  'bundle-artifact-miner-r356.md': 'round-356 bundle-artifact-miner doc; behavior described in the doc itself, no SKILL.md paragraph yet',
 };
 
 async function listDocs() {
