@@ -1,0 +1,289 @@
+{
+  "cases": {
+    "mixedHistory": {
+      "input": {
+        "target": "synthetic-program",
+        "artifacts": [
+          {
+            "id": "chg-2-4",
+            "kind": "changelog",
+            "pin": {
+              "ref": "v2.4.0",
+              "sha256": "b5f01eaed74b4c4f059dc924ec114ad2e566e13d53d96d1e9f35d798b711a324"
+            },
+            "content": "2.4.0: removed legacy export guard; added share-sheet editor",
+            "observedAt": "2026-11-01"
+          },
+          {
+            "id": "adv-2026-09",
+            "kind": "advisory",
+            "pin": {
+              "ref": "ADV-2026-09",
+              "sha256": "abebf767aca8cea6d19184e9d2dae64c9f39ea45e768cff8f906a508c18f9b96"
+            },
+            "content": "IDOR in web document fetch patched in 2.3.1; mobile client not mentioned"
+          },
+          {
+            "id": "diff-2-3-1",
+            "kind": "release-diff",
+            "pin": {
+              "ref": "v2.3.0..v2.3.1",
+              "sha256": "7bf18b4246cb20a59da67faa4eca3c2b3ecdc7ff8fb088b2be55d3c36339fd6f"
+            },
+            "content": "web fetch gains owner check; sdk fetch unchanged"
+          },
+          {
+            "id": "docs-2025",
+            "kind": "docs-archive",
+            "pin": {
+              "ref": "docs-2025-06",
+              "sha256": "0ca29e9c3c9f4e2479ca8bbcec9b9ab9a0f0f1db741d588456062aaa715d3df9"
+            },
+            "content": "legacy /v1/export endpoint documented for partners"
+          },
+          {
+            "id": "pkg-2-4",
+            "kind": "package-version",
+            "pin": {
+              "ref": "pkg@2.4.0",
+              "sha256": "798e68086885045d97e16dd05e4703631f67a0f20ae466180e9219f1011d2463"
+            },
+            "content": "version 2.4.0 published; 1.x line still installable"
+          }
+        ],
+        "signals": [
+          {
+            "id": "guard-export",
+            "artifactId": "chg-2-4",
+            "kind": "guard-removal",
+            "surface": "web",
+            "component": "export",
+            "detail": "2.4.0 changelog says legacy export guard removed, no replacement named",
+            "scope": "in",
+            "presentInCurrent": "unknown",
+            "locator": "changelog 2.4.0"
+          },
+          {
+            "id": "share-editor",
+            "artifactId": "chg-2-4",
+            "kind": "new-feature",
+            "surface": "mobile",
+            "component": "share-sheet",
+            "detail": "share-sheet editor added in 2.4.0",
+            "scope": "in",
+            "presentInCurrent": "present"
+          },
+          {
+            "id": "mobile-idor-sibling",
+            "artifactId": "adv-2026-09",
+            "kind": "unpatched-sibling",
+            "surface": "mobile",
+            "component": "document-fetch",
+            "detail": "advisory patches web document fetch; mobile sibling not mentioned",
+            "scope": "in",
+            "presentInCurrent": "unknown",
+            "siblingOf": "web"
+          },
+          {
+            "id": "web-idor-patch",
+            "artifactId": "diff-2-3-1",
+            "kind": "patch-landed",
+            "surface": "web",
+            "component": "document-fetch",
+            "detail": "owner check added to web fetch in 2.3.1",
+            "scope": "in",
+            "presentInCurrent": "present",
+            "patchedIn": "2.3.1"
+          },
+          {
+            "id": "legacy-export",
+            "artifactId": "docs-2025",
+            "kind": "legacy-endpoint",
+            "surface": "api",
+            "component": "export",
+            "detail": "/v1/export documented in 2025 archive, absent from current docs",
+            "scope": "in",
+            "presentInCurrent": "unknown"
+          },
+          {
+            "id": "pkg-old-line",
+            "artifactId": "pkg-2-4",
+            "kind": "version-bump",
+            "surface": "sdk",
+            "component": "client",
+            "detail": "1.x package line still installable after 2.4.0",
+            "scope": "in",
+            "presentInCurrent": "present"
+          },
+          {
+            "id": "partner-docs",
+            "artifactId": "docs-2025",
+            "kind": "docs-mention",
+            "surface": "partner",
+            "detail": "partner integration mentioned in archived docs",
+            "scope": "out",
+            "presentInCurrent": "unknown"
+          }
+        ]
+      },
+      "expected": {
+        "signals": 7,
+        "inScopeSignals": 6,
+        "unknownScopeSignals": 0,
+        "outOfScopeContextOnly": 1,
+        "missingArtifactKinds": 0,
+        "honestTotal": 7,
+        "honestSettled": 2,
+        "honestUnprovenOrUnreachable": 5
+      },
+      "expectedHypotheses": 4,
+      "expectedHighPriority": 2
+    },
+    "settledHistory": {
+      "input": {
+        "target": "synthetic-settled",
+        "artifacts": [
+          {
+            "id": "chg-3-0",
+            "kind": "changelog",
+            "pin": {
+              "ref": "v3.0.0",
+              "sha256": "3a85514013f76c65c347395f765c7eddf36acd6d043c4e78f9c77de2a44759a7"
+            },
+            "content": "3.0.0: legacy endpoint removed; guard restored on export"
+          },
+          {
+            "id": "adv-3",
+            "kind": "advisory",
+            "pin": {
+              "ref": "ADV-3",
+              "sha256": "37f8b55d8179891bdbe03082632e5f30e16cd4542d1da39dbd5cb1ea3b9f9db6"
+            },
+            "content": "sibling patched in 3.0.0 alongside web"
+          }
+        ],
+        "signals": [
+          {
+            "id": "legacy-gone",
+            "artifactId": "chg-3-0",
+            "kind": "legacy-endpoint",
+            "surface": "api",
+            "detail": "legacy endpoint removed in 3.0.0",
+            "scope": "in",
+            "presentInCurrent": "absent"
+          },
+          {
+            "id": "sibling-patched",
+            "artifactId": "adv-3",
+            "kind": "unpatched-sibling",
+            "surface": "mobile",
+            "component": "fetch",
+            "detail": "mobile sibling patched with web",
+            "scope": "in",
+            "presentInCurrent": "unknown",
+            "siblingOf": "web",
+            "patchedIn": "3.0.0"
+          },
+          {
+            "id": "bump",
+            "artifactId": "chg-3-0",
+            "kind": "version-bump",
+            "surface": "web",
+            "detail": "3.0.0 released",
+            "scope": "in",
+            "presentInCurrent": "present"
+          }
+        ]
+      },
+      "expected": {
+        "signals": 3,
+        "inScopeSignals": 3,
+        "unknownScopeSignals": 0,
+        "outOfScopeContextOnly": 0,
+        "missingArtifactKinds": 3,
+        "honestTotal": 7,
+        "honestSettled": 3,
+        "honestUnprovenOrUnreachable": 4
+      },
+      "expectedHypotheses": 0,
+      "expectedHighPriority": 0
+    },
+    "unknownScopeHistory": {
+      "input": {
+        "target": "synthetic-unknown",
+        "artifacts": [
+          {
+            "id": "chg-x",
+            "kind": "changelog",
+            "pin": {
+              "ref": "v0.9",
+              "sha256": "eb34a1c8817519ab43c9303d944352d493653db8952a58da11314cee9f171957"
+            },
+            "content": "0.9: admin export added behind flag"
+          }
+        ],
+        "signals": [
+          {
+            "id": "admin-export",
+            "artifactId": "chg-x",
+            "kind": "new-feature",
+            "surface": "admin",
+            "detail": "admin export added, scope page silent on admin surface",
+            "presentInCurrent": "unknown"
+          }
+        ]
+      },
+      "expected": {
+        "signals": 1,
+        "inScopeSignals": 0,
+        "unknownScopeSignals": 1,
+        "outOfScopeContextOnly": 0,
+        "missingArtifactKinds": 4,
+        "honestTotal": 6,
+        "honestSettled": 0,
+        "honestUnprovenOrUnreachable": 6
+      },
+      "expectedHypotheses": 1,
+      "expectedHighPriority": 0
+    },
+    "bareGuardRemoval": {
+      "input": {
+        "artifacts": [
+          {
+            "id": "diff-y",
+            "kind": "release-diff",
+            "pin": {
+              "ref": "a..b",
+              "sha256": "a803a3209d696d7733ddc4eec8461d3b8c7d7c1bf8ced574017d8e495e120c93"
+            },
+            "content": "auth middleware dropped from webhook route"
+          }
+        ],
+        "signals": [
+          {
+            "id": "webhook-guard",
+            "artifactId": "diff-y",
+            "kind": "guard-removal",
+            "surface": "api",
+            "component": "webhook",
+            "detail": "auth middleware dropped from webhook route in diff",
+            "scope": "in",
+            "presentInCurrent": "present"
+          }
+        ]
+      },
+      "expected": {
+        "signals": 1,
+        "inScopeSignals": 1,
+        "unknownScopeSignals": 0,
+        "outOfScopeContextOnly": 0,
+        "missingArtifactKinds": 4,
+        "honestTotal": 6,
+        "honestSettled": 0,
+        "honestUnprovenOrUnreachable": 6
+      },
+      "expectedHypotheses": 1,
+      "expectedHighPriority": 1
+    }
+  }
+}
