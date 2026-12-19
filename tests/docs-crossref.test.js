@@ -97,6 +97,11 @@ const NO_SKILL_ANCHOR = {
   'noirwallet-reaudit-r341.md': 'round-341 reaudit doc; no SKILL.md paragraph describes the round',
   'redstone-settle-reaudit-r342.md': 'round-342 reaudit doc; no SKILL.md paragraph describes the round',
   'ts-async-response-slot-race-alias-r345.md': 'round-345 detector doc; behavior described in detection-ts-async-response-slot-race-v1.md',
+  'cake-com-recon-r347.md': 'round-347 recon doc; no SKILL.md paragraph describes the round',
+  'cake-com-hunting-r348.md': 'round-348 hunting doc; no SKILL.md paragraph describes the round',
+  'bnb-chain-audit-r349.md': 'round-349 audit doc; no SKILL.md paragraph describes the round',
+  'patchstack-npm-audit-r350.md': 'round-350 audit doc; no SKILL.md paragraph describes the round',
+  'target-condition-router-r351.md': 'round-351 router doc; behavior described in the doc itself, no SKILL.md paragraph yet',
 };
 
 async function listDocs() {
