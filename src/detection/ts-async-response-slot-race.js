@@ -43,7 +43,12 @@
 //
 // THE SHAPE (all four parts in ONE file, tied to the SAME
 // slot; the slot is a React-ref-style `<name>.current` or a
-// class field `this.<name>`):
+// class field `this.<name>`; since round 345 the parts may
+// use equivalent renamed bases — direct rename chains and
+// the hook-return rename `const x = useHook()` where the
+// hook returns its `ref`, the alias shape that made the
+// detector miss the real Keeper source in round 338 — see
+// equivalentSlots below):
 //   (a) a slot overwrite with promise callbacks:
 //       `<slot> = { ... resolve ... reject ... }` — the
 //       object literal carries both a `resolve` and a
@@ -102,7 +107,11 @@
 // band. Known misses, by construction: a plain-variable
 // slot (`pending = { resolve, reject }` with no `.current`
 // / `this.`), a destructured resolve
-// (`const { resolve } = <slot> ?? {}; resolve(...)`), a
+// (`const { resolve } = <slot> ?? {}; resolve(...)`), an
+// object-return rename destructured by the caller
+// (`return { responseRef: ref }` +
+// `const { responseRef: x } = useHook()`), a rename
+// through a function argument, a
 // resolve argument with no response-shaped name, an
 // awaited dispatch with no rollback and no
 // "already in progress" guard text, and a handler split
@@ -176,7 +185,7 @@ const SLOT_ASSIGN = /([A-Za-z_$][A-Za-z0-9_$]*(?:\s*\.\s*[A-Za-z_$][A-Za-z0-9_$]
 // request verbs a bridge uses to display the new request.
 // A bare logging or bookkeeping call after the overwrite
 // is not dispatch evidence.
-const DISPATCH_CALLEE = /^(?:on[A-Z]|set[A-Z][A-Za-z0-9_$]*(?:Request|Prompt|Modal|Transaction|Approval)|handle[A-Z]|dispatch[A-Z]?|show[A-Z]|present[A-Z]|open[A-Z][A-Za-z0-9_$]*(?:Prompt|Modal|Request)|process[A-Z]|start[A-Z])/;
+const DISPATCH_CALLEE = /^(?:on[A-Z]|set(?:[A-Z][A-Za-z0-9_$]*)?(?:Request|Prompt|Modal|Transaction|Approval)|handle[A-Z]|dispatch[A-Z]?|show[A-Z]|present[A-Z]|open[A-Z][A-Za-z0-9_$]*(?:Prompt|Modal|Request)|process[A-Z]|start[A-Z])/;
 
 // A response-shaped resolve argument: it names the
 // displayed request's id or the signed payload. A plain
@@ -235,6 +244,110 @@ function innermostSpan(spans, lineNo) {
     }
   }
   return best;
+}
+
+// Equivalent slot expressions under ref-object renaming
+// (round 345). Round 338 found the detector MISSING the
+// real Keeper source: the hook writes `ref.current`,
+// returns the ref, and the caller renames it
+// (`const injectedBridgeResponseRef =
+// useInjectedBridgeRequestsSubscription(...)`), so the
+// approval path resolves
+// `injectedBridgeResponseRef.current` — the same slot
+// under a second name, split across the hook return
+// boundary. Canonicalization joins base names (the part
+// before `.current`) into one group, to a fixpoint, via:
+//   - direct rename: `const x = ref;` / `x = ref;`
+//     (chains included, either direction);
+//   - hook return, forward: a function whose span
+//     contains the overwrite returns a group member
+//     (`return ref;`) and a caller binds the call
+//     (`const x = useHook(...);`) — x joins. The span
+//     constraint keeps two hooks that each return their
+//     own local `ref` from being merged: only the hook
+//     that contains THIS overwrite contributes;
+//   - hook return, reverse: the caller binds a group
+//     member (`const injectedBridgeResponseRef =
+//     useHook(...);`) and the hook returns `ref` whose
+//     `.current` is used inside the hook — `ref` joins,
+//     so an overwrite under the caller name still ties
+//     to a resolve under the hook name.
+// Not modeled: an object return destructured by the
+// caller (`return { responseRef: ref }` +
+// `const { responseRef: x } = useHook()`), a rename
+// through a function argument, and a `this.<name>` slot
+// (no base to rename). Searched over the whole record;
+// a base name shadowed by an unrelated local of the same
+// name is a documented blind spot of the regex layer,
+// narrowed by the span constraints above.
+const RENAME_EDGE = /(?:^\s*|[;{]\s*)(?:(?:const|let|var)\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::[^=;]+)?=(?!=)\s*([A-Za-z_$][A-Za-z0-9_$]*(?:\s*\.\s*[A-Za-z_$][A-Za-z0-9_$]*)*)\s*(?:;|,|\)|$)/;
+const HOOK_CALL_BIND = /(?:^\s*|[;{]\s*)(?:(?:const|let|var)\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::[^=;]+)?=(?!=)\s*(?:await\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/;
+const BARE_RETURN = /^\s*return\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*;/;
+const NON_ALIAS_RHS = new Set(['null', 'undefined', 'true', 'false', 'this']);
+
+function equivalentSlots(codeLines, spans, slot, overwriteLine) {
+  if (!slot.endsWith('.current')) return [slot];
+  const base = slot.slice(0, -'.current'.length);
+  const group = new Set([base]);
+
+  const renameEdges = [];
+  const callBinds = [];
+  for (const line of codeLines) {
+    const rename = RENAME_EDGE.exec(line);
+    if (rename !== null) {
+      const rhs = rename[2].replace(/\s+/g, '');
+      if (!NON_ALIAS_RHS.has(rhs) && !rhs.endsWith('.current') && rename[1] !== rhs) {
+        renameEdges.push([rename[1], rhs]);
+      }
+    }
+    const bind = HOOK_CALL_BIND.exec(line);
+    if (bind !== null) callBinds.push([bind[1], bind[2]]);
+  }
+
+  // Bare returns attributed to their innermost span, so a
+  // nested callback's return never counts as the hook's.
+  const spanReturns = spans.map((span) => {
+    const returned = new Set();
+    for (let lineNo = span.start; lineNo <= span.end && lineNo <= codeLines.length; lineNo += 1) {
+      const match = BARE_RETURN.exec(codeLines[lineNo - 1]);
+      if (match === null) continue;
+      const inner = innermostSpan(spans, lineNo);
+      if (inner !== null && inner.start === span.start && inner.end === span.end) {
+        returned.add(match[1]);
+      }
+    }
+    return { span, returned };
+  });
+
+  let changed = true;
+  while (changed && group.size <= 16) {
+    changed = false;
+    const join = (name) => {
+      if (!group.has(name)) {
+        group.add(name);
+        changed = true;
+      }
+    };
+    for (const [lhs, rhs] of renameEdges) {
+      if (group.has(rhs)) join(lhs);
+      if (group.has(lhs)) join(rhs);
+    }
+    for (const [bound, callee] of callBinds) {
+      for (const { span, returned } of spanReturns) {
+        if (span.name !== callee || returned.size === 0) continue;
+        const spanHasOverwrite = overwriteLine >= span.start && overwriteLine <= span.end;
+        for (const name of returned) {
+          if (spanHasOverwrite && group.has(name)) join(bound);
+          if (group.has(bound) && !group.has(name)) {
+            const usage = new RegExp(`\\b${escapeRegExp(name)}\\s*\\.\\s*current\\b`);
+            const spanText = codeLines.slice(span.start - 1, span.end).join('\n');
+            if (usage.test(spanText)) join(name);
+          }
+        }
+      }
+    }
+  }
+  return [slot, ...[...group].filter((name) => name !== base).map((name) => `${name}.current`)];
 }
 
 // Local aliases of a slot's current value:
@@ -307,6 +420,7 @@ function callArgument(codeLines, lineNo, col) {
 function scanShape(codeLines, rawLines, spans) {
   const found = [];
   const seenSlots = new Set();
+  const seenGroups = new Set();
 
   for (let index = 0; index < codeLines.length; index += 1) {
     const lineNo = index + 1;
@@ -320,23 +434,42 @@ function scanShape(codeLines, rawLines, spans) {
       const overwriteSpan = innermostSpan(spans, lineNo);
       const handlerStart = overwriteSpan ? overwriteSpan.start : Math.max(1, lineNo - 40);
       const handlerEnd = overwriteSpan ? overwriteSpan.end : Math.min(codeLines.length, lineNo + 40);
-      const aliases = slotAliases(codeLines, slot);
-      const slotPattern = slotPatternFor(slot);
+      // The same slot under renamed bases (round 345):
+      // every part below may use any equivalent expression.
+      const equivalents = equivalentSlots(codeLines, spans, slot, lineNo);
+      const groupKey = [...equivalents].sort().join('|');
+      if (seenGroups.has(groupKey)) continue;
+      const aliases = new Set();
+      for (const equivalent of equivalents) {
+        for (const alias of slotAliases(codeLines, equivalent)) aliases.add(alias);
+      }
 
       // (b) The previous occupant is rejected before the
       // overwrite, in the same function: directly on the
-      // slot, or through a local alias of its value.
-      let rejectLine = firstMatchLine(
-        codeLines, handlerStart, lineNo - 1,
-        new RegExp(`${slotPattern}\\s*\\??\\.\\s*reject\\s*\\(`),
-      );
+      // slot (any equivalent name), or through a local
+      // alias of its value.
+      let rejectLine = 0;
+      let rejectSlot = slot;
+      for (const equivalent of equivalents) {
+        rejectLine = firstMatchLine(
+          codeLines, handlerStart, lineNo - 1,
+          new RegExp(`${slotPatternFor(equivalent)}\\s*\\??\\.\\s*reject\\s*\\(`),
+        );
+        if (rejectLine !== 0) {
+          rejectSlot = equivalent;
+          break;
+        }
+      }
       if (rejectLine === 0) {
         for (const alias of aliases) {
           rejectLine = firstMatchLine(
             codeLines, handlerStart, lineNo - 1,
             new RegExp(`\\b${escapeRegExp(alias)}\\s*\\??\\.\\s*reject\\s*\\(`),
           );
-          if (rejectLine !== 0) break;
+          if (rejectLine !== 0) {
+            rejectSlot = alias;
+            break;
+          }
         }
       }
       if (rejectLine === 0) continue;
@@ -347,10 +480,12 @@ function scanShape(codeLines, rawLines, spans) {
       // `if (<slot>)` guard with a return/throw before the
       // overwrite means the overwrite only runs on an empty
       // slot; the previous occupant is never displaced.
-      const busyGuard = new RegExp(`\\bif\\s*\\(\\s*${slotPattern}\\s*(?:!==?\\s*(?:null|undefined)\\s*)?\\)`);
+      const busyGuards = equivalents.map((equivalent) => new RegExp(
+        `\\bif\\s*\\(\\s*${slotPatternFor(equivalent)}\\s*(?:!==?\\s*(?:null|undefined)\\s*)?\\)`,
+      ));
       let busyGuarded = false;
       for (let guardLine = handlerStart; guardLine < lineNo; guardLine += 1) {
-        if (!busyGuard.test(codeLines[guardLine - 1])) continue;
+        if (!busyGuards.some((busyGuard) => busyGuard.test(codeLines[guardLine - 1]))) continue;
         const branch = codeLines.slice(guardLine - 1, Math.min(guardLine + 5, lineNo - 1)).join('\n');
         if (/\b(?:return|throw)\b/.test(branch)) {
           busyGuarded = true;
@@ -399,14 +534,20 @@ function scanShape(codeLines, rawLines, spans) {
       // different function, with a response-shaped
       // argument and no request-id check before it.
       const resolvePatterns = [
-        new RegExp(`${slotPattern}\\s*\\??\\.\\s*resolve\\s*\\(`, 'g'),
-        ...[...aliases].map((alias) => new RegExp(`\\b${escapeRegExp(alias)}\\s*\\??\\.\\s*resolve\\s*\\(`, 'g')),
+        ...equivalents.map((equivalent) => ({
+          expr: equivalent,
+          pattern: new RegExp(`${slotPatternFor(equivalent)}\\s*\\??\\.\\s*resolve\\s*\\(`, 'g'),
+        })),
+        ...[...aliases].map((alias) => ({
+          expr: alias,
+          pattern: new RegExp(`\\b${escapeRegExp(alias)}\\s*\\??\\.\\s*resolve\\s*\\(`, 'g'),
+        })),
       ];
       let resolveHit = null;
       for (let resolveIndex = 0; resolveIndex < codeLines.length && resolveHit === null; resolveIndex += 1) {
         const resolveLine = resolveIndex + 1;
         if (resolveLine === lineNo) continue;
-        for (const pattern of resolvePatterns) {
+        for (const { expr, pattern } of resolvePatterns) {
           pattern.lastIndex = 0;
           const match = pattern.exec(codeLines[resolveIndex]);
           if (match === null) continue;
@@ -441,6 +582,7 @@ function scanShape(codeLines, rawLines, spans) {
           if (/\.get\s*\([^)]*\.id\b/.test(resolveBefore)) continue;
           resolveHit = {
             line: resolveLine,
+            expr,
             functionName: resolveSpan ? resolveSpan.name : '(top level)',
           };
           break;
@@ -449,8 +591,12 @@ function scanShape(codeLines, rawLines, spans) {
       if (resolveHit === null) continue;
 
       seenSlots.add(slot);
+      seenGroups.add(groupKey);
       found.push({
         slot,
+        slotAliases: equivalents.length > 1 ? equivalents : null,
+        rejectSlot,
+        resolveSlot: resolveHit.expr,
         rejectLine,
         overwriteLine: lineNo,
         dispatchLine,
@@ -502,11 +648,14 @@ function scanRecord(record, tool) {
     const where = source
       ? `source "${source}", reject line ${match.rejectLine}, overwrite line ${match.overwriteLine}, resolve line ${match.resolveLine}`
       : `reject line ${match.rejectLine}, overwrite line ${match.overwriteLine}, resolve line ${match.resolveLine}`;
+    const aliasNote = match.slotAliases
+      ? ` The slot is renamed across the file (${match.slotAliases.map((name) => `\`${name}\``).join(' = ')}); the parts were tied by alias canonicalization (direct rename / hook return, round 345).`
+      : '';
     rawFindings.push({
       finding_id: findingIdFor(match.slot, match.rejectLine, match.overwriteLine, match.resolveLine),
       title: `Async response-slot race on \`${match.slot}\` in function \`${match.handlerName}\``,
       vulnerability_type: 'business logic flaw',
-      description: `Function \`${match.handlerName}\` rejects the previous occupant of the single response slot \`${match.slot}\` (line ${match.rejectLine}) and overwrites the slot with the new request's promise callbacks (line ${match.overwriteLine}), then ${dispatchEvidence}, so a second request arriving while the first prompt is displayed moves the slot without moving the prompt. Function \`${match.resolveFunctionName}\` later resolves whatever promise currently occupies the slot (line ${match.resolveLine}) with the displayed request's response and no request-id check, so the signed response is delivered to the second requester while the first is told it was cancelled. The detector scans only the text it is handed and never executes it; whether two requesters can actually be live at once is unproven — verify out of band before reporting.`,
+      description: `Function \`${match.handlerName}\` rejects the previous occupant of the single response slot \`${match.slot}\` (line ${match.rejectLine}) and overwrites the slot with the new request's promise callbacks (line ${match.overwriteLine}), then ${dispatchEvidence}, so a second request arriving while the first prompt is displayed moves the slot without moving the prompt. Function \`${match.resolveFunctionName}\` later resolves whatever promise currently occupies the slot (line ${match.resolveLine}) with the displayed request's response and no request-id check, so the signed response is delivered to the second requester while the first is told it was cancelled.${aliasNote} The detector scans only the text it is handed and never executes it; whether two requesters can actually be live at once is unproven — verify out of band before reporting.`,
       impact: 'The displayed request\'s signed response (transaction BOC or signData signature) is delivered to a second requester/origin, while the first requester is told the request was cancelled and may retry — a double payment for one intended payment, or a signature leaked to another origin. The signed payload itself is exactly what was displayed; no unauthorized signing.',
       remediation: 'Check for an in-progress request before touching the slot: if one is displayed, reject the new request immediately and leave the slot unchanged; or key pending promises by request id and resolve only the promise matching the displayed request\'s id; or serialize requests through a queue so the slot only moves when no prompt is displayed.',
       severity: 'medium',
@@ -516,7 +665,7 @@ function scanRecord(record, tool) {
         `Observe the finding for slot \`${match.slot}\` at ${where}.`,
         'Verify out of band whether a second requester can fire while the first prompt is displayed, and whether the receiving side checks the response id, before reporting — the detector never executes the code, so exploitability is unproven.',
       ],
-      proof_of_concept: `Matched async-response-slot-race on \`${match.slot}\` at ${where}: ${match.slot}?.reject(; ${match.slot} = { resolve, reject }; ${match.dispatchLine !== 0 ? `${match.dispatchCallee}(...); ` : ''}${match.slot}?.resolve(response)`,
+      proof_of_concept: `Matched async-response-slot-race on \`${match.slot}\` at ${where}: ${match.rejectSlot}?.reject(; ${match.slot} = { resolve, reject }; ${match.dispatchLine !== 0 ? `${match.dispatchCallee}(...); ` : ''}${match.resolveSlot}?.resolve(response)`,
       evidence: [
         {
           type: 'pattern-match',
@@ -525,6 +674,9 @@ function scanRecord(record, tool) {
           enclosing_function: match.handlerName,
           resolve_function: match.resolveFunctionName,
           slot: match.slot,
+          ...(match.slotAliases
+            ? { slot_aliases: match.slotAliases, resolve_slot: match.resolveSlot }
+            : {}),
           line: match.overwriteLine,
           column: codeLines[match.overwriteLine - 1].indexOf(match.slot.split('.')[0]) + 1,
           match: `${match.slot} = { resolve, reject }`,

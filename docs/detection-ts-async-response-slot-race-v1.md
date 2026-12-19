@@ -37,7 +37,9 @@ rounds r320–r326 (18 Dec 2026); this is the first.
 
 All four parts must hold in ONE file, tied to the SAME
 slot (a React-ref-style `<name>.current` or a class field
-`this.<name>`); function bounds come from the
+`this.<name>`; since round 345 the parts may use
+equivalent renamed bases — see "Alias canonicalization"
+below); function bounds come from the
 string/comment/regex-aware brace matcher of
 `src/detection/ts-enclosing-function.js`:
 
@@ -63,6 +65,57 @@ The evidence `notes` record the legitimate flow against
 the abused flow (the business-logic checklist requires
 it — see `knowledge/evidence-checklists.json`,
 "business logic flaw").
+
+## Alias canonicalization (round 345)
+
+Round 338 swept the real Keeper source and this detector
+gave 0 findings, including on the file the pattern came
+from, while the corpus control stayed green: the hook
+writes `ref.current` (reject, overwrite, `setRequest`
+dispatch), returns the ref, and the caller renames it —
+the approval path resolves
+`injectedBridgeResponseRef.current`. Same slot, two
+names, split across the hook return boundary; binding
+all four parts to one literal name missed it.
+
+`equivalentSlots` now joins base names (the part before
+`.current`) into one group, to a fixpoint, via direct
+rename (`const x = ref;`, chains either direction) and
+the hook-return rename in both directions: forward, a
+function whose span contains the overwrite returns a
+group member and a caller binds the call
+(`const injectedBridgeResponseRef = useHook(...);`);
+reverse, the caller binds a group member and the hook
+returns a name whose `.current` is used inside the
+hook. The span constraint on the forward edge keeps two
+hooks that each return their own local `ref` from being
+merged — only the hook containing this overwrite
+contributes (pinned by a negative test). Every part
+(reject, busy guard, resolve, value aliases) may use
+any equivalent expression; evidence gains
+`slot_aliases` and `resolve_slot` when the group has
+more than one name, and the finding id is unchanged
+(it still keys on the overwrite slot and the three
+lines). The dispatch verb list also gained the bare
+`setRequest` / `setPrompt` form the real source uses
+(round 338 pin :53); before, only the "already in
+progress" guard carried that file.
+
+Still not modeled: an object return destructured by the
+caller (`return { responseRef: ref }` +
+`const { responseRef: x } = useHook()`), a rename
+through a function argument, and a base name shadowed
+by an unrelated local of the same name (the regex
+layer's standing blind spot, narrowed by the span
+constraints). The synthetic fixture
+`tests/fixtures/ts-async-response-slot-race/hook-return-alias.ts`
+reproduces the r338 shape (reject 37, overwrite 38,
+dispatch 39 `setRequest`, resolve 62 via the renamed
+ref); it is not a copy of the upstream file, and the
+upstream file itself was not re-swept this round — the
+clone from r338 was not retained, so "catches the real
+Keeper file" remains to be re-verified on a fresh clone
+in a future reaudit round.
 
 ## No JS parse path
 
@@ -124,7 +177,9 @@ deliberately NOT read as a filename.
 - **Known misses, by construction.** A plain-variable
   slot (`pending = { resolve, reject }` with no
   `.current` / `this.`), a destructured resolve
-  (`const { resolve } = <slot> ?? {}; resolve(...)`), a
+  (`const { resolve } = <slot> ?? {}; resolve(...)`), an
+  object-return rename destructured by the caller, a
+  rename through a function argument, a
   resolve argument with no response-shaped name, an
   awaited dispatch with no rollback and no
   "already in progress" guard text, a dispatch callee

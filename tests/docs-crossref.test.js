@@ -82,6 +82,20 @@ const NO_SKILL_ANCHOR = {
   // Round-238 development doc; no SKILL.md paragraph describes the round.
   'deployed-source-solana-harness-r238.md': 'round-238 development doc; no SKILL.md paragraph describes the round',
   'web2-evidence-fp11-r239.md': 'round-239 development doc; no SKILL.md paragraph describes the round',
+  // Round-333..345 audit/development docs; no SKILL.md paragraph
+  // describes the rounds (anchors restored round 345 after the
+  // crossref guard was found actually failing 6/8 since r333).
+  'gotranscript-hunting-r333.md': 'round-333 hunting doc; no SKILL.md paragraph describes the round',
+  'glow-wallet-bundle-r334.md': 'round-334 bundle review doc; no SKILL.md paragraph describes the round',
+  'probly-audit-r335.md': 'round-335 audit doc; no SKILL.md paragraph describes the round',
+  'mattermost-audit-r336.md': 'round-336 audit doc; no SKILL.md paragraph describes the round',
+  'mattermost-audit-r337.md': 'round-337 audit doc; no SKILL.md paragraph describes the round',
+  'keeper-reaudit-r338.md': 'round-338 reaudit doc; no SKILL.md paragraph describes the round',
+  'exactly-reaudit-r339.md': 'round-339 reaudit doc; no SKILL.md paragraph describes the round',
+  'metric-reaudit-r340.md': 'round-340 reaudit doc; no SKILL.md paragraph describes the round',
+  'noirwallet-reaudit-r341.md': 'round-341 reaudit doc; no SKILL.md paragraph describes the round',
+  'redstone-settle-reaudit-r342.md': 'round-342 reaudit doc; no SKILL.md paragraph describes the round',
+  'ts-async-response-slot-race-alias-r345.md': 'round-345 detector doc; behavior described in detection-ts-async-response-slot-race-v1.md',
 };
 
 async function listDocs() {

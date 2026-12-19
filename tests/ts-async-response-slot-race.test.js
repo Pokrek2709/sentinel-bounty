@@ -383,3 +383,124 @@ test('ts-async-response-slot-race: CLI detect runs the detector over a record fi
   assert.equal(output.findings.length, 1);
   assert.equal(output.findings[0].evidence[0].slot, 'responseRef.current');
 });
+
+test('ts-async-response-slot-race: hook-return rename alias fires (round 338 Keeper miss, round 345 fix)', () => {
+  const result = scan(fixture('hook-return-alias.ts'), DEFAULTS, {
+    filename: 'hook-return-alias.ts',
+  });
+  assert.equal(result.findings.length, 1);
+  const evidence = result.findings[0].evidence[0];
+  assert.equal(evidence.slot, 'ref.current');
+  assert.deepEqual(evidence.slot_aliases, [
+    'ref.current',
+    'injectedBridgeResponseRef.current',
+  ]);
+  assert.equal(evidence.resolve_slot, 'injectedBridgeResponseRef.current');
+  assert.equal(evidence.enclosing_function, 'useInjectedBridgeRequestsSubscription');
+  assert.equal(evidence.rejectLine, 37);
+  assert.equal(evidence.overwriteLine, 38);
+  assert.equal(evidence.dispatchLine, 39);
+  assert.equal(evidence.dispatchCallee, 'setRequest');
+  assert.equal(evidence.resolveLine, 62);
+});
+
+test('ts-async-response-slot-race: a two-level direct rename chain still fires', () => {
+  const content = [
+    'const ref: { current: any } = { current: null };',
+    'const bridgeRef = ref;',
+    'const injectedBridgeResponseRef = bridgeRef;',
+    'declare function onTransaction(request: any): Promise<void>;',
+    '',
+    'export function handleInjectedRequest(request: any): Promise<any> {',
+    '  return new Promise((resolve, reject) => {',
+    "    ref.current?.reject(new Error('Request Cancelled'));",
+    '    ref.current = { resolve, reject };',
+    '    onTransaction(request);',
+    '  });',
+    '}',
+    '',
+    'export function handleClose(response: any): void {',
+    '  injectedBridgeResponseRef.current?.resolve(response);',
+    '}',
+    '',
+  ].join('\n');
+  const result = scan(content);
+  assert.equal(result.findings.length, 1);
+  assert.equal(
+    result.findings[0].evidence[0].resolve_slot,
+    'injectedBridgeResponseRef.current',
+  );
+});
+
+test('ts-async-response-slot-race: reverse hook rename (overwrite under caller name, resolve under hook name) fires', () => {
+  const content = [
+    'declare function useRef(initial: any): { current: any };',
+    'declare function onTransaction(request: any): Promise<void>;',
+    '',
+    'export function useBridgeSubscription(): { current: any } {',
+    '  const ref = useRef(null);',
+    '  function closeFromHook(response: any): void {',
+    '    ref.current?.resolve(response);',
+    '  }',
+    '  void closeFromHook;',
+    '  return ref;',
+    '}',
+    '',
+    'const injectedBridgeResponseRef = useBridgeSubscription();',
+    '',
+    'export function handleInjectedRequest(request: any): Promise<any> {',
+    '  return new Promise((resolve, reject) => {',
+    "    injectedBridgeResponseRef.current?.reject(new Error('Request Cancelled'));",
+    '    injectedBridgeResponseRef.current = { resolve, reject };',
+    '    onTransaction(request);',
+    '  });',
+    '}',
+    '',
+  ].join('\n');
+  const result = scan(content);
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].evidence[0].resolve_slot, 'ref.current');
+});
+
+test('ts-async-response-slot-race: resolve through a DIFFERENT hook\'s renamed ref stays silent', () => {
+  const content = [
+    'declare function useRef(initial: any): { current: any };',
+    'declare function onTransaction(request: any): Promise<void>;',
+    '',
+    'export function useBridgeSubscription(): { current: any } {',
+    '  const ref = useRef(null);',
+    '  subscribe((request: any) => new Promise((resolve, reject) => {',
+    "    ref.current?.reject(new Error('Request Cancelled'));",
+    '    ref.current = { resolve, reject };',
+    '    onTransaction(request);',
+    '  }));',
+    '  return ref;',
+    '}',
+    '',
+    'export function useOtherSubscription(): { current: any } {',
+    '  const ref = useRef(null);',
+    '  return ref;',
+    '}',
+    '',
+    'const otherRef = useOtherSubscription();',
+    '',
+    'export function handleClose(response: any): void {',
+    '  otherRef.current?.resolve(response);',
+    '}',
+    '',
+  ].join('\n');
+  assert.equal(scan(content).findings.length, 0);
+});
+
+test('ts-async-response-slot-race: resolve by request id through the alias stays silent', () => {
+  const content = fixture('hook-return-alias.ts').replace(
+    '    injectedBridgeResponseRef.current?.resolve(response);',
+    [
+      '    if (response.id !== request.id) {',
+      '      return;',
+      '    }',
+      '    injectedBridgeResponseRef.current?.resolve(response);',
+    ].join('\n'),
+  );
+  assert.equal(scan(content, DEFAULTS, { filename: 'hook-return-alias.ts' }).findings.length, 0);
+});
