@@ -107,6 +107,7 @@ const NO_SKILL_ANCHOR = {
   'hypothesis-notebook-r354.md': 'round-354 hypothesis-notebook doc; behavior described in the doc itself, no SKILL.md paragraph yet',
   'historical-surface-mining-r355.md': 'round-355 historical-surface-mining doc; behavior described in the doc itself, no SKILL.md paragraph yet',
   'bundle-artifact-miner-r356.md': 'round-356 bundle-artifact-miner doc; behavior described in the doc itself, no SKILL.md paragraph yet',
+  'heat-map-selection-r357.md': 'round-357 heat-map-selection doc; behavior described in the doc itself, no SKILL.md paragraph yet',
 };
 
 async function listDocs() {

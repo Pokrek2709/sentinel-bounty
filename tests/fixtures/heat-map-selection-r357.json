@@ -1,0 +1,481 @@
+{
+  "comment": "Synthetic r357 heat-map cases. Unknown signals omitted or 'unknown', never guessed as zero.",
+  "cases": {
+    "mixedSelected": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "capitalRequired": false,
+          "health": {
+            "triage": "responsive",
+            "scopeClarity": "clear",
+            "chaining": "allowed",
+            "payout": "reliable",
+            "aiPolicy": "allowed-with-validation"
+          }
+        },
+        "smell": {
+          "programAgeDays": 20,
+          "audit": {
+            "depth": "light"
+          },
+          "recentSourceChange": {
+            "level": "major",
+            "daysAgo": 10
+          },
+          "teamSize": 8,
+          "configHygiene": {
+            "level": "minor-drift",
+            "discrepancies": 1
+          },
+          "rewardCrowding": {
+            "maxRewardUsd": 50000,
+            "crowd": "low",
+            "paidBands": 4
+          }
+        },
+        "surfaces": [
+          {
+            "id": "export-api",
+            "label": "Document export API",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "extreme",
+              "recentChange": "high",
+              "stateComplexity": "high",
+              "siblingDifference": "high",
+              "classHistory": "medium",
+              "evidenceReachability": "high"
+            },
+            "hypothesis": "Export job created via API skips the workspace-role check the web sibling enforces",
+            "falsifier": "Two own accounts: non-member export request is denied server-side with no document bytes",
+            "nextCheck": "r353 sibling diff web vs api, then r351 route"
+          },
+          {
+            "id": "billing-web",
+            "label": "Billing settings web",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "high",
+              "recentChange": "medium",
+              "stateComplexity": "medium",
+              "siblingDifference": "low",
+              "classHistory": "medium",
+              "evidenceReachability": "medium"
+            },
+            "hypothesis": "Invoice download id is sequential and sibling mobile flow checks ownership",
+            "falsifier": "Second own account cannot fetch first account invoice by id",
+            "nextCheck": "r354 notebook entry, manual two-account check"
+          },
+          {
+            "id": "legacy-import",
+            "label": "Legacy import endpoint",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "extreme",
+              "recentChange": "extreme",
+              "stateComplexity": "extreme",
+              "siblingDifference": "extreme",
+              "classHistory": "high",
+              "evidenceReachability": "low"
+            },
+            "hypothesis": "Legacy import still accepts old token format",
+            "falsifier": "No reachable proof route with own accounts \u2014 heat only",
+            "nextCheck": "Find a lawful proof route or park in r354"
+          },
+          {
+            "id": "mystery-sync",
+            "label": "Sync service",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "high",
+              "recentChange": "unknown",
+              "evidenceReachability": "unknown"
+            },
+            "hypothesis": "Sync conflict resolution trusts client timestamps",
+            "falsifier": "Server rejects stale-timestamp overwrite from second own device"
+          },
+          {
+            "id": "partner-feed",
+            "label": "Partner feed",
+            "scope": "out",
+            "signals": {
+              "dataSensitivity": "extreme",
+              "recentChange": "extreme",
+              "stateComplexity": "extreme",
+              "siblingDifference": "extreme",
+              "classHistory": "extreme",
+              "evidenceReachability": "extreme"
+            }
+          },
+          {
+            "id": "beta-search",
+            "label": "Beta search",
+            "scope": "unknown",
+            "signals": {
+              "dataSensitivity": "high",
+              "recentChange": "high",
+              "stateComplexity": "medium",
+              "siblingDifference": "medium",
+              "classHistory": "low",
+              "evidenceReachability": "high"
+            }
+          }
+        ]
+      },
+      "expectedVerdict": "selected",
+      "expectedSelected": "export-api",
+      "expected": {
+        "surfacesIn": 4,
+        "surfacesUnknownScope": 1,
+        "surfacesOutContextOnly": 1,
+        "eligible": 2,
+        "honestTotal": 6,
+        "honestSettled": 3
+      }
+    },
+    "antiAiNoGo": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "capitalRequired": false,
+          "health": {
+            "triage": "responsive",
+            "scopeClarity": "clear",
+            "chaining": "allowed",
+            "payout": "reliable",
+            "aiPolicy": "prohibited"
+          }
+        },
+        "smell": {
+          "programAgeDays": 20,
+          "audit": {
+            "depth": "light"
+          },
+          "recentSourceChange": {
+            "level": "major",
+            "daysAgo": 10
+          },
+          "teamSize": 8,
+          "configHygiene": {
+            "level": "minor-drift",
+            "discrepancies": 1
+          },
+          "rewardCrowding": {
+            "maxRewardUsd": 50000,
+            "crowd": "low",
+            "paidBands": 4
+          }
+        },
+        "surfaces": [
+          {
+            "id": "export-api",
+            "label": "Document export API",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "extreme",
+              "recentChange": "high",
+              "stateComplexity": "high",
+              "siblingDifference": "high",
+              "classHistory": "medium",
+              "evidenceReachability": "high"
+            },
+            "hypothesis": "Export job created via API skips the workspace-role check the web sibling enforces",
+            "falsifier": "Two own accounts: non-member export request is denied server-side with no document bytes",
+            "nextCheck": "r353 sibling diff web vs api, then r351 route"
+          },
+          {
+            "id": "billing-web",
+            "label": "Billing settings web",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "high",
+              "recentChange": "medium",
+              "stateComplexity": "medium",
+              "siblingDifference": "low",
+              "classHistory": "medium",
+              "evidenceReachability": "medium"
+            },
+            "hypothesis": "Invoice download id is sequential and sibling mobile flow checks ownership",
+            "falsifier": "Second own account cannot fetch first account invoice by id",
+            "nextCheck": "r354 notebook entry, manual two-account check"
+          },
+          {
+            "id": "legacy-import",
+            "label": "Legacy import endpoint",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "extreme",
+              "recentChange": "extreme",
+              "stateComplexity": "extreme",
+              "siblingDifference": "extreme",
+              "classHistory": "high",
+              "evidenceReachability": "low"
+            },
+            "hypothesis": "Legacy import still accepts old token format",
+            "falsifier": "No reachable proof route with own accounts \u2014 heat only",
+            "nextCheck": "Find a lawful proof route or park in r354"
+          },
+          {
+            "id": "mystery-sync",
+            "label": "Sync service",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "high",
+              "recentChange": "unknown",
+              "evidenceReachability": "unknown"
+            },
+            "hypothesis": "Sync conflict resolution trusts client timestamps",
+            "falsifier": "Server rejects stale-timestamp overwrite from second own device"
+          },
+          {
+            "id": "partner-feed",
+            "label": "Partner feed",
+            "scope": "out",
+            "signals": {
+              "dataSensitivity": "extreme",
+              "recentChange": "extreme",
+              "stateComplexity": "extreme",
+              "siblingDifference": "extreme",
+              "classHistory": "extreme",
+              "evidenceReachability": "extreme"
+            }
+          },
+          {
+            "id": "beta-search",
+            "label": "Beta search",
+            "scope": "unknown",
+            "signals": {
+              "dataSensitivity": "high",
+              "recentChange": "high",
+              "stateComplexity": "medium",
+              "siblingDifference": "medium",
+              "classHistory": "low",
+              "evidenceReachability": "high"
+            }
+          }
+        ]
+      },
+      "expectedVerdict": "no-go",
+      "expectedSelected": null,
+      "expected": {
+        "surfacesIn": 4,
+        "surfacesUnknownScope": 1,
+        "surfacesOutContextOnly": 1,
+        "eligible": 2,
+        "honestTotal": 6,
+        "honestSettled": 3
+      }
+    },
+    "capitalUnknown": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "capitalRequired": "unknown",
+          "health": {
+            "triage": "responsive",
+            "scopeClarity": "clear",
+            "chaining": "allowed",
+            "payout": "reliable",
+            "aiPolicy": "allowed-with-validation"
+          }
+        },
+        "smell": {
+          "programAgeDays": 20,
+          "audit": {
+            "depth": "light"
+          },
+          "recentSourceChange": {
+            "level": "major",
+            "daysAgo": 10
+          },
+          "teamSize": 8,
+          "configHygiene": {
+            "level": "minor-drift",
+            "discrepancies": 1
+          },
+          "rewardCrowding": {
+            "maxRewardUsd": 50000,
+            "crowd": "low",
+            "paidBands": 4
+          }
+        },
+        "surfaces": [
+          {
+            "id": "export-api",
+            "label": "Document export API",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "extreme",
+              "recentChange": "high",
+              "stateComplexity": "high",
+              "siblingDifference": "high",
+              "classHistory": "medium",
+              "evidenceReachability": "high"
+            },
+            "hypothesis": "Export job created via API skips the workspace-role check the web sibling enforces",
+            "falsifier": "Two own accounts: non-member export request is denied server-side with no document bytes",
+            "nextCheck": "r353 sibling diff web vs api, then r351 route"
+          },
+          {
+            "id": "billing-web",
+            "label": "Billing settings web",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "high",
+              "recentChange": "medium",
+              "stateComplexity": "medium",
+              "siblingDifference": "low",
+              "classHistory": "medium",
+              "evidenceReachability": "medium"
+            },
+            "hypothesis": "Invoice download id is sequential and sibling mobile flow checks ownership",
+            "falsifier": "Second own account cannot fetch first account invoice by id",
+            "nextCheck": "r354 notebook entry, manual two-account check"
+          },
+          {
+            "id": "legacy-import",
+            "label": "Legacy import endpoint",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "extreme",
+              "recentChange": "extreme",
+              "stateComplexity": "extreme",
+              "siblingDifference": "extreme",
+              "classHistory": "high",
+              "evidenceReachability": "low"
+            },
+            "hypothesis": "Legacy import still accepts old token format",
+            "falsifier": "No reachable proof route with own accounts \u2014 heat only",
+            "nextCheck": "Find a lawful proof route or park in r354"
+          },
+          {
+            "id": "mystery-sync",
+            "label": "Sync service",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "high",
+              "recentChange": "unknown",
+              "evidenceReachability": "unknown"
+            },
+            "hypothesis": "Sync conflict resolution trusts client timestamps",
+            "falsifier": "Server rejects stale-timestamp overwrite from second own device"
+          },
+          {
+            "id": "partner-feed",
+            "label": "Partner feed",
+            "scope": "out",
+            "signals": {
+              "dataSensitivity": "extreme",
+              "recentChange": "extreme",
+              "stateComplexity": "extreme",
+              "siblingDifference": "extreme",
+              "classHistory": "extreme",
+              "evidenceReachability": "extreme"
+            }
+          },
+          {
+            "id": "beta-search",
+            "label": "Beta search",
+            "scope": "unknown",
+            "signals": {
+              "dataSensitivity": "high",
+              "recentChange": "high",
+              "stateComplexity": "medium",
+              "siblingDifference": "medium",
+              "classHistory": "low",
+              "evidenceReachability": "high"
+            }
+          }
+        ]
+      },
+      "expectedVerdict": "needs-evidence",
+      "expectedSelected": null,
+      "expected": {
+        "surfacesIn": 4,
+        "surfacesUnknownScope": 1,
+        "surfacesOutContextOnly": 1,
+        "eligible": 2,
+        "honestTotal": 6,
+        "honestSettled": 3
+      }
+    },
+    "coldNoEligible": {
+      "input": {
+        "program": {
+          "name": "ColdDocs",
+          "capitalRequired": false,
+          "health": {
+            "triage": "responsive",
+            "scopeClarity": "clear",
+            "chaining": "allowed",
+            "payout": "reliable",
+            "aiPolicy": "allowed-with-validation"
+          }
+        },
+        "smell": {
+          "programAgeDays": 20,
+          "audit": {
+            "depth": "light"
+          },
+          "recentSourceChange": {
+            "level": "major",
+            "daysAgo": 10
+          },
+          "teamSize": 8,
+          "configHygiene": {
+            "level": "minor-drift",
+            "discrepancies": 1
+          },
+          "rewardCrowding": {
+            "maxRewardUsd": 50000,
+            "crowd": "low",
+            "paidBands": 4
+          }
+        },
+        "surfaces": [
+          {
+            "id": "static-pages",
+            "label": "Static help pages",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "none",
+              "recentChange": "low",
+              "stateComplexity": "none",
+              "siblingDifference": "none",
+              "classHistory": "low",
+              "evidenceReachability": "high"
+            },
+            "hypothesis": "Help page reflects a query parameter",
+            "falsifier": "Parameter renders escaped in own browser session"
+          },
+          {
+            "id": "admin-console",
+            "label": "Admin console",
+            "scope": "in",
+            "signals": {
+              "dataSensitivity": "extreme",
+              "recentChange": "high",
+              "stateComplexity": "high",
+              "siblingDifference": "high",
+              "classHistory": "high",
+              "evidenceReachability": "none"
+            },
+            "hypothesis": "Admin role gate is client-side only",
+            "falsifier": "No admin account obtainable lawfully \u2014 unreachable proof"
+          }
+        ]
+      },
+      "expectedVerdict": "no-eligible-surface",
+      "expectedSelected": null,
+      "expected": {
+        "surfacesIn": 2,
+        "surfacesUnknownScope": 0,
+        "surfacesOutContextOnly": 0,
+        "eligible": 0,
+        "honestTotal": 3,
+        "honestSettled": 2
+      }
+    }
+  }
+}
