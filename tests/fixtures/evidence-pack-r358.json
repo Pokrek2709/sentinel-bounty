@@ -1,0 +1,2554 @@
+{
+  "comment": "Synthetic r358 evidence-pack cases: 3 positive (web2 confirmed, mobile needs-evidence, extension source-proven-runtime-unconfirmed) + 10 negative fail-closed cases. Dummy accounts/workspaces only; secrets/PII appear only as synthetic shapes in negative cases and must never be echoed.",
+  "cases": {
+    "web2Confirmed": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "surfaceKind": "web2"
+        },
+        "claim": {
+          "id": "synthetic-export-idor",
+          "statement": "Non-member dummy-b can export a document owned by dummy-ws-a by id",
+          "status": "confirmed",
+          "accountModel": "cross-workspace",
+          "gate": {
+            "preDraftGate": "passed",
+            "evidenceReceipt": "passed",
+            "blindFalsifier": "passed"
+          }
+        },
+        "environment": {
+          "surfaceKind": "web2",
+          "client": "browser",
+          "browser": "Chromium",
+          "browserVersion": "synthetic-1",
+          "os": "lab"
+        },
+        "accounts": [
+          {
+            "id": "dummy-a",
+            "role": "workspace-owner",
+            "ownership": "own-dummy"
+          },
+          {
+            "id": "dummy-b",
+            "role": "non-member",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a"
+            ]
+          },
+          {
+            "id": "dummy-ws-b",
+            "label": "dummy workspace B",
+            "ownerAccountId": "dummy-b",
+            "memberAccountIds": [
+              "dummy-b"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Create dummy-doc-1 in dummy-ws-a",
+            "expected": "Document exists only in dummy-ws-a",
+            "evidenceIds": [],
+            "at": "2026-12-20T01:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Request export of dummy-doc-1 as non-member dummy-b",
+            "expected": "Export returns document bytes owned by dummy-ws-a",
+            "evidenceIds": [
+              "ev-attack",
+              "ev-shot"
+            ],
+            "at": "2026-12-20T01:02:00Z"
+          },
+          {
+            "step": 3,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Repeat export for a rotated non-existent dummy id as control",
+            "expected": "Control request is denied with no document bytes",
+            "evidenceIds": [
+              "ev-control"
+            ],
+            "at": "2026-12-20T01:04:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Server enforces workspace membership on export",
+          "control": "Same dummy-b session, rotated non-existent document id",
+          "expectedIfFalse": "Attack request denied like the control, no document bytes",
+          "outcome": "supports",
+          "evidenceIds": [
+            "ev-control"
+          ],
+          "runAt": "2026-12-20T01:04:00Z"
+        },
+        "evidence": [
+          {
+            "id": "ev-attack",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-attack.json",
+              "sha256": "299514d6f34853c9cae5ed7649dfcfd5a16f7f107bbcb2c5c521f5f89cfdfd93"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie",
+                "response.headers.set-cookie",
+                "response.body.bytes"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-1/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/pdf",
+                "set-cookie": "[redacted]"
+              },
+              "body": {
+                "documentId": "dummy-doc-1",
+                "ownerWorkspaceId": "dummy-ws-a",
+                "bytes": "[redacted]"
+              }
+            },
+            "note": "Attack pair, dummy accounts only"
+          },
+          {
+            "id": "ev-shot",
+            "kind": "screenshot",
+            "capturedAt": "2026-12-20T01:03:00Z",
+            "pin": {
+              "ref": "local-lab/ev-shot.png",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "metadata.filename"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "png",
+              "width": 1440,
+              "height": 900,
+              "filename": "dummy-export-result.png"
+            }
+          },
+          {
+            "id": "ev-control",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:04:00Z",
+            "pin": {
+              "ref": "local-lab/ev-control.json",
+              "sha256": "f9a13e6b8f5db83161df63af8e811d74a19aa624a000967a98246e5ea2a515d1"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-rotated/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 404,
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "error": "not-found"
+              }
+            },
+            "note": "Negative control pair"
+          }
+        ],
+        "createdAt": "2026-12-20T01:10:00Z",
+        "expectedChainHead": "c45968e18b74f004696edfc06a9e49677ed599bdd30b8927a391127c420d7c44"
+      },
+      "expectedVerdict": "confirmed-pack-ready",
+      "expected": {
+        "evidenceItems": 3,
+        "requestResponse": 2,
+        "media": 1,
+        "honestTotal": 4
+      }
+    },
+    "mobileNeedsEvidence": {
+      "input": {
+        "program": {
+          "name": "SyntheticChat",
+          "surfaceKind": "mobile"
+        },
+        "claim": {
+          "id": "synthetic-mobile-attachment",
+          "statement": "Second dummy account may fetch first account attachment by id in the mobile client",
+          "status": "needs-evidence",
+          "accountModel": "two-account",
+          "gate": {
+            "preDraftGate": "pending",
+            "evidenceReceipt": "pending",
+            "blindFalsifier": "not-run"
+          }
+        },
+        "environment": {
+          "surfaceKind": "mobile",
+          "client": "mobile-app",
+          "platform": "android",
+          "appVersion": "synthetic-2.1",
+          "os": "lab-emulator"
+        },
+        "accounts": [
+          {
+            "id": "dummy-a",
+            "role": "attachment-owner",
+            "ownership": "own-dummy"
+          },
+          {
+            "id": "dummy-b",
+            "role": "second-account",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a",
+              "dummy-b"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Upload dummy-attachment-1 as dummy-a",
+            "expected": "Attachment listed only for dummy-a",
+            "evidenceIds": [],
+            "at": "2026-12-20T02:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-a",
+            "action": "Fetch dummy-attachment-1 as dummy-b",
+            "expected": "Response recorded for the pack, effect not yet judged",
+            "evidenceIds": [
+              "ev-mobile-req",
+              "ev-mobile-video"
+            ],
+            "at": "2026-12-20T02:02:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Server checks attachment ownership for mobile fetch",
+          "control": "Dummy-b fetches a rotated attachment id in the same session",
+          "expectedIfFalse": "Both fetches denied identically",
+          "outcome": "not-run",
+          "evidenceIds": []
+        },
+        "evidence": [
+          {
+            "id": "ev-mobile-req",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T02:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-mobile-req.json",
+              "sha256": "21cdff6acdb678a789eb39bc4510d574ebb5cea1323a3cacf234ac22c1857c69"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://api.example.invalid/v1/attachments/dummy-attachment-1",
+              "headers": {
+                "authorization": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/octet-stream"
+              },
+              "body": {
+                "attachmentId": "dummy-attachment-1",
+                "ownerAccountId": "dummy-a"
+              }
+            }
+          },
+          {
+            "id": "ev-mobile-video",
+            "kind": "video",
+            "capturedAt": "2026-12-20T02:03:00Z",
+            "pin": {
+              "ref": "local-lab/ev-mobile-video.mp4",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "mp4",
+              "width": 1080,
+              "height": 2400,
+              "durationSec": 18.5,
+              "fps": 30,
+              "filename": "dummy-mobile-fetch.mp4"
+            }
+          }
+        ],
+        "createdAt": "2026-12-20T02:10:00Z"
+      },
+      "expectedVerdict": "needs-evidence",
+      "expected": {
+        "evidenceItems": 2,
+        "requestResponse": 1,
+        "media": 1,
+        "honestTotal": 3
+      }
+    },
+    "extensionSourceProven": {
+      "input": {
+        "program": {
+          "name": "SyntheticWalletExt",
+          "surfaceKind": "extension"
+        },
+        "claim": {
+          "id": "synthetic-ext-message",
+          "statement": "Extension message handler routes a response to the wrong pending request",
+          "status": "source-proven-runtime-unconfirmed",
+          "accountModel": "single-account",
+          "gate": {
+            "preDraftGate": "passed",
+            "evidenceReceipt": "passed",
+            "blindFalsifier": "pending"
+          },
+          "runtimeNote": "Real browser/device runtime untested; lab model only, runtime is not confirmed"
+        },
+        "environment": {
+          "surfaceKind": "extension",
+          "client": "browser-extension",
+          "browser": "Chromium",
+          "extensionVersion": "synthetic-0.6",
+          "os": "lab"
+        },
+        "accounts": [
+          {
+            "id": "dummy-a",
+            "role": "extension-user",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Open two pending dummy requests in the lab harness",
+            "expected": "Both requests pending with distinct dummy ids",
+            "evidenceIds": [],
+            "at": "2026-12-20T03:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Deliver the second response first in the lab harness",
+            "expected": "First pending request resolves with the second response",
+            "evidenceIds": [
+              "ev-ext-req",
+              "ev-ext-shot"
+            ],
+            "at": "2026-12-20T03:02:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Handler keys responses by request id",
+          "control": "Same harness, responses delivered in order",
+          "expectedIfFalse": "Each pending request resolves only with its own response",
+          "outcome": "supports",
+          "evidenceIds": [
+            "ev-ext-req"
+          ],
+          "runAt": "2026-12-20T03:02:00Z"
+        },
+        "evidence": [
+          {
+            "id": "ev-ext-req",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T03:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-ext-req.json",
+              "sha256": "2d5100e0520ad93e3b4983fc75afcbcd57f78bf59ae63b257240f6708439d6b6"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.x-api-key",
+                "request.body.password"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "POST",
+              "url": "https://ext.example.invalid/lab/message",
+              "headers": {
+                "x-api-key": "[redacted]"
+              },
+              "body": {
+                "requestId": "dummy-req-1",
+                "password": "[redacted]"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "resolvedRequestId": "dummy-req-1",
+                "responseFor": "dummy-req-2"
+              }
+            }
+          },
+          {
+            "id": "ev-ext-shot",
+            "kind": "screenshot",
+            "capturedAt": "2026-12-20T03:03:00Z",
+            "pin": {
+              "ref": "local-lab/ev-ext-shot.webp",
+              "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "webp",
+              "width": 1280,
+              "height": 800,
+              "filename": "dummy-ext-lab.webp"
+            }
+          }
+        ],
+        "createdAt": "2026-12-20T03:10:00Z"
+      },
+      "expectedVerdict": "pack-ready-for-gate",
+      "expected": {
+        "evidenceItems": 2,
+        "requestResponse": 1,
+        "media": 1,
+        "honestTotal": 3
+      }
+    },
+    "unpinnedEvidence": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "surfaceKind": "web2"
+        },
+        "claim": {
+          "id": "synthetic-export-idor",
+          "statement": "Non-member dummy-b can export a document owned by dummy-ws-a by id",
+          "status": "confirmed",
+          "accountModel": "cross-workspace",
+          "gate": {
+            "preDraftGate": "passed",
+            "evidenceReceipt": "passed",
+            "blindFalsifier": "passed"
+          }
+        },
+        "environment": {
+          "surfaceKind": "web2",
+          "client": "browser",
+          "browser": "Chromium",
+          "browserVersion": "synthetic-1",
+          "os": "lab"
+        },
+        "accounts": [
+          {
+            "id": "dummy-a",
+            "role": "workspace-owner",
+            "ownership": "own-dummy"
+          },
+          {
+            "id": "dummy-b",
+            "role": "non-member",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a"
+            ]
+          },
+          {
+            "id": "dummy-ws-b",
+            "label": "dummy workspace B",
+            "ownerAccountId": "dummy-b",
+            "memberAccountIds": [
+              "dummy-b"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Create dummy-doc-1 in dummy-ws-a",
+            "expected": "Document exists only in dummy-ws-a",
+            "evidenceIds": [],
+            "at": "2026-12-20T01:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Request export of dummy-doc-1 as non-member dummy-b",
+            "expected": "Export returns document bytes owned by dummy-ws-a",
+            "evidenceIds": [
+              "ev-attack",
+              "ev-shot"
+            ],
+            "at": "2026-12-20T01:02:00Z"
+          },
+          {
+            "step": 3,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Repeat export for a rotated non-existent dummy id as control",
+            "expected": "Control request is denied with no document bytes",
+            "evidenceIds": [
+              "ev-control"
+            ],
+            "at": "2026-12-20T01:04:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Server enforces workspace membership on export",
+          "control": "Same dummy-b session, rotated non-existent document id",
+          "expectedIfFalse": "Attack request denied like the control, no document bytes",
+          "outcome": "supports",
+          "evidenceIds": [
+            "ev-control"
+          ],
+          "runAt": "2026-12-20T01:04:00Z"
+        },
+        "evidence": [
+          {
+            "id": "ev-attack",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-attack.json",
+              "sha256": "299514d6f34853c9cae5ed7649dfcfd5a16f7f107bbcb2c5c521f5f89cfdfd93"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie",
+                "response.headers.set-cookie",
+                "response.body.bytes"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-1/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/pdf",
+                "set-cookie": "[redacted]"
+              },
+              "body": {
+                "documentId": "dummy-doc-1",
+                "ownerWorkspaceId": "dummy-ws-a",
+                "bytes": "[redacted]"
+              }
+            },
+            "note": "Attack pair, dummy accounts only"
+          },
+          {
+            "id": "ev-shot",
+            "kind": "screenshot",
+            "capturedAt": "2026-12-20T01:03:00Z",
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "metadata.filename"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "png",
+              "width": 1440,
+              "height": 900,
+              "filename": "dummy-export-result.png"
+            }
+          },
+          {
+            "id": "ev-control",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:04:00Z",
+            "pin": {
+              "ref": "local-lab/ev-control.json",
+              "sha256": "f9a13e6b8f5db83161df63af8e811d74a19aa624a000967a98246e5ea2a515d1"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-rotated/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 404,
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "error": "not-found"
+              }
+            },
+            "note": "Negative control pair"
+          }
+        ],
+        "createdAt": "2026-12-20T01:10:00Z"
+      },
+      "expectError": "unpinned evidence is refused"
+    },
+    "redactionMissing": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "surfaceKind": "web2"
+        },
+        "claim": {
+          "id": "synthetic-export-idor",
+          "statement": "Non-member dummy-b can export a document owned by dummy-ws-a by id",
+          "status": "confirmed",
+          "accountModel": "cross-workspace",
+          "gate": {
+            "preDraftGate": "passed",
+            "evidenceReceipt": "passed",
+            "blindFalsifier": "passed"
+          }
+        },
+        "environment": {
+          "surfaceKind": "web2",
+          "client": "browser",
+          "browser": "Chromium",
+          "browserVersion": "synthetic-1",
+          "os": "lab"
+        },
+        "accounts": [
+          {
+            "id": "dummy-a",
+            "role": "workspace-owner",
+            "ownership": "own-dummy"
+          },
+          {
+            "id": "dummy-b",
+            "role": "non-member",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a"
+            ]
+          },
+          {
+            "id": "dummy-ws-b",
+            "label": "dummy workspace B",
+            "ownerAccountId": "dummy-b",
+            "memberAccountIds": [
+              "dummy-b"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Create dummy-doc-1 in dummy-ws-a",
+            "expected": "Document exists only in dummy-ws-a",
+            "evidenceIds": [],
+            "at": "2026-12-20T01:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Request export of dummy-doc-1 as non-member dummy-b",
+            "expected": "Export returns document bytes owned by dummy-ws-a",
+            "evidenceIds": [
+              "ev-attack",
+              "ev-shot"
+            ],
+            "at": "2026-12-20T01:02:00Z"
+          },
+          {
+            "step": 3,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Repeat export for a rotated non-existent dummy id as control",
+            "expected": "Control request is denied with no document bytes",
+            "evidenceIds": [
+              "ev-control"
+            ],
+            "at": "2026-12-20T01:04:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Server enforces workspace membership on export",
+          "control": "Same dummy-b session, rotated non-existent document id",
+          "expectedIfFalse": "Attack request denied like the control, no document bytes",
+          "outcome": "supports",
+          "evidenceIds": [
+            "ev-control"
+          ],
+          "runAt": "2026-12-20T01:04:00Z"
+        },
+        "evidence": [
+          {
+            "id": "ev-attack",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-attack.json",
+              "sha256": "299514d6f34853c9cae5ed7649dfcfd5a16f7f107bbcb2c5c521f5f89cfdfd93"
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-1/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/pdf",
+                "set-cookie": "[redacted]"
+              },
+              "body": {
+                "documentId": "dummy-doc-1",
+                "ownerWorkspaceId": "dummy-ws-a",
+                "bytes": "[redacted]"
+              }
+            },
+            "note": "Attack pair, dummy accounts only"
+          },
+          {
+            "id": "ev-shot",
+            "kind": "screenshot",
+            "capturedAt": "2026-12-20T01:03:00Z",
+            "pin": {
+              "ref": "local-lab/ev-shot.png",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "metadata.filename"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "png",
+              "width": 1440,
+              "height": 900,
+              "filename": "dummy-export-result.png"
+            }
+          },
+          {
+            "id": "ev-control",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:04:00Z",
+            "pin": {
+              "ref": "local-lab/ev-control.json",
+              "sha256": "f9a13e6b8f5db83161df63af8e811d74a19aa624a000967a98246e5ea2a515d1"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-rotated/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 404,
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "error": "not-found"
+              }
+            },
+            "note": "Negative control pair"
+          }
+        ],
+        "createdAt": "2026-12-20T01:10:00Z"
+      },
+      "expectError": "redaction is missing"
+    },
+    "redactionUncovered": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "surfaceKind": "web2"
+        },
+        "claim": {
+          "id": "synthetic-export-idor",
+          "statement": "Non-member dummy-b can export a document owned by dummy-ws-a by id",
+          "status": "confirmed",
+          "accountModel": "cross-workspace",
+          "gate": {
+            "preDraftGate": "passed",
+            "evidenceReceipt": "passed",
+            "blindFalsifier": "passed"
+          }
+        },
+        "environment": {
+          "surfaceKind": "web2",
+          "client": "browser",
+          "browser": "Chromium",
+          "browserVersion": "synthetic-1",
+          "os": "lab"
+        },
+        "accounts": [
+          {
+            "id": "dummy-a",
+            "role": "workspace-owner",
+            "ownership": "own-dummy"
+          },
+          {
+            "id": "dummy-b",
+            "role": "non-member",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a"
+            ]
+          },
+          {
+            "id": "dummy-ws-b",
+            "label": "dummy workspace B",
+            "ownerAccountId": "dummy-b",
+            "memberAccountIds": [
+              "dummy-b"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Create dummy-doc-1 in dummy-ws-a",
+            "expected": "Document exists only in dummy-ws-a",
+            "evidenceIds": [],
+            "at": "2026-12-20T01:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Request export of dummy-doc-1 as non-member dummy-b",
+            "expected": "Export returns document bytes owned by dummy-ws-a",
+            "evidenceIds": [
+              "ev-attack",
+              "ev-shot"
+            ],
+            "at": "2026-12-20T01:02:00Z"
+          },
+          {
+            "step": 3,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Repeat export for a rotated non-existent dummy id as control",
+            "expected": "Control request is denied with no document bytes",
+            "evidenceIds": [
+              "ev-control"
+            ],
+            "at": "2026-12-20T01:04:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Server enforces workspace membership on export",
+          "control": "Same dummy-b session, rotated non-existent document id",
+          "expectedIfFalse": "Attack request denied like the control, no document bytes",
+          "outcome": "supports",
+          "evidenceIds": [
+            "ev-control"
+          ],
+          "runAt": "2026-12-20T01:04:00Z"
+        },
+        "evidence": [
+          {
+            "id": "ev-attack",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-attack.json",
+              "sha256": "299514d6f34853c9cae5ed7649dfcfd5a16f7f107bbcb2c5c521f5f89cfdfd93"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-1/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/pdf",
+                "set-cookie": "[redacted]"
+              },
+              "body": {
+                "documentId": "dummy-doc-1",
+                "ownerWorkspaceId": "dummy-ws-a",
+                "bytes": "[redacted]"
+              }
+            },
+            "note": "Attack pair, dummy accounts only"
+          },
+          {
+            "id": "ev-shot",
+            "kind": "screenshot",
+            "capturedAt": "2026-12-20T01:03:00Z",
+            "pin": {
+              "ref": "local-lab/ev-shot.png",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "metadata.filename"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "png",
+              "width": 1440,
+              "height": 900,
+              "filename": "dummy-export-result.png"
+            }
+          },
+          {
+            "id": "ev-control",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:04:00Z",
+            "pin": {
+              "ref": "local-lab/ev-control.json",
+              "sha256": "f9a13e6b8f5db83161df63af8e811d74a19aa624a000967a98246e5ea2a515d1"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-rotated/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 404,
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "error": "not-found"
+              }
+            },
+            "note": "Negative control pair"
+          }
+        ],
+        "createdAt": "2026-12-20T01:10:00Z"
+      },
+      "expectError": "does not cover sensitive field"
+    },
+    "secretHeaderUnredacted": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "surfaceKind": "web2"
+        },
+        "claim": {
+          "id": "synthetic-export-idor",
+          "statement": "Non-member dummy-b can export a document owned by dummy-ws-a by id",
+          "status": "confirmed",
+          "accountModel": "cross-workspace",
+          "gate": {
+            "preDraftGate": "passed",
+            "evidenceReceipt": "passed",
+            "blindFalsifier": "passed"
+          }
+        },
+        "environment": {
+          "surfaceKind": "web2",
+          "client": "browser",
+          "browser": "Chromium",
+          "browserVersion": "synthetic-1",
+          "os": "lab"
+        },
+        "accounts": [
+          {
+            "id": "dummy-a",
+            "role": "workspace-owner",
+            "ownership": "own-dummy"
+          },
+          {
+            "id": "dummy-b",
+            "role": "non-member",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a"
+            ]
+          },
+          {
+            "id": "dummy-ws-b",
+            "label": "dummy workspace B",
+            "ownerAccountId": "dummy-b",
+            "memberAccountIds": [
+              "dummy-b"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Create dummy-doc-1 in dummy-ws-a",
+            "expected": "Document exists only in dummy-ws-a",
+            "evidenceIds": [],
+            "at": "2026-12-20T01:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Request export of dummy-doc-1 as non-member dummy-b",
+            "expected": "Export returns document bytes owned by dummy-ws-a",
+            "evidenceIds": [
+              "ev-attack",
+              "ev-shot"
+            ],
+            "at": "2026-12-20T01:02:00Z"
+          },
+          {
+            "step": 3,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Repeat export for a rotated non-existent dummy id as control",
+            "expected": "Control request is denied with no document bytes",
+            "evidenceIds": [
+              "ev-control"
+            ],
+            "at": "2026-12-20T01:04:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Server enforces workspace membership on export",
+          "control": "Same dummy-b session, rotated non-existent document id",
+          "expectedIfFalse": "Attack request denied like the control, no document bytes",
+          "outcome": "supports",
+          "evidenceIds": [
+            "ev-control"
+          ],
+          "runAt": "2026-12-20T01:04:00Z"
+        },
+        "evidence": [
+          {
+            "id": "ev-attack",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-attack.json",
+              "sha256": "299514d6f34853c9cae5ed7649dfcfd5a16f7f107bbcb2c5c521f5f89cfdfd93"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie",
+                "response.headers.set-cookie",
+                "response.body.bytes"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-1/export",
+              "headers": {
+                "authorization": "Bearer synthetic-token-value-123",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/pdf",
+                "set-cookie": "[redacted]"
+              },
+              "body": {
+                "documentId": "dummy-doc-1",
+                "ownerWorkspaceId": "dummy-ws-a",
+                "bytes": "[redacted]"
+              }
+            },
+            "note": "Attack pair, dummy accounts only"
+          },
+          {
+            "id": "ev-shot",
+            "kind": "screenshot",
+            "capturedAt": "2026-12-20T01:03:00Z",
+            "pin": {
+              "ref": "local-lab/ev-shot.png",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "metadata.filename"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "png",
+              "width": 1440,
+              "height": 900,
+              "filename": "dummy-export-result.png"
+            }
+          },
+          {
+            "id": "ev-control",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:04:00Z",
+            "pin": {
+              "ref": "local-lab/ev-control.json",
+              "sha256": "f9a13e6b8f5db83161df63af8e811d74a19aa624a000967a98246e5ea2a515d1"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-rotated/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 404,
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "error": "not-found"
+              }
+            },
+            "note": "Negative control pair"
+          }
+        ],
+        "createdAt": "2026-12-20T01:10:00Z"
+      },
+      "expectError": "must be \"[redacted]\""
+    },
+    "piiEmailInNote": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "surfaceKind": "web2"
+        },
+        "claim": {
+          "id": "synthetic-export-idor",
+          "statement": "Non-member dummy-b can export a document owned by dummy-ws-a by id",
+          "status": "confirmed",
+          "accountModel": "cross-workspace",
+          "gate": {
+            "preDraftGate": "passed",
+            "evidenceReceipt": "passed",
+            "blindFalsifier": "passed"
+          }
+        },
+        "environment": {
+          "surfaceKind": "web2",
+          "client": "browser",
+          "browser": "Chromium",
+          "browserVersion": "synthetic-1",
+          "os": "lab"
+        },
+        "accounts": [
+          {
+            "id": "dummy-a",
+            "role": "workspace-owner",
+            "ownership": "own-dummy"
+          },
+          {
+            "id": "dummy-b",
+            "role": "non-member",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a"
+            ]
+          },
+          {
+            "id": "dummy-ws-b",
+            "label": "dummy workspace B",
+            "ownerAccountId": "dummy-b",
+            "memberAccountIds": [
+              "dummy-b"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Create dummy-doc-1 in dummy-ws-a",
+            "expected": "Document exists only in dummy-ws-a",
+            "evidenceIds": [],
+            "at": "2026-12-20T01:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Request export of dummy-doc-1 as non-member dummy-b",
+            "expected": "Export returns document bytes owned by dummy-ws-a",
+            "evidenceIds": [
+              "ev-attack",
+              "ev-shot"
+            ],
+            "at": "2026-12-20T01:02:00Z"
+          },
+          {
+            "step": 3,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Repeat export for a rotated non-existent dummy id as control",
+            "expected": "Control request is denied with no document bytes",
+            "evidenceIds": [
+              "ev-control"
+            ],
+            "at": "2026-12-20T01:04:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Server enforces workspace membership on export",
+          "control": "Same dummy-b session, rotated non-existent document id",
+          "expectedIfFalse": "Attack request denied like the control, no document bytes",
+          "outcome": "supports",
+          "evidenceIds": [
+            "ev-control"
+          ],
+          "runAt": "2026-12-20T01:04:00Z"
+        },
+        "evidence": [
+          {
+            "id": "ev-attack",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-attack.json",
+              "sha256": "299514d6f34853c9cae5ed7649dfcfd5a16f7f107bbcb2c5c521f5f89cfdfd93"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie",
+                "response.headers.set-cookie",
+                "response.body.bytes"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-1/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/pdf",
+                "set-cookie": "[redacted]"
+              },
+              "body": {
+                "documentId": "dummy-doc-1",
+                "ownerWorkspaceId": "dummy-ws-a",
+                "bytes": "[redacted]"
+              }
+            },
+            "note": "captured for someone@corp.example.org"
+          },
+          {
+            "id": "ev-shot",
+            "kind": "screenshot",
+            "capturedAt": "2026-12-20T01:03:00Z",
+            "pin": {
+              "ref": "local-lab/ev-shot.png",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "metadata.filename"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "png",
+              "width": 1440,
+              "height": 900,
+              "filename": "dummy-export-result.png"
+            }
+          },
+          {
+            "id": "ev-control",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:04:00Z",
+            "pin": {
+              "ref": "local-lab/ev-control.json",
+              "sha256": "f9a13e6b8f5db83161df63af8e811d74a19aa624a000967a98246e5ea2a515d1"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-rotated/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 404,
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "error": "not-found"
+              }
+            },
+            "note": "Negative control pair"
+          }
+        ],
+        "createdAt": "2026-12-20T01:10:00Z"
+      },
+      "expectError": "unredacted email address (PII)"
+    },
+    "confirmedWithoutGate": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "surfaceKind": "web2"
+        },
+        "claim": {
+          "id": "synthetic-export-idor",
+          "statement": "Non-member dummy-b can export a document owned by dummy-ws-a by id",
+          "status": "confirmed",
+          "accountModel": "cross-workspace",
+          "gate": {
+            "preDraftGate": "passed",
+            "evidenceReceipt": "passed",
+            "blindFalsifier": "pending"
+          }
+        },
+        "environment": {
+          "surfaceKind": "web2",
+          "client": "browser",
+          "browser": "Chromium",
+          "browserVersion": "synthetic-1",
+          "os": "lab"
+        },
+        "accounts": [
+          {
+            "id": "dummy-a",
+            "role": "workspace-owner",
+            "ownership": "own-dummy"
+          },
+          {
+            "id": "dummy-b",
+            "role": "non-member",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a"
+            ]
+          },
+          {
+            "id": "dummy-ws-b",
+            "label": "dummy workspace B",
+            "ownerAccountId": "dummy-b",
+            "memberAccountIds": [
+              "dummy-b"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Create dummy-doc-1 in dummy-ws-a",
+            "expected": "Document exists only in dummy-ws-a",
+            "evidenceIds": [],
+            "at": "2026-12-20T01:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Request export of dummy-doc-1 as non-member dummy-b",
+            "expected": "Export returns document bytes owned by dummy-ws-a",
+            "evidenceIds": [
+              "ev-attack",
+              "ev-shot"
+            ],
+            "at": "2026-12-20T01:02:00Z"
+          },
+          {
+            "step": 3,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Repeat export for a rotated non-existent dummy id as control",
+            "expected": "Control request is denied with no document bytes",
+            "evidenceIds": [
+              "ev-control"
+            ],
+            "at": "2026-12-20T01:04:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Server enforces workspace membership on export",
+          "control": "Same dummy-b session, rotated non-existent document id",
+          "expectedIfFalse": "Attack request denied like the control, no document bytes",
+          "outcome": "supports",
+          "evidenceIds": [
+            "ev-control"
+          ],
+          "runAt": "2026-12-20T01:04:00Z"
+        },
+        "evidence": [
+          {
+            "id": "ev-attack",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-attack.json",
+              "sha256": "299514d6f34853c9cae5ed7649dfcfd5a16f7f107bbcb2c5c521f5f89cfdfd93"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie",
+                "response.headers.set-cookie",
+                "response.body.bytes"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-1/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/pdf",
+                "set-cookie": "[redacted]"
+              },
+              "body": {
+                "documentId": "dummy-doc-1",
+                "ownerWorkspaceId": "dummy-ws-a",
+                "bytes": "[redacted]"
+              }
+            },
+            "note": "Attack pair, dummy accounts only"
+          },
+          {
+            "id": "ev-shot",
+            "kind": "screenshot",
+            "capturedAt": "2026-12-20T01:03:00Z",
+            "pin": {
+              "ref": "local-lab/ev-shot.png",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "metadata.filename"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "png",
+              "width": 1440,
+              "height": 900,
+              "filename": "dummy-export-result.png"
+            }
+          },
+          {
+            "id": "ev-control",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:04:00Z",
+            "pin": {
+              "ref": "local-lab/ev-control.json",
+              "sha256": "f9a13e6b8f5db83161df63af8e811d74a19aa624a000967a98246e5ea2a515d1"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-rotated/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 404,
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "error": "not-found"
+              }
+            },
+            "note": "Negative control pair"
+          }
+        ],
+        "createdAt": "2026-12-20T01:10:00Z"
+      },
+      "expectError": "confirmed without the gate"
+    },
+    "chainHeadMismatch": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "surfaceKind": "web2"
+        },
+        "claim": {
+          "id": "synthetic-export-idor",
+          "statement": "Non-member dummy-b can export a document owned by dummy-ws-a by id",
+          "status": "confirmed",
+          "accountModel": "cross-workspace",
+          "gate": {
+            "preDraftGate": "passed",
+            "evidenceReceipt": "passed",
+            "blindFalsifier": "passed"
+          }
+        },
+        "environment": {
+          "surfaceKind": "web2",
+          "client": "browser",
+          "browser": "Chromium",
+          "browserVersion": "synthetic-1",
+          "os": "lab"
+        },
+        "accounts": [
+          {
+            "id": "dummy-a",
+            "role": "workspace-owner",
+            "ownership": "own-dummy"
+          },
+          {
+            "id": "dummy-b",
+            "role": "non-member",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a"
+            ]
+          },
+          {
+            "id": "dummy-ws-b",
+            "label": "dummy workspace B",
+            "ownerAccountId": "dummy-b",
+            "memberAccountIds": [
+              "dummy-b"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Create dummy-doc-1 in dummy-ws-a",
+            "expected": "Document exists only in dummy-ws-a",
+            "evidenceIds": [],
+            "at": "2026-12-20T01:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Request export of dummy-doc-1 as non-member dummy-b",
+            "expected": "Export returns document bytes owned by dummy-ws-a",
+            "evidenceIds": [
+              "ev-attack",
+              "ev-shot"
+            ],
+            "at": "2026-12-20T01:02:00Z"
+          },
+          {
+            "step": 3,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Repeat export for a rotated non-existent dummy id as control",
+            "expected": "Control request is denied with no document bytes",
+            "evidenceIds": [
+              "ev-control"
+            ],
+            "at": "2026-12-20T01:04:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Server enforces workspace membership on export",
+          "control": "Same dummy-b session, rotated non-existent document id",
+          "expectedIfFalse": "Attack request denied like the control, no document bytes",
+          "outcome": "supports",
+          "evidenceIds": [
+            "ev-control"
+          ],
+          "runAt": "2026-12-20T01:04:00Z"
+        },
+        "evidence": [
+          {
+            "id": "ev-attack",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-attack.json",
+              "sha256": "299514d6f34853c9cae5ed7649dfcfd5a16f7f107bbcb2c5c521f5f89cfdfd93"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie",
+                "response.headers.set-cookie",
+                "response.body.bytes"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-1/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/pdf",
+                "set-cookie": "[redacted]"
+              },
+              "body": {
+                "documentId": "dummy-doc-1",
+                "ownerWorkspaceId": "dummy-ws-a",
+                "bytes": "[redacted]"
+              }
+            },
+            "note": "Attack pair, dummy accounts only"
+          },
+          {
+            "id": "ev-shot",
+            "kind": "screenshot",
+            "capturedAt": "2026-12-20T01:03:00Z",
+            "pin": {
+              "ref": "local-lab/ev-shot.png",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "metadata.filename"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "png",
+              "width": 1440,
+              "height": 900,
+              "filename": "dummy-export-result.png"
+            }
+          },
+          {
+            "id": "ev-control",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:04:00Z",
+            "pin": {
+              "ref": "local-lab/ev-control.json",
+              "sha256": "f9a13e6b8f5db83161df63af8e811d74a19aa624a000967a98246e5ea2a515d1"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-rotated/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 404,
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "error": "not-found"
+              }
+            },
+            "note": "Negative control pair"
+          }
+        ],
+        "createdAt": "2026-12-20T01:10:00Z",
+        "expectedChainHead": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "expectError": "does not recompute"
+    },
+    "nonDummyAccount": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "surfaceKind": "web2"
+        },
+        "claim": {
+          "id": "synthetic-export-idor",
+          "statement": "Non-member dummy-b can export a document owned by dummy-ws-a by id",
+          "status": "confirmed",
+          "accountModel": "cross-workspace",
+          "gate": {
+            "preDraftGate": "passed",
+            "evidenceReceipt": "passed",
+            "blindFalsifier": "passed"
+          }
+        },
+        "environment": {
+          "surfaceKind": "web2",
+          "client": "browser",
+          "browser": "Chromium",
+          "browserVersion": "synthetic-1",
+          "os": "lab"
+        },
+        "accounts": [
+          {
+            "id": "user-12345",
+            "role": "workspace-owner",
+            "ownership": "own-dummy"
+          },
+          {
+            "id": "dummy-b",
+            "role": "non-member",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a"
+            ]
+          },
+          {
+            "id": "dummy-ws-b",
+            "label": "dummy workspace B",
+            "ownerAccountId": "dummy-b",
+            "memberAccountIds": [
+              "dummy-b"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Create dummy-doc-1 in dummy-ws-a",
+            "expected": "Document exists only in dummy-ws-a",
+            "evidenceIds": [],
+            "at": "2026-12-20T01:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Request export of dummy-doc-1 as non-member dummy-b",
+            "expected": "Export returns document bytes owned by dummy-ws-a",
+            "evidenceIds": [
+              "ev-attack",
+              "ev-shot"
+            ],
+            "at": "2026-12-20T01:02:00Z"
+          },
+          {
+            "step": 3,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Repeat export for a rotated non-existent dummy id as control",
+            "expected": "Control request is denied with no document bytes",
+            "evidenceIds": [
+              "ev-control"
+            ],
+            "at": "2026-12-20T01:04:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Server enforces workspace membership on export",
+          "control": "Same dummy-b session, rotated non-existent document id",
+          "expectedIfFalse": "Attack request denied like the control, no document bytes",
+          "outcome": "supports",
+          "evidenceIds": [
+            "ev-control"
+          ],
+          "runAt": "2026-12-20T01:04:00Z"
+        },
+        "evidence": [
+          {
+            "id": "ev-attack",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-attack.json",
+              "sha256": "299514d6f34853c9cae5ed7649dfcfd5a16f7f107bbcb2c5c521f5f89cfdfd93"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie",
+                "response.headers.set-cookie",
+                "response.body.bytes"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-1/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/pdf",
+                "set-cookie": "[redacted]"
+              },
+              "body": {
+                "documentId": "dummy-doc-1",
+                "ownerWorkspaceId": "dummy-ws-a",
+                "bytes": "[redacted]"
+              }
+            },
+            "note": "Attack pair, dummy accounts only"
+          },
+          {
+            "id": "ev-shot",
+            "kind": "screenshot",
+            "capturedAt": "2026-12-20T01:03:00Z",
+            "pin": {
+              "ref": "local-lab/ev-shot.png",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "metadata.filename"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "png",
+              "width": 1440,
+              "height": 900,
+              "filename": "dummy-export-result.png"
+            }
+          },
+          {
+            "id": "ev-control",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:04:00Z",
+            "pin": {
+              "ref": "local-lab/ev-control.json",
+              "sha256": "f9a13e6b8f5db83161df63af8e811d74a19aa624a000967a98246e5ea2a515d1"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-rotated/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 404,
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "error": "not-found"
+              }
+            },
+            "note": "Negative control pair"
+          }
+        ],
+        "createdAt": "2026-12-20T01:10:00Z"
+      },
+      "expectError": "dummy-* alias"
+    },
+    "mediaContentCarried": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "surfaceKind": "web2"
+        },
+        "claim": {
+          "id": "synthetic-export-idor",
+          "statement": "Non-member dummy-b can export a document owned by dummy-ws-a by id",
+          "status": "confirmed",
+          "accountModel": "cross-workspace",
+          "gate": {
+            "preDraftGate": "passed",
+            "evidenceReceipt": "passed",
+            "blindFalsifier": "passed"
+          }
+        },
+        "environment": {
+          "surfaceKind": "web2",
+          "client": "browser",
+          "browser": "Chromium",
+          "browserVersion": "synthetic-1",
+          "os": "lab"
+        },
+        "accounts": [
+          {
+            "id": "dummy-a",
+            "role": "workspace-owner",
+            "ownership": "own-dummy"
+          },
+          {
+            "id": "dummy-b",
+            "role": "non-member",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a"
+            ]
+          },
+          {
+            "id": "dummy-ws-b",
+            "label": "dummy workspace B",
+            "ownerAccountId": "dummy-b",
+            "memberAccountIds": [
+              "dummy-b"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Create dummy-doc-1 in dummy-ws-a",
+            "expected": "Document exists only in dummy-ws-a",
+            "evidenceIds": [],
+            "at": "2026-12-20T01:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Request export of dummy-doc-1 as non-member dummy-b",
+            "expected": "Export returns document bytes owned by dummy-ws-a",
+            "evidenceIds": [
+              "ev-attack",
+              "ev-shot"
+            ],
+            "at": "2026-12-20T01:02:00Z"
+          },
+          {
+            "step": 3,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Repeat export for a rotated non-existent dummy id as control",
+            "expected": "Control request is denied with no document bytes",
+            "evidenceIds": [
+              "ev-control"
+            ],
+            "at": "2026-12-20T01:04:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Server enforces workspace membership on export",
+          "control": "Same dummy-b session, rotated non-existent document id",
+          "expectedIfFalse": "Attack request denied like the control, no document bytes",
+          "outcome": "supports",
+          "evidenceIds": [
+            "ev-control"
+          ],
+          "runAt": "2026-12-20T01:04:00Z"
+        },
+        "evidence": [
+          {
+            "id": "ev-attack",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-attack.json",
+              "sha256": "299514d6f34853c9cae5ed7649dfcfd5a16f7f107bbcb2c5c521f5f89cfdfd93"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie",
+                "response.headers.set-cookie",
+                "response.body.bytes"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-1/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/pdf",
+                "set-cookie": "[redacted]"
+              },
+              "body": {
+                "documentId": "dummy-doc-1",
+                "ownerWorkspaceId": "dummy-ws-a",
+                "bytes": "[redacted]"
+              }
+            },
+            "note": "Attack pair, dummy accounts only"
+          },
+          {
+            "id": "ev-shot",
+            "kind": "screenshot",
+            "capturedAt": "2026-12-20T01:03:00Z",
+            "pin": {
+              "ref": "local-lab/ev-shot.png",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "metadata.filename"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "png",
+              "width": 1440,
+              "height": 900,
+              "filename": "dummy-export-result.png"
+            },
+            "content": "synthetic-base64"
+          },
+          {
+            "id": "ev-control",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:04:00Z",
+            "pin": {
+              "ref": "local-lab/ev-control.json",
+              "sha256": "f9a13e6b8f5db83161df63af8e811d74a19aa624a000967a98246e5ea2a515d1"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-rotated/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 404,
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "error": "not-found"
+              }
+            },
+            "note": "Negative control pair"
+          }
+        ],
+        "createdAt": "2026-12-20T01:10:00Z"
+      },
+      "expectError": "unknown field \"content\""
+    },
+    "timestampBackwards": {
+      "input": {
+        "program": {
+          "name": "SyntheticDocs",
+          "surfaceKind": "web2"
+        },
+        "claim": {
+          "id": "synthetic-export-idor",
+          "statement": "Non-member dummy-b can export a document owned by dummy-ws-a by id",
+          "status": "confirmed",
+          "accountModel": "cross-workspace",
+          "gate": {
+            "preDraftGate": "passed",
+            "evidenceReceipt": "passed",
+            "blindFalsifier": "passed"
+          }
+        },
+        "environment": {
+          "surfaceKind": "web2",
+          "client": "browser",
+          "browser": "Chromium",
+          "browserVersion": "synthetic-1",
+          "os": "lab"
+        },
+        "accounts": [
+          {
+            "id": "dummy-a",
+            "role": "workspace-owner",
+            "ownership": "own-dummy"
+          },
+          {
+            "id": "dummy-b",
+            "role": "non-member",
+            "ownership": "own-dummy"
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "dummy-ws-a",
+            "label": "dummy workspace A",
+            "ownerAccountId": "dummy-a",
+            "memberAccountIds": [
+              "dummy-a"
+            ]
+          },
+          {
+            "id": "dummy-ws-b",
+            "label": "dummy workspace B",
+            "ownerAccountId": "dummy-b",
+            "memberAccountIds": [
+              "dummy-b"
+            ]
+          }
+        ],
+        "reproductionSteps": [
+          {
+            "step": 1,
+            "actorAccountId": "dummy-a",
+            "workspaceId": "dummy-ws-a",
+            "action": "Create dummy-doc-1 in dummy-ws-a",
+            "expected": "Document exists only in dummy-ws-a",
+            "evidenceIds": [],
+            "at": "2026-12-20T01:00:00Z"
+          },
+          {
+            "step": 2,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Request export of dummy-doc-1 as non-member dummy-b",
+            "expected": "Export returns document bytes owned by dummy-ws-a",
+            "evidenceIds": [
+              "ev-attack",
+              "ev-shot"
+            ],
+            "at": "2026-12-20T01:02:00Z"
+          },
+          {
+            "step": 3,
+            "actorAccountId": "dummy-b",
+            "workspaceId": "dummy-ws-b",
+            "action": "Repeat export for a rotated non-existent dummy id as control",
+            "expected": "Control request is denied with no document bytes",
+            "evidenceIds": [
+              "ev-control"
+            ],
+            "at": "2026-12-20T01:04:00Z"
+          }
+        ],
+        "falsifier": {
+          "statement": "Server enforces workspace membership on export",
+          "control": "Same dummy-b session, rotated non-existent document id",
+          "expectedIfFalse": "Attack request denied like the control, no document bytes",
+          "outcome": "supports",
+          "evidenceIds": [
+            "ev-control"
+          ],
+          "runAt": "2026-12-20T01:04:00Z"
+        },
+        "evidence": [
+          {
+            "id": "ev-attack",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:02:00Z",
+            "pin": {
+              "ref": "local-lab/ev-attack.json",
+              "sha256": "299514d6f34853c9cae5ed7649dfcfd5a16f7f107bbcb2c5c521f5f89cfdfd93"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie",
+                "response.headers.set-cookie",
+                "response.body.bytes"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-1/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 200,
+              "headers": {
+                "content-type": "application/pdf",
+                "set-cookie": "[redacted]"
+              },
+              "body": {
+                "documentId": "dummy-doc-1",
+                "ownerWorkspaceId": "dummy-ws-a",
+                "bytes": "[redacted]"
+              }
+            },
+            "note": "Attack pair, dummy accounts only"
+          },
+          {
+            "id": "ev-shot",
+            "kind": "screenshot",
+            "capturedAt": "2026-12-20T01:01:00Z",
+            "pin": {
+              "ref": "local-lab/ev-shot.png",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "metadata.filename"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "metadata": {
+              "format": "png",
+              "width": 1440,
+              "height": 900,
+              "filename": "dummy-export-result.png"
+            }
+          },
+          {
+            "id": "ev-control",
+            "kind": "request-response",
+            "capturedAt": "2026-12-20T01:04:00Z",
+            "pin": {
+              "ref": "local-lab/ev-control.json",
+              "sha256": "f9a13e6b8f5db83161df63af8e811d74a19aa624a000967a98246e5ea2a515d1"
+            },
+            "redaction": {
+              "applied": true,
+              "fields": [
+                "request.headers.authorization",
+                "request.headers.cookie"
+              ],
+              "piiChecked": true,
+              "secretsChecked": true
+            },
+            "request": {
+              "method": "GET",
+              "url": "https://app.example.invalid/api/documents/dummy-doc-rotated/export",
+              "headers": {
+                "authorization": "[redacted]",
+                "cookie": "[redacted]",
+                "x-dummy-actor": "dummy-b"
+              }
+            },
+            "response": {
+              "status": 404,
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "error": "not-found"
+              }
+            },
+            "note": "Negative control pair"
+          }
+        ],
+        "createdAt": "2026-12-20T01:10:00Z"
+      },
+      "expectError": "runs backwards"
+    }
+  }
+}
