@@ -1,0 +1,518 @@
+{
+ "cases": {
+  "mixedSiblings": {
+   "input": {
+    "name": "mixed-siblings",
+    "features": [
+     {
+      "id": "display-name-update",
+      "scope": "in-scope",
+      "siblings": [
+       {
+        "surface": "web",
+        "status": "tested",
+        "stages": {
+         "actor": {
+          "signature": "user"
+         },
+         "input": {
+          "signature": "free-text"
+         },
+         "state": {
+          "signature": "profile-record",
+          "stateScope": "own"
+         },
+         "output": {
+          "signature": "display-name",
+          "reflection": "encoded"
+         },
+         "authorization": {
+          "signature": "owner-check",
+          "guard": "present"
+         },
+         "side-effect": {
+          "signature": "profile-write"
+         }
+        }
+       },
+       {
+        "surface": "mobile",
+        "status": "tested",
+        "stages": {
+         "actor": {
+          "signature": "user"
+         },
+         "input": {
+          "signature": "free-text"
+         },
+         "state": {
+          "signature": "profile-record",
+          "stateScope": "own"
+         },
+         "output": {
+          "signature": "display-name",
+          "reflection": "raw"
+         },
+         "authorization": {
+          "signature": "owner-check",
+          "guard": "present"
+         },
+         "side-effect": {
+          "signature": "profile-write"
+         }
+        }
+       },
+       {
+        "surface": "api",
+        "status": "tested",
+        "stages": {
+         "actor": {
+          "signature": "user"
+         },
+         "input": {
+          "signature": "free-text"
+         },
+         "state": {
+          "signature": "profile-record",
+          "stateScope": "own"
+         },
+         "output": {
+          "signature": "display-name",
+          "reflection": "encoded"
+         },
+         "authorization": {
+          "signature": "token-only",
+          "guard": "partial"
+         },
+         "side-effect": {
+          "signature": "profile-write"
+         }
+        }
+       },
+       {
+        "surface": "extension",
+        "status": "untested",
+        "stages": {
+         "actor": {
+          "signature": "user"
+         },
+         "input": {
+          "signature": "free-text"
+         },
+         "state": {
+          "signature": "profile-record",
+          "stateScope": "shared"
+         },
+         "output": {
+          "signature": "display-name",
+          "reflection": "encoded"
+         },
+         "authorization": {
+          "signature": "owner-check",
+          "guard": "present"
+         },
+         "side-effect": {
+          "signature": "profile-write"
+         }
+        }
+       },
+       {
+        "surface": "sdk",
+        "status": "observed",
+        "stages": {
+         "actor": {
+          "signature": "user"
+         },
+         "input": {
+          "signature": "free-text"
+         },
+         "state": {
+          "signature": "profile-record",
+          "stateScope": "own"
+         },
+         "output": {
+          "signature": "display-name",
+          "reflection": "encoded"
+         },
+         "authorization": {
+          "signature": "owner-check",
+          "guard": "present"
+         },
+         "side-effect": {
+          "signature": "profile-write"
+         }
+        }
+       },
+       {
+        "surface": "contract",
+        "status": "untested"
+       }
+      ]
+     },
+     {
+      "id": "vault-withdraw",
+      "scope": "in-scope",
+      "siblings": [
+       {
+        "surface": "web",
+        "status": "tested",
+        "stages": {
+         "actor": {
+          "signature": "user"
+         },
+         "input": {
+          "signature": "amount"
+         },
+         "state": {
+          "signature": "vault-balance",
+          "stateScope": "own"
+         },
+         "output": {
+          "signature": "receipt",
+          "reflection": "none"
+         },
+         "authorization": {
+          "signature": "owner-check",
+          "guard": "present"
+         },
+         "side-effect": {
+          "signature": "transfer"
+         }
+        }
+       },
+       {
+        "surface": "api",
+        "status": "tested",
+        "stages": {
+         "actor": {
+          "signature": "user"
+         },
+         "input": {
+          "signature": "amount"
+         },
+         "state": {
+          "signature": "vault-balance",
+          "stateScope": "own"
+         },
+         "output": {
+          "signature": "receipt",
+          "reflection": "none"
+         },
+         "authorization": {
+          "signature": "session-only",
+          "guard": "absent"
+         },
+         "side-effect": {
+          "signature": "transfer"
+         }
+        }
+       },
+       {
+        "surface": "contract",
+        "status": "observed",
+        "stages": {
+         "actor": {
+          "signature": "signer"
+         },
+         "input": {
+          "signature": "amount"
+         },
+         "state": {
+          "signature": "vault-balance",
+          "stateScope": "own"
+         },
+         "output": {
+          "signature": "event",
+          "reflection": "none"
+         },
+         "authorization": {
+          "signature": "signature-check",
+          "guard": "present"
+         },
+         "side-effect": {
+          "signature": "transfer"
+         }
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "expected": {
+    "cells": 9,
+    "inScopeCells": 9,
+    "unknownScopeCells": 0,
+    "contextOnlyCells": 0,
+    "testedCells": 5,
+    "observedCells": 2,
+    "untestedCells": 2,
+    "honestTotal": 10,
+    "honestTested": 5,
+    "honestUntestedOrUnreachable": 5
+   },
+   "expectedHypotheses": 25
+  },
+  "uniformSiblings": {
+   "input": {
+    "name": "uniform-siblings",
+    "features": [
+     {
+      "id": "password-reset",
+      "scope": "in-scope",
+      "siblings": [
+       {
+        "surface": "web",
+        "status": "tested",
+        "stages": {
+         "actor": {
+          "signature": "anonymous"
+         },
+         "input": {
+          "signature": "email-token"
+         },
+         "state": {
+          "signature": "reset-token",
+          "stateScope": "own"
+         },
+         "output": {
+          "signature": "confirmation",
+          "reflection": "none"
+         },
+         "authorization": {
+          "signature": "token-check",
+          "guard": "present"
+         },
+         "side-effect": {
+          "signature": "credential-write"
+         }
+        }
+       },
+       {
+        "surface": "mobile",
+        "status": "tested",
+        "stages": {
+         "actor": {
+          "signature": "anonymous"
+         },
+         "input": {
+          "signature": "email-token"
+         },
+         "state": {
+          "signature": "reset-token",
+          "stateScope": "own"
+         },
+         "output": {
+          "signature": "confirmation",
+          "reflection": "none"
+         },
+         "authorization": {
+          "signature": "token-check",
+          "guard": "present"
+         },
+         "side-effect": {
+          "signature": "credential-write"
+         }
+        }
+       },
+       {
+        "surface": "api",
+        "status": "tested",
+        "stages": {
+         "actor": {
+          "signature": "anonymous"
+         },
+         "input": {
+          "signature": "email-token"
+         },
+         "state": {
+          "signature": "reset-token",
+          "stateScope": "own"
+         },
+         "output": {
+          "signature": "confirmation",
+          "reflection": "none"
+         },
+         "authorization": {
+          "signature": "token-check",
+          "guard": "present"
+         },
+         "side-effect": {
+          "signature": "credential-write"
+         }
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "expected": {
+    "cells": 3,
+    "inScopeCells": 3,
+    "testedCells": 3,
+    "observedCells": 0,
+    "untestedCells": 0,
+    "honestTotal": 4,
+    "honestTested": 3,
+    "honestUntestedOrUnreachable": 1
+   },
+   "expectedHypotheses": 0
+  },
+  "unknownAndUntested": {
+   "input": {
+    "name": "unknown-and-untested",
+    "features": [
+     {
+      "id": "legacy-export",
+      "scope": "unknown",
+      "siblings": [
+       {
+        "surface": "web",
+        "status": "untested"
+       },
+       {
+        "surface": "api",
+        "status": "untested"
+       }
+      ]
+     },
+     {
+      "id": "third-party-share",
+      "scope": "out-of-scope",
+      "siblings": [
+       {
+        "surface": "web",
+        "status": "tested",
+        "stages": {
+         "actor": {
+          "signature": "user"
+         },
+         "input": {
+          "signature": "free-text"
+         },
+         "state": {
+          "signature": "profile-record",
+          "stateScope": "own"
+         },
+         "output": {
+          "signature": "display-name",
+          "reflection": "encoded"
+         },
+         "authorization": {
+          "signature": "owner-check",
+          "guard": "present"
+         },
+         "side-effect": {
+          "signature": "profile-write"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "invite-link",
+      "scope": "in-scope",
+      "siblings": [
+       {
+        "surface": "extension",
+        "status": "untested"
+       },
+       {
+        "surface": "sdk",
+        "status": "unreachable"
+       }
+      ]
+     }
+    ]
+   },
+   "expected": {
+    "cells": 5,
+    "inScopeCells": 2,
+    "unknownScopeCells": 2,
+    "contextOnlyCells": 1,
+    "testedCells": 0,
+    "observedCells": 0,
+    "untestedCells": 2,
+    "honestTotal": 5,
+    "honestTested": 0,
+    "honestUntestedOrUnreachable": 5
+   },
+   "expectedHypotheses": 0
+  },
+  "uniformRiskShape": {
+   "input": {
+    "name": "uniform-risk-shape",
+    "features": [
+     {
+      "id": "public-profile-view",
+      "scope": "in-scope",
+      "siblings": [
+       {
+        "surface": "web",
+        "status": "tested",
+        "stages": {
+         "actor": {
+          "signature": "anonymous"
+         },
+         "input": {
+          "signature": "profile-id"
+         },
+         "state": {
+          "signature": "profile-record",
+          "stateScope": "shared"
+         },
+         "output": {
+          "signature": "profile-page",
+          "reflection": "raw"
+         },
+         "authorization": {
+          "signature": "none",
+          "guard": "absent"
+         },
+         "side-effect": {
+          "signature": "none"
+         }
+        }
+       },
+       {
+        "surface": "mobile",
+        "status": "tested",
+        "stages": {
+         "actor": {
+          "signature": "anonymous"
+         },
+         "input": {
+          "signature": "profile-id"
+         },
+         "state": {
+          "signature": "profile-record",
+          "stateScope": "shared"
+         },
+         "output": {
+          "signature": "profile-page",
+          "reflection": "raw"
+         },
+         "authorization": {
+          "signature": "none",
+          "guard": "absent"
+         },
+         "side-effect": {
+          "signature": "none"
+         }
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "expected": {
+    "cells": 2,
+    "inScopeCells": 2,
+    "testedCells": 2,
+    "honestTotal": 3,
+    "honestTested": 2,
+    "honestUntestedOrUnreachable": 1
+   },
+   "expectedHypotheses": 2
+  }
+ }
+}
