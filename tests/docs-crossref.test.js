@@ -104,6 +104,7 @@ const NO_SKILL_ANCHOR = {
   'target-condition-router-r351.md': 'round-351 router doc; behavior described in the doc itself, no SKILL.md paragraph yet',
   'asset-graph-r352.md': 'round-352 asset-graph doc; behavior described in the doc itself, no SKILL.md paragraph yet',
   'feature-flow-graph-r353.md': 'round-353 feature-flow-graph doc; behavior described in the doc itself, no SKILL.md paragraph yet',
+  'hypothesis-notebook-r354.md': 'round-354 hypothesis-notebook doc; behavior described in the doc itself, no SKILL.md paragraph yet',
 };
 
 async function listDocs() {
