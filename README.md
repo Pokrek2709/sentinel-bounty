@@ -24,6 +24,93 @@ Not implemented yet:
 
 An in-scope decision does not authorize execution. No real target may be tested unless authorization, scope enforcement, approval, kill switch, audit, and a reviewed network adapter are all in place.
 
+## Hunter methodology (rounds 351–359) and measured capability
+
+Rounds 351–359 adopted a hunter methodology (principles
+reimplemented locally; no third-party text, code, or toolchain
+copied). Every stage is a pure offline function plus a
+freeze-gated CLI under `scripts/` that reads only local JSON
+files — no network, no scanner, no target contact. Hypotheses
+stay hypotheses (`finding: false`, `severity: null`, `findings`
+always empty) until the evidence gate says otherwise, and
+private-duplicate status is always counted unreachable, never
+silently settled.
+
+| Round | Stage | What it decides |
+| --- | --- | --- |
+| r351 | [target-condition router](docs/target-condition-router-r351.md) | How a target may be worked: `source-audit`, `manual-two-account`, `manual-single-account`, `recon-only`, or `no-go`, from scope/safe-harbor, source, account, capital/fee, AI and automation rules read from the official program page. Anti-AI, required capital/paid account/non-refundable fee, unverified scope, unstated AI/automation rules, and missing safe harbor/account/operator word all fail closed. |
+| r352 | [passive asset graph](docs/asset-graph-r352.md) | What the program consists of: program/domain/repo/package/api/mobile/extension/contract/docs/deployment nodes from passive/official sources only; active sources rejected, out-of-scope context-only, unknown scope unreachable. |
+| r353 | [feature-flow graph + sibling matrix](docs/feature-flow-graph-r353.md) | How one feature flows (actor → input → state → output → authorization → side-effect) on each web/mobile/api/extension/sdk/contract sibling; guard/state-scope/reflection differences become hypotheses with a next check, never findings. |
+| r354 | [hypothesis notebook](docs/hypothesis-notebook-r354.md) | Where unproven candidates and target memory persist append-only; a real change (patch/feature/scope/deployment/dependency) touching an entry's reopen condition triggers reaudit — a re-sweep alone never does. |
+| r355 | [historical surface mining](docs/historical-surface-mining-r355.md) | What pinned local history (changelog/advisory/docs/package artifacts, pin + sha256 verified) says may still be alive: guard removals, legacy endpoints, unpatched siblings. |
+| r356 | [bundle/JS/API artifact miner](docs/bundle-artifact-miner-r356.md) | What pinned passive artifacts (JS bundle/HTML/JSON config/OpenAPI/GraphQL/source map) name: routes, parameters, roles, feature flags, operations, API bases. Secret-like values are hash-only, never printed. |
+| r357 | [heat-map + one-path selection](docs/heat-map-selection-r357.md) | Which one path gets the next hour: smell score (computed, never caller-supplied) + program health + per-surface heat map → one selected path with hypothesis/falsifier, or an explicit no-go/needs-evidence/program-skip verdict. Unknown signals lower confidence and cap eligibility; they are never read as zero, free, or allowed. |
+| r358 | [evidence pack](docs/evidence-pack-r358.md) | What the selected path must produce before it may be called a finding: redacted request/response (pin recomputed), screenshot/video metadata+hash, dummy account/workspace map, reproduction steps, falsifier with control, timestamps, hash chain. `confirmed` without the pre-draft + receipt + blind-falsifier gate is refused. |
+| r359 | [capability curriculum](docs/capability-curriculum-r359.md) | What Sentinel can actually do per surface class, measured from fixtures, and how disclosed patterns become curriculum (hypothesis + falsifier, never payload). |
+
+### Measured metrics (round 359)
+
+- Detector recall **44/44** on the labeled corpus
+  (`node scripts/measure-recall.cjs`): Solidity 32, Rust 6,
+  tainted-dataflow 4, TypeScript async-race 2; 7 further labels
+  have no detector and are counted apart, never as misses.
+- False positives **12** on the clean-code FP set (baseline
+  carried from r358; detectors untouched in r351–r359, and the
+  fetched clean-code trees are not part of this repo, so the FP
+  sweep is not re-run from a fresh clone).
+- Test suite **4,055** (4,050 pass / 0 fail / 5 skipped),
+  docs cross-reference guard **8/8**.
+- Per-class capability is scored only from positive + negative
+  fixtures with measured recall/FP. **Go and mobile are
+  unmeasured gaps**: no Go detector or corpus label, and no
+  mobile detector/fixture — they score `null` with named
+  curriculum items, not an invented number. A capability claim
+  above hypothesis-only without fixtures fails closed.
+
+### Offline CLI use
+
+Each stage takes a local JSON file (or a fixture file plus
+`--case <name>`); exit 0 means the stage produced its positive
+verdict, 1 means it built but the verdict is a gap/no-go, 2 is a
+usage/IO/validation error:
+
+```sh
+node scripts/target-condition-router.cjs --input target.json
+node scripts/asset-graph.cjs --input graph.json
+node scripts/feature-flow-graph.cjs --input flow.json
+node scripts/hypothesis-notebook.cjs --input notebook.json
+node scripts/historical-surface-mining.cjs --input mining.json
+node scripts/bundle-artifact-miner.cjs --input mining.json
+node scripts/heat-map-selection.cjs --input heatmap.json
+node scripts/evidence-pack.cjs --input pack.json
+node scripts/capability-curriculum.cjs --input curriculum.json
+node scripts/measure-recall.cjs
+npm test
+```
+
+### Boundaries
+
+- **Local lab only.** Detectors and the r351–r359 stages run
+  over local files/fixtures. There is no network scanner, no
+  crawling, no enumeration, and no public-target adapter; the
+  only HTTP adapter is GET-only `localhost` for the local lab.
+- **Authorization first.** An in-scope decision does not
+  authorize execution. Live work needs the program's written
+  rules verified, safe harbor, the operator's explicit word for
+  that target, and the approval/kill-switch/audit controls —
+  the r351 router encodes exactly those fail-closed checks.
+- **No capital.** Programs that require funds, a paid account,
+  or a non-refundable submit fee for the valuable surface route
+  to `no-go`; unknown capital is needs-evidence, never free.
+- **Anti-AI rules are hard stops.** A program that prohibits
+  AI/automated assistance routes to `no-go`; an unstated AI rule
+  is needs-evidence, never permission. Reports are never
+  dressed up as human work.
+- **No payloads, no secrets.** Disclosed patterns enter the
+  r359 ledger as hypothesis + falsifier only; evidence packs
+  carry redacted pairs and media hashes, and secret/PII-shaped
+  material is refused without ever being printed.
+
 ## Requirements
 
 - Node.js 18 or later.
@@ -107,8 +194,8 @@ The default state directory is `~/workspace/sentinel-bounty/state/`, outside the
 - `src/environment/` — local environment checker.
 - `src/scope/` — target registration, default-deny scope matching, scope-decision explainability (`check-scope --explain`), and the persistent scope-target store (`sentinel scope add/remove/list`, `check-scope --store`, overridable default excluded paths via `default_excluded_paths`).
 - `src/policy/` — local request governor.
-- `src/detection/` — normalized finding record + fixture-based detector stub (no real scanner) behind a pluggable detector interface (`sentinel detect`).
-- `src/analysis/` — rule-based finding validation, deduplication, evidence checklist.
+- `src/detection/` — normalized finding record + lab-local detectors (Solidity, Rust, tainted-dataflow JS/Py/PHP, TypeScript async-race, secret/transport/crypto) behind a pluggable detector interface (`sentinel detect`); they run over local files/fixtures only, no scanner, no target.
+- `src/analysis/` — rule-based finding validation, deduplication, evidence checklist, plus the offline r351–r359 hunter-methodology stages (router, asset/feature-flow graphs, hypothesis notebook, historical/bundle mining, heat-map selection, evidence pack, capability curriculum), each with a freeze-gated CLI in `scripts/`.
 - `src/report/` — deterministic bug-bounty report generator (`sentinel report`), with platform templates loaded from `knowledge/report-templates/`.
 - `skills/sentinel-bounty/SKILL.md` — source custom-skill contract, not an official Muse manifest.
 - `policies/` and `schemas/` — design policies and data contracts.
