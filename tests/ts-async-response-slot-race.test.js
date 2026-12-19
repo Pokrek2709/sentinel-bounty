@@ -504,3 +504,17 @@ test('ts-async-response-slot-race: resolve by request id through the alias stays
   );
   assert.equal(scan(content, DEFAULTS, { filename: 'hook-return-alias.ts' }).findings.length, 0);
 });
+
+test('ts-async-response-slot-race: unrelated .id equality in the component does not suppress (round 346 Keeper file)', () => {
+  const content = fixture('hook-return-alias.ts').replace(
+    '    injectedBridgeResponseRef.current?.resolve(response);',
+    [
+      '    const active = connections?.find(c => c.wallet.id === wallet.id);',
+      '    void active;',
+      '    injectedBridgeResponseRef.current?.resolve(response);',
+    ].join('\n'),
+  );
+  const result = scan(content, DEFAULTS, { filename: 'hook-return-alias.ts' });
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].evidence[0].resolve_slot, 'injectedBridgeResponseRef.current');
+});

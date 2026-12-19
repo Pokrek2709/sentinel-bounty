@@ -91,6 +91,7 @@ const NO_SKILL_ANCHOR = {
   'mattermost-audit-r336.md': 'round-336 audit doc; no SKILL.md paragraph describes the round',
   'mattermost-audit-r337.md': 'round-337 audit doc; no SKILL.md paragraph describes the round',
   'keeper-reaudit-r338.md': 'round-338 reaudit doc; no SKILL.md paragraph describes the round',
+  'keeper-async-race-verify-r346.md': 'round-346 verification doc; behavior described in detection-ts-async-response-slot-race-v1.md',
   'exactly-reaudit-r339.md': 'round-339 reaudit doc; no SKILL.md paragraph describes the round',
   'metric-reaudit-r340.md': 'round-340 reaudit doc; no SKILL.md paragraph describes the round',
   'noirwallet-reaudit-r341.md': 'round-341 reaudit doc; no SKILL.md paragraph describes the round',

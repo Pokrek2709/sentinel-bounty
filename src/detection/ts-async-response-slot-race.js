@@ -578,7 +578,16 @@ function scanShape(codeLines, rawLines, spans) {
           // resolve binds the response to its requester.
           const resolveStart = resolveSpan ? resolveSpan.start : Math.max(1, resolveLine - 40);
           const resolveBefore = codeLines.slice(resolveStart - 1, resolveLine - 1).join('\n');
-          if (/\.id\s*(?:===|!==|==|!=)|(?:===|!==|==|!=)[^;\n]*\.id\b/.test(resolveBefore)) continue;
+          // Round 346: the equality must name a request /
+          // response / payload identifier. An unrelated
+          // `.id ===` elsewhere in a large component (the
+          // real Keeper file compares `c.wallet.id ===
+          // wallet.id` 69 lines above the resolve) is not
+          // a request-id check and must not suppress.
+          if (resolveBefore.split('\n').some((row) => (
+            /\b(?:request|response|payload|pending|displayed|currentRequest)\w*\s*\.\s*id\b[^;\n]*(?:===|!==|==|!=)/i.test(row)
+            || /(?:===|!==|==|!=)[^;\n]*\b(?:request|response|payload|pending|displayed|currentRequest)\w*\s*\.\s*id\b/i.test(row)
+          ))) continue;
           if (/\.get\s*\([^)]*\.id\b/.test(resolveBefore)) continue;
           resolveHit = {
             line: resolveLine,
