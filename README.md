@@ -71,11 +71,18 @@ silently settled.
   0/12 unchanged; race slot/chanclose/waitgroup had no quotable
   published case, field recall still unmeasured there; SSRF
   0/2 cross-function URL taint is the named gap).
+- Mobile field recall **20/21** on real advisory excerpts
+  (r371, corpus/mobile-field: 2 cases per pattern for all 10
+  patterns plus a third weak-crypto bare-"AES" case, baseline
+  14/21 with patched-excerpt FP 2/18 before in-pattern fixes,
+  patched FP 0/18 and fixture 20/20 + 0/20 unchanged after;
+  NewsBreak data:-URL deep link is the remaining guard-quality
+  miss, five subshapes named field-unmeasured in the doc).
 - False positives **12** on the clean-code FP set (re-measured
-  r370: 118 files, 68 detectors, 8,024 invocations, 12 findings;
+  r371: 118 files, 68 detectors, 8,024 invocations, 12 findings;
   the Go/mobile/api/npm detectors skip Solidity files via their
   language gates).
-- Test suite **4,130** (4,125 pass / 0 fail / 5 skipped),
+- Test suite **4,135** (4,130 pass / 0 fail / 5 skipped),
   docs cross-reference guard **8/8**.
 - Per-class capability is scored only from positive + negative
   fixtures with measured recall/FP. **Go is measured
@@ -83,8 +90,8 @@ silently settled.
   (26+26 labeled fixtures, field precision measured on
   Mattermost, field recall still open); **mobile is measured
   fixture-proven since r366** (20+20 labeled fixtures, Keeper
-  iOS sweep lead below gate, device/runtime confirmation and
-  field recall still open); **api is measured fixture-proven
+  iOS sweep lead below gate, field recall 20/21 r371,
+  device/runtime confirmation still open); **api is measured fixture-proven
   since r367** (24+24 labeled Express/FastAPI/Flask fixtures,
   Keeper client sweep 0 leads, cross-file guards and live
   two-account confirmation still open); **npm is measured

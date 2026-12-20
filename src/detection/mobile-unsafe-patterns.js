@@ -59,14 +59,30 @@
 //                              token/password/secret-named
 //                              value (CWE-532)
 //
+// Field recall (round 371, corpus/mobile-field/): 21 real
+// advisory excerpts, baseline 14/21 with patched FP 2/18,
+// after in-pattern fixes 20/21 with patched FP 0/18. Fixes:
+// sensitive word at identifier start (API_KEY, password),
+// intent.getData() deep-link source, cryptoObject variable
+// (lowercase) biometric binding, HostnameVerifier
+// implements-class unconditional verify + ALLOW_ALL hostname
+// verifier + hostnameVerifier lambda, bare Cipher "AES"
+// (ECB by default), WebView bridge suppression when a
+// trusted-origin check guards the load. Remaining field
+// miss: NewsBreak data: URL treated as trusted despite a
+// host/scheme check being present (guard quality, out of
+// shape). Subshapes with no quotable field case this round:
+// implicit exported (intent-filter, no exported attr),
+// onReceivedSslError handler.proceed(), strings.xml /
+// manifest meta-data hardcoded secrets, LAContext iOS
+// biometric, NSAllowsArbitraryLoadsInWebContent.
+//
 // Declared unmeasured (no fixture, not claimed): guards or
 // config in another file (network security config XML,
 // manifest merger, build variants/flavors, Info.plist
 // exception domains); runtime/device behaviour (hook
 // resistance, root/jailbreak detection, actual exported-
-// component reachability); JNI/NDK and Objective-C surfaces;
-// field recall on real apps (fixture recall only — the
-// Keeper r366 sweep is lead/FP evidence, not recall).
+// component reachability); JNI/NDK and Objective-C surfaces.
 //
 // Guards are file-level approximations, honestly: any
 // EncryptedSharedPreferences in the file suppresses the
@@ -224,7 +240,7 @@ function scanRecord(record, tool) {
 
   // mobile-hardcoded-secret: secret-named binding = "literal".
   const hardcodedRe = new RegExp(
-    `\\b([A-Za-z_][A-Za-z0-9_]*(?:${SENSITIVE}|keystore)[A-Za-z0-9_]*)\\s*(?::\\s*[A-Za-z_][A-Za-z0-9_<>?\\[\\]]*\\s*)?=(?!=)\\s*"([^"\\n]{8,})"`,
+    `\\b((?:[A-Za-z_][A-Za-z0-9_]*?)?(?:${SENSITIVE}|keystore)[A-Za-z0-9_]*)\\s*(?::\\s*[A-Za-z_][A-Za-z0-9_<>?\\[\\]]*\\s*)?=(?!=)\\s*"([^"\\n]{8,})"`,
     'gi');
   for (const m of text.matchAll(hardcodedRe)) {
     if (/^(?:example|changeme|placeholder|your[-_]|\\$\\{|<)/i.test(m[2])) continue;
@@ -258,7 +274,10 @@ function scanRecord(record, tool) {
 
   // mobile-webview-bridge: JS on + (bridge | file access).
   const jsOn = /(?:javaScriptEnabled\s*=\s*true|setJavaScriptEnabled\s*\(\s*true\s*\))/.exec(text);
-  if (jsOn) {
+  // r371: a bridge guarded by a trusted-origin check (OpenClaw
+  // fix shape) is the patched form, not the finding.
+  const trustedOrigin = /isTrusted[A-Za-z0-9_]*(?:Url|URL|Origin)|trustedOrigin|allowedOrigins|originAllowlist/.test(text);
+  if (jsOn && !trustedOrigin) {
     const bridge = /addJavascriptInterface\s*\(/.exec(text);
     const fileAccess = /(?:allowFileAccess\s*=\s*true|setAllowFileAccess\s*\(\s*true\s*\)|allowUniversalAccessFromFileURLs\s*=\s*true|setAllowUniversalAccessFromFileURLs\s*\(\s*true\s*\))/.exec(text);
     const sink = bridge || fileAccess;
@@ -283,6 +302,20 @@ function scanRecord(record, tool) {
   for (const m of text.matchAll(/HostnameVerifier\s*(?:\{[^}]*->\s*true|\([^)]*\)\s*\{[^}]*return\s+true)/g)) {
     addHit('mobile-tls-trust-all', m.index, m[0]);
   }
+  // r371 field shapes: implements HostnameVerifier with an
+  // unconditional verify() { return true; } (Grandstream
+  // CVE-2016-1519; conditional verify stays silent), the
+  // ALLOW_ALL hostname verifier constant (Xiaomi Galaxy
+  // FDS CVE-2026-26214), OkHttp hostnameVerifier lambda.
+  for (const m of text.matchAll(/implements\s+HostnameVerifier\b[\s\S]{0,400}?\bverify\s*\([^)]*\)\s*\{\s*return\s+true\s*;/g)) {
+    addHit('mobile-tls-trust-all', m.index, 'HostnameVerifier verify(...) { return true; }');
+  }
+  for (const m of text.matchAll(/\b(?:ALLOW_ALL_HOSTNAME_VERIFIER|AllowAllHostnameVerifier)\b/g)) {
+    addHit('mobile-tls-trust-all', m.index, m[0]);
+  }
+  for (const m of text.matchAll(/\.hostnameVerifier\s*\{[^}]*->\s*true\s*\}/g)) {
+    addHit('mobile-tls-trust-all', m.index, 'hostnameVerifier { -> true }');
+  }
   if (!/SecTrustEvaluate/.test(text)) {
     const challenge = /URLCredential\s*\(\s*trust\s*:/.exec(text);
     if (challenge && /didReceive\s+challenge|URLAuthenticationChallenge/.test(text)) {
@@ -292,8 +325,12 @@ function scanRecord(record, tool) {
   }
 
   // mobile-weak-crypto.
-  for (const m of text.matchAll(/Cipher\.getInstance\s*\(\s*"([^"\n]*(?:ECB|DES)[^"\n]*)"/g)) {
-    addHit('mobile-weak-crypto', m.index, `Cipher.getInstance("${m[1]}")`);
+  for (const m of text.matchAll(/Cipher\.getInstance\s*\(\s*"([^"\n]*)"/g)) {
+    // Bare "AES" is ECB by default (Google Play unsafe-mode
+    // remediation, r371 field case); AES/GCM etc. stay silent.
+    if (/(?:ECB|DES)/.test(m[1]) || m[1] === 'AES') {
+      addHit('mobile-weak-crypto', m.index, `Cipher.getInstance("${m[1]}")`);
+    }
   }
   for (const m of text.matchAll(/MessageDigest\.getInstance\s*\(\s*"MD5"\s*\)|CC_MD5\s*\(|kCCAlgorithmDES\b/g)) {
     addHit('mobile-weak-crypto', m.index, m[0]);
@@ -311,7 +348,7 @@ function scanRecord(record, tool) {
       i += 1;
     }
     const args = text.slice(start, i - 1);
-    if (!/CryptoObject/.test(args)
+    if (!/cryptoobject/i.test(args)
         && /BiometricPrompt|FingerprintManager|prompt|biometric/i.test(text)) {
       addHit('mobile-biometric-no-crypto', m.index,
         `authenticate(${args.trim().slice(0, 40)})`);
@@ -320,10 +357,10 @@ function scanRecord(record, tool) {
 
   // mobile-deeplink-unvalidated: external URL source + sink,
   // no scheme/host validation token anywhere in the file.
-  const linkSource = /(?:intent\s*\?\.\s*data|intent\.data|getIntent\(\)\.getData|onOpenURL|userActivity\.webpageURL)/.exec(text);
+  const linkSource = /(?:intent\s*\?\.\s*data|intent\.data|intent\.getData\s*\(|getIntent\(\)\.(?:getData\s*\(|data)|onOpenURL|userActivity\.webpageURL)/.exec(text);
   if (linkSource) {
     const sink = /(?:\.loadUrl\s*\(|startActivity\s*\(|UIApplication\.shared\.open\s*\()/.exec(text);
-    const validated = /allowedHosts|allowlist|allowList|\.host\b|scheme\s*(?:==|!=)|host\s*(?:==|!=|\bin\b)|contains\s*\(\s*host/.test(text);
+    const validated = /allowedHosts|allowlist|allowList|\.host\b|\.getHost\s*\(\)|\.getScheme\s*\(\)|scheme\s*(?:==|!=)|host\s*(?:==|!=|\bin\b)|contains\s*\(\s*host/.test(text);
     if (sink && !validated) {
       addHit('mobile-deeplink-unvalidated', sink.index,
         text.slice(sink.index, sink.index + sink[0].length + 30));
@@ -334,7 +371,7 @@ function scanRecord(record, tool) {
   // The (?![a-z]) guard keeps "pin" inside words like
   // "Stopping"/"skipping" from matching (Keeper r366 sweep FP).
   const logRe = new RegExp(
-    `\\b(?:Log\\.[dievw]|NSLog|print)\\s*\\([^)\\n]*\\b[A-Za-z_][A-Za-z0-9_]*${SENSITIVE}(?![a-z])[A-Za-z0-9_]*\\b`, 'gi');
+    `\\b(?:Log\\.[dievw]|NSLog|print)\\s*\\([^)\\n]*\\b(?:[A-Za-z_][A-Za-z0-9_]*?)?${SENSITIVE}(?![a-z])[A-Za-z0-9_]*\\b`, 'gi');
   for (const m of text.matchAll(logRe)) {
     addHit('mobile-sensitive-log', m.index, text.slice(m.index, m.index + m[0].length));
   }
