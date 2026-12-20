@@ -1,0 +1,123 @@
+{
+  "round": 364,
+  "note": "Synthetic labeled Go fixtures written for r364 (canonical gosec-style shapes, not copied target code). Positives are also in corpus/labels.json; negatives must stay silent under go-unsafe-patterns.",
+  "positive": [
+    {
+      "file": "positive/go-command-dynamic-02.go",
+      "pattern": "go-command-dynamic"
+    },
+    {
+      "file": "positive/go-command-shell-01.go",
+      "pattern": "go-command-shell"
+    },
+    {
+      "file": "positive/go-insecure-tls-01.go",
+      "pattern": "go-insecure-tls"
+    },
+    {
+      "file": "positive/go-insecure-tls-02.go",
+      "pattern": "go-insecure-tls"
+    },
+    {
+      "file": "positive/go-path-traversal-01.go",
+      "pattern": "go-path-traversal"
+    },
+    {
+      "file": "positive/go-path-traversal-02.go",
+      "pattern": "go-path-traversal"
+    },
+    {
+      "file": "positive/go-sql-concat-02.go",
+      "pattern": "go-sql-concat"
+    },
+    {
+      "file": "positive/go-sql-sprintf-01.go",
+      "pattern": "go-sql-sprintf"
+    },
+    {
+      "file": "positive/go-ssrf-01.go",
+      "pattern": "go-ssrf"
+    },
+    {
+      "file": "positive/go-ssrf-02.go",
+      "pattern": "go-ssrf"
+    },
+    {
+      "file": "positive/go-weak-rand-01.go",
+      "pattern": "go-weak-rand"
+    },
+    {
+      "file": "positive/go-weak-rand-02.go",
+      "pattern": "go-weak-rand"
+    },
+    {
+      "file": "positive/go-xss-fprintf-02.go",
+      "pattern": "go-xss-fprintf"
+    },
+    {
+      "file": "positive/go-xss-template-html-01.go",
+      "pattern": "go-xss-template-html"
+    }
+  ],
+  "negative": [
+    {
+      "file": "negative/go-command-args-02.go",
+      "pattern": "go-command-args"
+    },
+    {
+      "file": "negative/go-command-constant-01.go",
+      "pattern": "go-command-constant"
+    },
+    {
+      "file": "negative/go-path-constant-02.go",
+      "pattern": "go-path-constant"
+    },
+    {
+      "file": "negative/go-path-guarded-01.go",
+      "pattern": "go-path-guarded"
+    },
+    {
+      "file": "negative/go-rand-crypto-02.go",
+      "pattern": "go-rand-crypto"
+    },
+    {
+      "file": "negative/go-rand-jitter-01.go",
+      "pattern": "go-rand-jitter"
+    },
+    {
+      "file": "negative/go-sql-parameterized-01.go",
+      "pattern": "go-sql-parameterized"
+    },
+    {
+      "file": "negative/go-sql-parameterized-02.go",
+      "pattern": "go-sql-parameterized"
+    },
+    {
+      "file": "negative/go-ssrf-allowlist-02.go",
+      "pattern": "go-ssrf-allowlist"
+    },
+    {
+      "file": "negative/go-ssrf-constant-01.go",
+      "pattern": "go-ssrf-constant"
+    },
+    {
+      "file": "negative/go-tls-verified-01.go",
+      "pattern": "go-tls-verified"
+    },
+    {
+      "file": "negative/go-tls-verified-02.go",
+      "pattern": "go-tls-verified"
+    },
+    {
+      "file": "negative/go-xss-escaped-01.go",
+      "pattern": "go-xss-escaped"
+    },
+    {
+      "file": "negative/go-xss-static-02.go",
+      "pattern": "go-xss-static"
+    }
+  ],
+  "unmeasured": [
+    "go-race-shared-state: goroutine shared-map/slot race has no fixture or detector in r364 (FP-prone without type/flow analysis); declared, not claimed"
+  ]
+}

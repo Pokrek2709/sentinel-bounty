@@ -111,6 +111,7 @@ const rustStaticMutDetector = require('./rust-static-mut');
 const rustUncheckedArithmeticDetector = require('./rust-unchecked-arithmetic');
 const tsAttestorBalanceDeltaDetector = require('./ts-attestor-balance-delta');
 const tsAsyncResponseSlotRaceDetector = require('./ts-async-response-slot-race');
+const goUnsafePatternsDetector = require('./go-unsafe-patterns');
 const taintedPhpCommandExecutionDetector = require('./tainted-php-command-execution');
 const taintedPhpFileUploadDetector = require('./tainted-php-file-upload');
 const taintedPhpSqlInjectionDetector = require('./tainted-php-sql-injection');
@@ -679,6 +680,15 @@ function runDetector(detector, input, defaults) {
 //     whatever promise currently sits in the slot on
 //     approval with no request-id check (CWE-362),
 //     source 'ts-async-response-slot-race'.
+//   - 'go-unsafe-patterns' -> the sixty-third real
+//     detector (round 364), the FIRST GO detector — a
+//     regex + intra-file taint scan over operator-supplied
+//     Go text (no Go parser/toolchain), flagging SQL
+//     format/concat, dynamic/shell command exec, tainted
+//     path traversal and SSRF, template.HTML XSS,
+//     InsecureSkipVerify, and math/rand security values
+//     (CWE-89/78/22/918/79/295/338), source
+//     'go-unsafe-patterns'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -748,6 +758,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'solidity-arbitrary-delegatecall') return { detector: solidityArbitraryDelegatecallDetector, source: 'solidity-arbitrary-delegatecall' };
   if (spec === 'solidity-parallel-array-length') return { detector: solidityParallelArrayLengthDetector, source: 'solidity-parallel-array-length' };
   if (spec === 'ts-async-response-slot-race') return { detector: tsAsyncResponseSlotRaceDetector, source: 'ts-async-response-slot-race' };
+  if (spec === 'go-unsafe-patterns') return { detector: goUnsafePatternsDetector, source: 'go-unsafe-patterns' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');

@@ -134,12 +134,14 @@ test('measure-recall: family falls back from the file extension and then the det
   assert.equal(familyForLabel({ file: 'x.py', 'detector-expected': 'secret-scan' }), 'py');
   assert.equal(familyForLabel({ file: 'x.php', 'detector-expected': 'secret-scan' }), 'php');
   assert.equal(familyForLabel({ file: 'x.rs', 'detector-expected': 'secret-scan' }), 'rust');
+  assert.equal(familyForLabel({ file: 'x.go', 'detector-expected': 'secret-scan' }), 'go');
+  assert.equal(familyForLabel({ file: 'x.txt', 'detector-expected': 'go-unsafe-patterns' }), 'go');
   assert.equal(familyForLabel({ file: 'x.txt', 'detector-expected': 'tainted-py-ldap' }), 'py');
   assert.equal(familyForLabel({ file: 'x.txt', 'detector-expected': 'rust-unwrap-expect' }), 'rust');
   assert.equal(familyForLabel({ file: 'x.txt', 'detector-expected': 'solidity-rounding' }), 'solidity');
   assert.equal(familyForLabel({ file: 'x.txt', 'detector-expected': 'tainted-sql', family: 'js' }), 'js');
   assert.throws(
-    () => familyForLabel({ file: 'x.sol', 'detector-expected': 'solidity-reentrancy', family: 'go' }),
+    () => familyForLabel({ file: 'x.sol', 'detector-expected': 'solidity-reentrancy', family: 'kotlin' }),
     /MEASURE_RECALL_INVALID_LABEL/,
   );
 });

@@ -98,7 +98,7 @@ const { getDetector, runDetector } = require('../src/detection/detector');
 
 const SESSION_ID = 'measure-recall';
 const TARGET_ID = 'corpus';
-const FAMILIES = ['solidity', 'js', 'py', 'php', 'rust'];
+const FAMILIES = ['solidity', 'js', 'py', 'php', 'rust', 'go'];
 
 const EXTENSION_FAMILY = {
   '.sol': 'solidity',
@@ -109,6 +109,7 @@ const EXTENSION_FAMILY = {
   '.py': 'py',
   '.php': 'php',
   '.rs': 'rust',
+  '.go': 'go',
 };
 
 // Extension-to-family map used ONLY by the language-mismatch
@@ -127,6 +128,7 @@ const MISMATCH_EXTENSION_FAMILY = {
   '.py': 'py',
   '.php': 'php',
   '.rs': 'rust',
+  '.go': 'go',
 };
 
 // Parse-failure strings (G-01). Every parser-based detector in
@@ -148,6 +150,7 @@ function detectorFamily(detectorName) {
   if (detectorName.startsWith('tainted-php-')) return 'php';
   if (detectorName === 'tainted-include' || detectorName === 'tainted-unserialize') return 'php';
   if (detectorName.startsWith('rust-')) return 'rust';
+  if (detectorName.startsWith('go-')) return 'go';
   return 'js';
 }
 
