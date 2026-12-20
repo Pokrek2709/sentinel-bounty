@@ -411,9 +411,14 @@ function buildHeatMapSelection(input) {
   } else if (aiPolicy.status === 'unknown' && !sourceAuditOnly) {
     verdict = 'needs-evidence';
     gates.push('aiPolicy unstated — never read as allowed; verify the AI rule verbatim first');
-  } else if (smell.confidence < 0.35) {
+  } else if (smell.confidence < 0.35 && smell.verdict === 'skip') {
+    // r362: low confidence alone no longer forces needs-evidence
+    // when the known smell signals are strong enough for a
+    // watchlist verdict (Hostinger shape, conf 0.30). A low-
+    // confidence skip still means the evidence is too thin to
+    // select a path on; capital/fee/AI gates above are unchanged.
     verdict = 'needs-evidence';
-    gates.push(`smell confidence ${smell.confidence.toFixed(2)} < 0.35 — insufficient data, unknown smell signals are not zero smell`);
+    gates.push(`smell confidence ${smell.confidence.toFixed(2)} < 0.35 with verdict skip — insufficient data, unknown smell signals are not zero smell`);
   } else if (smell.verdict === 'skip') {
     // A computed smell-skip is a decided rejection: unknown
     // program-health signals cannot un-skip it, so it outranks
@@ -529,6 +534,8 @@ function buildHeatMapSelection(input) {
       : null,
     smell: {
       score: smell.score,
+      adjustedScore: smell.adjustedScore,
+      scoreDensity: smell.scoreDensity,
       scoreCeiling: smell.scoreCeiling,
       confidence: smell.confidence,
       verdict: smell.verdict,

@@ -64,11 +64,16 @@ test('fail-closed: unknown is not clean — missing signals cap prioritas at wat
   assert.match(r.verdictReason, /capped at watchlist/);
 });
 
-test('fail-closed: one strong signal alone is insufficient data, not watchlist', () => {
+test('r362: one maximally strong signal alone is watchlist-capped, not auto-skip', () => {
+  // Pre-r362 this was skip (confidence < 0.35 forced skip however
+  // strong the known signal). Field calibration r362: missing
+  // signals lower confidence and cap the verdict, they do not
+  // erase a maximal known signal. Adjusted 25 + 75*0.25 = 43.75.
   const r = scoreTarget({ name: 'Thin', audit: { depth: 'none', completedCount: 0 } });
   assert.equal(r.score, 25);
   assert.equal(r.confidence, 0.25);
-  assert.equal(r.verdict, 'skip');
+  assert.equal(r.adjustedScore, 43.75);
+  assert.equal(r.verdict, 'watchlist');
 });
 
 test('known-clean signals score low with high confidence (not unknown)', () => {

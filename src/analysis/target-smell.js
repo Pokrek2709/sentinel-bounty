@@ -10,34 +10,69 @@
 // never fetches anything and never decides authorization — a high
 // score is a prioritization hint, not permission to hunt.
 //
-// Fail-closed data rule (the point of the design): an unknown signal
-// is NOT zero smell and NOT clean. It earns 0 points, is reported as
-// status 'unknown' with its weight, lowers `confidence`
-// (knownWeight / 100), and caps the verdict: confidence < 0.60 can
-// never be 'prioritas', confidence < 0.35 is always 'skip'
-// (insufficient data), however high the known points are. `score`
-// is points earned on the full 0-100 scale; `scoreCeiling` =
-// score + unknownWeight shows how much of the scale is unjudged, so
-// missing data widens uncertainty instead of silently inflating or
-// deflating a normalized score. Invalid input (negative numbers,
-// unknown enum, unknown field, self-contradictory audit record)
-// throws — a typo must fail loud, not score as unknown.
+// Fail-closed data rule, calibrated r362 (20 Dec 2026, user word
+// "Kalibrasi skor bau r282"): an unknown signal is NOT zero smell
+// and NOT clean. It earns 0 raw points, is reported as status
+// 'unknown' with its weight, and lowers `confidence`
+// (knownWeight / 100). The r282 rule also let missing signals
+// suppress the verdict directly (raw score on the full scale,
+// confidence < 0.35 always skip), which field rounds proved
+// miscalibrated both ways: Hostinger formal 21 skip conf 0.30 vs
+// manual 35-40 (r330; known signals strong: scope change 11/15,
+// reward 10/15) and Mattermost formal 18 skip conf 0.50 vs manual
+// ~30 (r360/r336), while manual estimates elsewhere were the
+// inflated side (BNB manual ~28 vs formal 12, Patchstack manual
+// ~30 vs formal 15; both honestly empty, r349/r350). Pure
+// density normalization (score/knownWeight) was rejected on the
+// same data: it promotes gotranscript to 60 and CAKE.com to 40,
+// both empty after manual hunting (r333/r348), because operators
+// record smelly signals first (selection bias) and unknown
+// signals in the field tended clean, not average.
 //
-// One deliberate distinction: audit depth 'none-published' means the
-// operator checked and found no published audit (moderate smell,
-// known signal), while omitting `audit` means not checked (unknown,
-// fail-closed). 'none' / 'in-progress' mean the program itself says
-// no completed independent audit exists yet (strong smell).
+// Calibration: `adjustedScore` = score + unknownWeight *
+// UNKNOWN_PRIOR (0.25). The prior credits an unjudged signal
+// with a quarter of its weight — above the r282 implicit 0,
+// well below the known-signal density of field cases
+// (0.30-0.90, median ~0.62). Sensitivity on the pinned field
+// dataset (docs/target-smell-calibration-r362.md): prior 0.15
+// leaves Hostinger at 31.5 skip; prior 0.40 promotes CAKE.com,
+// BNB, Patchstack, Mattermost and Corporate Tools to watchlist
+// (all empty or untested — the manual-inflation trap); 0.25 is
+// the middle value that separates the productive cases
+// (Maxy/Keeper/Glow) from the empty skip cluster while letting
+// strong known signals reach watchlist at low confidence.
+// Missing data still lowers confidence and caps the verdict:
+// confidence < 0.60 can never be 'prioritas', confidence < 0.20
+// is always 'skip' (insufficient data — e.g. reward-only
+// CAKE.com conf 0.15), but confidence alone no longer forces
+// skip when the known signals are strong. `score` stays raw
+// earned points (field history comparable), `scoreCeiling` =
+// score + unknownWeight still shows the unjudged share, and
+// `scoreDensity` (score/knownWeight, null when nothing known)
+// is reported for transparency, never used for the verdict.
+// Invalid input (negative numbers, unknown enum, unknown field,
+// self-contradictory audit record) throws — a typo must fail
+// loud, not score as unknown. Capital/fee/AI-prohibition gates
+// are NOT here and stay fail-closed in the router/heat-map
+// (r351/r357/r361); this module only ranks smell.
 //
-// Verdicts: 'prioritas' (score >= 50, confidence >= 0.60),
-// 'watchlist' (score >= 30, confidence >= 0.35, or capped from
-// prioritas by confidence), 'skip' (everything else, including
-// insufficient data).
+// One deliberate distinction: audit depth 'none-published' means
+// the operator checked and found no published audit (moderate
+// smell, known signal), while omitting `audit` means not checked
+// (unknown, fail-closed). 'none' / 'in-progress' mean the program
+// itself says no completed independent audit exists yet.
+//
+// Verdicts (r362): 'prioritas' (adjustedScore >= 55, confidence
+// >= 0.60), 'watchlist' (adjustedScore >= 35, confidence
+// >= 0.20, or capped from prioritas by confidence), 'skip'
+// (everything else, including insufficient data).
 //
 // Retrospective validation: tests/fixtures/target-smell-cases-r282.json
 // encodes Maxy / Rysk / Zama / Aleo / Hookdeck / Ticko from their
 // round docs; Maxy must land prioritas, Rysk/Zama/Aleo skip,
-// Hookdeck/Ticko watchlist. See docs/target-smell-r282.md.
+// Hookdeck/Ticko watchlist. Field calibration r362:
+// tests/fixtures/target-smell-field-r362.json +
+// docs/target-smell-calibration-r362.md.
 
 const WEIGHTS = Object.freeze({
   programAge: 10,
@@ -48,6 +83,13 @@ const WEIGHTS = Object.freeze({
   configHygiene: 15,
   rewardCrowding: 15,
 });
+
+// r362 calibration constants (see header + calibration doc).
+const UNKNOWN_PRIOR = 0.25;
+const PRIORITAS_MIN_ADJUSTED = 55;
+const WATCHLIST_MIN_ADJUSTED = 35;
+const PRIORITAS_MIN_CONFIDENCE = 0.60;
+const MIN_CONFIDENCE = 0.20;
 
 const SIGNAL_FIELDS = Object.freeze({
   programAgeDays: 'programAge',
@@ -119,7 +161,7 @@ function unknown(signal) {
     status: 'unknown',
     points: 0,
     weight: WEIGHTS[signal],
-    reason: 'unknown (not checked / not given) — earns 0, lowers confidence, never read as clean',
+    reason: 'unknown (not checked / not given) — earns 0 raw points, lowers confidence, credited only the r362 prior in adjustedScore, never read as clean',
   };
 }
 
@@ -306,28 +348,37 @@ function scoreTarget(input) {
   const unknownWeight = 100 - knownWeight;
   const confidence = knownWeight / 100;
 
+  const adjustedScore = Math.round(
+    (score + unknownWeight * UNKNOWN_PRIOR) * 100) / 100;
+  const scoreDensity = knownWeight === 0
+    ? null
+    : Math.round((score / knownWeight) * 10000) / 100;
+
   let verdict;
   let verdictReason;
-  if (confidence < 0.35) {
+  if (confidence < MIN_CONFIDENCE) {
     verdict = 'skip';
-    verdictReason = `insufficient data: confidence ${confidence.toFixed(2)} < 0.35 — fail-closed skip regardless of ${score} known points`;
-  } else if (score >= 50 && confidence >= 0.60) {
+    verdictReason = `insufficient data: confidence ${confidence.toFixed(2)} < ${MIN_CONFIDENCE} — fail-closed skip regardless of adjusted score ${adjustedScore}`;
+  } else if (adjustedScore >= PRIORITAS_MIN_ADJUSTED
+    && confidence >= PRIORITAS_MIN_CONFIDENCE) {
     verdict = 'prioritas';
-    verdictReason = `score ${score} >= 50 with confidence ${confidence.toFixed(2)} >= 0.60`;
-  } else if (score >= 50) {
+    verdictReason = `adjusted score ${adjustedScore} >= ${PRIORITAS_MIN_ADJUSTED} with confidence ${confidence.toFixed(2)} >= ${PRIORITAS_MIN_CONFIDENCE} (raw ${score}, ceiling ${score + unknownWeight})`;
+  } else if (adjustedScore >= PRIORITAS_MIN_ADJUSTED) {
     verdict = 'watchlist';
-    verdictReason = `score ${score} >= 50 but confidence ${confidence.toFixed(2)} < 0.60 — capped at watchlist until missing signals are checked`;
-  } else if (score >= 30) {
+    verdictReason = `adjusted score ${adjustedScore} >= ${PRIORITAS_MIN_ADJUSTED} but confidence ${confidence.toFixed(2)} < ${PRIORITAS_MIN_CONFIDENCE} — capped at watchlist until missing signals are checked`;
+  } else if (adjustedScore >= WATCHLIST_MIN_ADJUSTED) {
     verdict = 'watchlist';
-    verdictReason = `score ${score} in 30-49 with confidence ${confidence.toFixed(2)}`;
+    verdictReason = `adjusted score ${adjustedScore} in ${WATCHLIST_MIN_ADJUSTED}-${PRIORITAS_MIN_ADJUSTED - 1} with confidence ${confidence.toFixed(2)} (raw ${score}, density ${scoreDensity})`;
   } else {
     verdict = 'skip';
-    verdictReason = `score ${score} < 30 with confidence ${confidence.toFixed(2)}`;
+    verdictReason = `adjusted score ${adjustedScore} < ${WATCHLIST_MIN_ADJUSTED} with confidence ${confidence.toFixed(2)} (raw ${score}, ceiling ${score + unknownWeight})`;
   }
 
   return {
     name: input.name,
     score,
+    adjustedScore,
+    scoreDensity,
     scoreCeiling: score + unknownWeight,
     confidence,
     knownWeight,
@@ -353,5 +404,10 @@ const TARGET_SMELL_TEMPLATE = `${JSON.stringify({
 module.exports = {
   scoreTarget,
   WEIGHTS,
+  UNKNOWN_PRIOR,
+  PRIORITAS_MIN_ADJUSTED,
+  WATCHLIST_MIN_ADJUSTED,
+  PRIORITAS_MIN_CONFIDENCE,
+  MIN_CONFIDENCE,
   TARGET_SMELL_TEMPLATE,
 };
