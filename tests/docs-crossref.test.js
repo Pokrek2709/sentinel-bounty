@@ -114,6 +114,7 @@ const NO_SKILL_ANCHOR = {
   'go-fixture-r364.md': 'round-364 Go fixture/detector doc; behavior described in the doc itself and the detector header, no SKILL.md paragraph yet',
   'go-race-r365.md': 'round-365 Go race fixture/detector doc; behavior described in the doc itself and the detector header, no SKILL.md paragraph yet',
   'mobile-fixture-r366.md': 'round-366 mobile fixture/detector doc; behavior described in the doc itself and the detector header, no SKILL.md paragraph yet',
+  'api-fixture-r367.md': 'round-367 API fixture/detector doc; behavior described in the doc itself and the detector header, no SKILL.md paragraph yet',
   'mattermost-pipeline-r360.md': 'round-360 pipeline field-test doc; no SKILL.md paragraph describes the round',
   'gap-closure-r361.md': 'round-361 gap-closure doc; behavior described in the doc itself, no SKILL.md paragraph yet',
 };

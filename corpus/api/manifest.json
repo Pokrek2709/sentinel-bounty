@@ -1,0 +1,206 @@
+{
+  "round": 367,
+  "note": "Synthetic labeled API (Node/Express + Python FastAPI/Flask) fixtures written for r367 (canonical shapes, not copied target code; all secrets are fixture strings). Positives also in corpus/labels.json; negatives must stay silent under api-unsafe-patterns. Textual single-file detector: middleware/guards in another file, framework defaults, and runtime behaviour are not proven.",
+  "positive": [
+    {
+      "file": "positive/api-cors-01.js",
+      "pattern": "api-cors-wildcard-credentials"
+    },
+    {
+      "file": "positive/api-cors-02.py",
+      "pattern": "api-cors-wildcard-credentials"
+    },
+    {
+      "file": "positive/api-error-stack-01.js",
+      "pattern": "api-error-stack-leak"
+    },
+    {
+      "file": "positive/api-error-stack-02.py",
+      "pattern": "api-error-stack-leak"
+    },
+    {
+      "file": "positive/api-idor-01.js",
+      "pattern": "api-idor"
+    },
+    {
+      "file": "positive/api-idor-02.py",
+      "pattern": "api-idor"
+    },
+    {
+      "file": "positive/api-injection-01.js",
+      "pattern": "api-injection"
+    },
+    {
+      "file": "positive/api-injection-02.js",
+      "pattern": "api-injection"
+    },
+    {
+      "file": "positive/api-jwt-01.js",
+      "pattern": "api-jwt-weak"
+    },
+    {
+      "file": "positive/api-jwt-02.py",
+      "pattern": "api-jwt-weak"
+    },
+    {
+      "file": "positive/api-mass-assignment-01.js",
+      "pattern": "api-mass-assignment"
+    },
+    {
+      "file": "positive/api-mass-assignment-02.py",
+      "pattern": "api-mass-assignment"
+    },
+    {
+      "file": "positive/api-missing-auth-01.js",
+      "pattern": "api-missing-auth"
+    },
+    {
+      "file": "positive/api-missing-auth-02.py",
+      "pattern": "api-missing-auth"
+    },
+    {
+      "file": "positive/api-pagination-01.js",
+      "pattern": "api-pagination-uncapped"
+    },
+    {
+      "file": "positive/api-pagination-02.py",
+      "pattern": "api-pagination-uncapped"
+    },
+    {
+      "file": "positive/api-rate-limit-01.js",
+      "pattern": "api-rate-limit-missing"
+    },
+    {
+      "file": "positive/api-rate-limit-02.py",
+      "pattern": "api-rate-limit-missing"
+    },
+    {
+      "file": "positive/api-ssrf-01.js",
+      "pattern": "api-ssrf"
+    },
+    {
+      "file": "positive/api-ssrf-02.py",
+      "pattern": "api-ssrf"
+    },
+    {
+      "file": "positive/api-tenant-01.js",
+      "pattern": "api-tenant-filter-missing"
+    },
+    {
+      "file": "positive/api-tenant-02.py",
+      "pattern": "api-tenant-filter-missing"
+    },
+    {
+      "file": "positive/api-webhook-01.js",
+      "pattern": "api-webhook-no-signature"
+    },
+    {
+      "file": "positive/api-webhook-02.py",
+      "pattern": "api-webhook-no-signature"
+    }
+  ],
+  "negative": [
+    {
+      "file": "negative/api-cors-allowlist-01.js",
+      "pattern": "api-cors-wildcard-credentials"
+    },
+    {
+      "file": "negative/api-cors-allowlist-02.py",
+      "pattern": "api-cors-wildcard-credentials"
+    },
+    {
+      "file": "negative/api-error-stack-generic-01.js",
+      "pattern": "api-error-stack-leak"
+    },
+    {
+      "file": "negative/api-error-stack-generic-02.py",
+      "pattern": "api-error-stack-leak"
+    },
+    {
+      "file": "negative/api-idor-owner-01.js",
+      "pattern": "api-idor"
+    },
+    {
+      "file": "negative/api-idor-owner-02.py",
+      "pattern": "api-idor"
+    },
+    {
+      "file": "negative/api-injection-parameterized-01.js",
+      "pattern": "api-injection"
+    },
+    {
+      "file": "negative/api-injection-parameterized-02.py",
+      "pattern": "api-injection"
+    },
+    {
+      "file": "negative/api-jwt-verify-01.js",
+      "pattern": "api-jwt-weak"
+    },
+    {
+      "file": "negative/api-jwt-verify-02.py",
+      "pattern": "api-jwt-weak"
+    },
+    {
+      "file": "negative/api-mass-assignment-allowlist-01.js",
+      "pattern": "api-mass-assignment"
+    },
+    {
+      "file": "negative/api-mass-assignment-allowlist-02.py",
+      "pattern": "api-mass-assignment"
+    },
+    {
+      "file": "negative/api-missing-auth-depends-02.py",
+      "pattern": "api-missing-auth"
+    },
+    {
+      "file": "negative/api-missing-auth-role-01.js",
+      "pattern": "api-missing-auth"
+    },
+    {
+      "file": "negative/api-pagination-capped-01.js",
+      "pattern": "api-pagination-uncapped"
+    },
+    {
+      "file": "negative/api-pagination-capped-02.py",
+      "pattern": "api-pagination-uncapped"
+    },
+    {
+      "file": "negative/api-rate-limit-applied-01.js",
+      "pattern": "api-rate-limit-missing"
+    },
+    {
+      "file": "negative/api-rate-limit-applied-02.py",
+      "pattern": "api-rate-limit-missing"
+    },
+    {
+      "file": "negative/api-ssrf-allowlist-01.js",
+      "pattern": "api-ssrf"
+    },
+    {
+      "file": "negative/api-ssrf-fixed-host-02.py",
+      "pattern": "api-ssrf"
+    },
+    {
+      "file": "negative/api-tenant-scoped-01.js",
+      "pattern": "api-tenant-filter-missing"
+    },
+    {
+      "file": "negative/api-tenant-scoped-02.py",
+      "pattern": "api-tenant-filter-missing"
+    },
+    {
+      "file": "negative/api-webhook-signed-01.js",
+      "pattern": "api-webhook-no-signature"
+    },
+    {
+      "file": "negative/api-webhook-signed-02.py",
+      "pattern": "api-webhook-no-signature"
+    }
+  ],
+  "unmeasured": [
+    "api-cross-file: auth/rate-limit/tenant guards registered in another file (global middleware, router-level Depends, reverse-proxy limits)",
+    "api-runtime: live two-account IDOR/tenant confirmation, actual CORS preflight, JWT acceptance by the deployed verifier",
+    "api-frameworks: GraphQL field authorization, gRPC interceptors, Rails/Django/Laravel/Spring API surfaces",
+    "api-field-recall: recall on real APIs (fixture recall only; Keeper sweep is FP/lead evidence)"
+  ]
+}

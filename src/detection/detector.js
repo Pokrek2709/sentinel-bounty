@@ -114,6 +114,7 @@ const tsAsyncResponseSlotRaceDetector = require('./ts-async-response-slot-race')
 const goUnsafePatternsDetector = require('./go-unsafe-patterns');
 const goRacePatternsDetector = require('./go-race-patterns');
 const mobileUnsafePatternsDetector = require('./mobile-unsafe-patterns');
+const apiUnsafePatternsDetector = require('./api-unsafe-patterns');
 const taintedPhpCommandExecutionDetector = require('./tainted-php-command-execution');
 const taintedPhpFileUploadDetector = require('./tainted-php-file-upload');
 const taintedPhpSqlInjectionDetector = require('./tainted-php-sql-injection');
@@ -712,6 +713,17 @@ function runDetector(detector, input, defaults) {
 //     without CryptoObject, unvalidated deep links, and
 //     sensitive logging (CWE-798/922/926/749/319/295/327/
 //     287/939/532), source 'mobile-unsafe-patterns'.
+//   - 'api-unsafe-patterns' -> the sixty-sixth real
+//     detector (round 367), the FIRST API detector — a
+//     regex scan over operator-supplied Node/Express and
+//     Python FastAPI/Flask text (no framework runtime),
+//     flagging IDOR without ownership check, missing auth
+//     on sensitive routes, mass assignment, weak JWT,
+//     CORS wildcard+credentials, missing rate limit on
+//     login/OTP, SSRF, SQL/NoSQL injection, uncapped
+//     pagination, error-stack leak, unsigned webhooks, and
+//     missing tenant filter (CWE-639/862/915/347/942/307/
+//     918/89/770/209/345/863), source 'api-unsafe-patterns'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -784,6 +796,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'go-unsafe-patterns') return { detector: goUnsafePatternsDetector, source: 'go-unsafe-patterns' };
   if (spec === 'go-race-patterns') return { detector: goRacePatternsDetector, source: 'go-race-patterns' };
   if (spec === 'mobile-unsafe-patterns') return { detector: mobileUnsafePatternsDetector, source: 'mobile-unsafe-patterns' };
+  if (spec === 'api-unsafe-patterns') return { detector: apiUnsafePatternsDetector, source: 'api-unsafe-patterns' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');
