@@ -112,6 +112,7 @@ const rustUncheckedArithmeticDetector = require('./rust-unchecked-arithmetic');
 const tsAttestorBalanceDeltaDetector = require('./ts-attestor-balance-delta');
 const tsAsyncResponseSlotRaceDetector = require('./ts-async-response-slot-race');
 const goUnsafePatternsDetector = require('./go-unsafe-patterns');
+const goRacePatternsDetector = require('./go-race-patterns');
 const taintedPhpCommandExecutionDetector = require('./tainted-php-command-execution');
 const taintedPhpFileUploadDetector = require('./tainted-php-file-upload');
 const taintedPhpSqlInjectionDetector = require('./tainted-php-sql-injection');
@@ -689,6 +690,16 @@ function runDetector(detector, input, defaults) {
 //     InsecureSkipVerify, and math/rand security values
 //     (CWE-89/78/22/918/79/295/338), source
 //     'go-unsafe-patterns'.
+//   - 'go-race-patterns' -> the sixty-fourth real
+//     detector (round 365), the SECOND GO detector — a
+//     regex + brace-span scan over operator-supplied Go
+//     text (no Go parser/toolchain), flagging single
+//     pending-response slot overwrite (Keeper TON Connect
+//     analogue), unsynchronized shared map/counter writes
+//     from goroutine literals, loop-variable capture,
+//     double channel close, and WaitGroup Add-in-goroutine
+//     / Wait-before-Add (CWE-362/366), source
+//     'go-race-patterns'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -759,6 +770,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'solidity-parallel-array-length') return { detector: solidityParallelArrayLengthDetector, source: 'solidity-parallel-array-length' };
   if (spec === 'ts-async-response-slot-race') return { detector: tsAsyncResponseSlotRaceDetector, source: 'ts-async-response-slot-race' };
   if (spec === 'go-unsafe-patterns') return { detector: goUnsafePatternsDetector, source: 'go-unsafe-patterns' };
+  if (spec === 'go-race-patterns') return { detector: goRacePatternsDetector, source: 'go-race-patterns' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');

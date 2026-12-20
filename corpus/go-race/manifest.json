@@ -1,0 +1,111 @@
+{
+  "round": 365,
+  "note": "Synthetic labeled Go race fixtures written for r365 (canonical shapes, not copied target code; slot pattern is an analogue of the Keeper TON Connect response-slot race). Positives also in corpus/labels.json; negatives must stay silent under go-race-patterns. Loop-var capture is a race only under pre-Go1.22 semantics (or GOEXPERIMENT=noloopvar); detector is textual and cannot see the module go directive.",
+  "positive": [
+    {
+      "file": "positive/go-race-chanclose-01.go",
+      "pattern": "go-race-chanclose"
+    },
+    {
+      "file": "positive/go-race-chanclose-02.go",
+      "pattern": "go-race-chanclose"
+    },
+    {
+      "file": "positive/go-race-counter-01.go",
+      "pattern": "go-race-counter"
+    },
+    {
+      "file": "positive/go-race-counter-02.go",
+      "pattern": "go-race-counter"
+    },
+    {
+      "file": "positive/go-race-loopvar-01.go",
+      "pattern": "go-race-loopvar"
+    },
+    {
+      "file": "positive/go-race-loopvar-02.go",
+      "pattern": "go-race-loopvar"
+    },
+    {
+      "file": "positive/go-race-map-01.go",
+      "pattern": "go-race-map"
+    },
+    {
+      "file": "positive/go-race-map-02.go",
+      "pattern": "go-race-map"
+    },
+    {
+      "file": "positive/go-race-slot-01.go",
+      "pattern": "go-race-slot"
+    },
+    {
+      "file": "positive/go-race-slot-02.go",
+      "pattern": "go-race-slot"
+    },
+    {
+      "file": "positive/go-race-waitgroup-01.go",
+      "pattern": "go-race-waitgroup"
+    },
+    {
+      "file": "positive/go-race-waitgroup-02.go",
+      "pattern": "go-race-waitgroup"
+    }
+  ],
+  "negative": [
+    {
+      "file": "negative/go-race-chanclose-once-01.go",
+      "pattern": "go-race-chanclose"
+    },
+    {
+      "file": "negative/go-race-chanclose-owner-02.go",
+      "pattern": "go-race-chanclose"
+    },
+    {
+      "file": "negative/go-race-counter-atomic-01.go",
+      "pattern": "go-race-counter"
+    },
+    {
+      "file": "negative/go-race-counter-mutex-02.go",
+      "pattern": "go-race-counter"
+    },
+    {
+      "file": "negative/go-race-loopvar-param-02.go",
+      "pattern": "go-race-loopvar"
+    },
+    {
+      "file": "negative/go-race-loopvar-shadow-01.go",
+      "pattern": "go-race-loopvar"
+    },
+    {
+      "file": "negative/go-race-map-mutex-01.go",
+      "pattern": "go-race-map"
+    },
+    {
+      "file": "negative/go-race-map-syncmap-02.go",
+      "pattern": "go-race-map"
+    },
+    {
+      "file": "negative/go-race-slot-byid-02.go",
+      "pattern": "go-race-slot"
+    },
+    {
+      "file": "negative/go-race-slot-mutex-01.go",
+      "pattern": "go-race-slot"
+    },
+    {
+      "file": "negative/go-race-waitgroup-ok-01.go",
+      "pattern": "go-race-waitgroup"
+    },
+    {
+      "file": "negative/go-race-waitgroup-ok-02.go",
+      "pattern": "go-race-waitgroup"
+    }
+  ],
+  "unmeasured": [
+    "go-race-cross-file: shared state declared in another file of the package",
+    "go-race-method-launch: goroutine launched via go obj.Method() mutating receiver state without a func literal",
+    "go-race-atomic-mixed: atomic and non-atomic access to the same word",
+    "go-race-lock-ordering: deadlock from inconsistent mutex acquisition order",
+    "go-race-field-recall: race recall on real code (fixture recall only)"
+  ]
+}

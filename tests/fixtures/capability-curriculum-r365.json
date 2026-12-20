@@ -1,0 +1,264 @@
+{
+  "cases": {
+    "goMeasured": {
+      "input": {
+        "program": "sentinel-self",
+        "classes": [
+          {
+            "class": "web2",
+            "claimedLevel": "fixture-proven",
+            "fixtures": {
+              "positive": 6,
+              "negative": 6,
+              "recallCaught": 5,
+              "recallTotal": 6,
+              "falsePositives": 1,
+              "fpTotal": 6
+            },
+            "detectors": [
+              "tainted-xss",
+              "tainted-ssrf",
+              "tainted-sql"
+            ],
+            "gaps": [
+              "no live two-account field round in this fixture"
+            ],
+            "curriculum": [
+              {
+                "id": "web2-two-account-fixture",
+                "title": "Two-account authorization fixture pair",
+                "doneWhen": "positive and negative dummy-account fixtures measured"
+              }
+            ]
+          },
+          {
+            "class": "api",
+            "claimedLevel": "hypothesis-only",
+            "fixtures": {
+              "positive": 2,
+              "negative": 0,
+              "recallCaught": 0,
+              "recallTotal": 0,
+              "falsePositives": 0,
+              "fpTotal": 0
+            },
+            "detectors": [
+              "bundle-artifact-miner"
+            ],
+            "gaps": [
+              "no negative fixture, recall and FP unmeasured"
+            ],
+            "curriculum": [
+              {
+                "id": "api-negative-fixture",
+                "title": "API negative authorization fixture",
+                "doneWhen": "negative fixture plus recall and FP counts recorded"
+              }
+            ]
+          },
+          {
+            "class": "mobile",
+            "claimedLevel": "unmeasured",
+            "fixtures": {
+              "positive": 0,
+              "negative": 0,
+              "recallCaught": 0,
+              "recallTotal": 0,
+              "falsePositives": 0,
+              "fpTotal": 0
+            },
+            "detectors": [],
+            "gaps": [
+              "no mobile detector, no positive or negative fixture, no device confirmation path"
+            ],
+            "curriculum": [
+              {
+                "id": "mobile-first-fixture",
+                "title": "First mobile sibling-divergence fixture",
+                "doneWhen": "one positive and one negative mobile fixture measured offline"
+              }
+            ]
+          },
+          {
+            "class": "extension",
+            "claimedLevel": "fixture-proven",
+            "fixtures": {
+              "positive": 4,
+              "negative": 4,
+              "recallCaught": 3,
+              "recallTotal": 4,
+              "falsePositives": 0,
+              "fpTotal": 4
+            },
+            "detectors": [
+              "ts-async-response-slot-race"
+            ],
+            "gaps": [
+              "single extension family covered"
+            ],
+            "curriculum": [
+              {
+                "id": "extension-second-family",
+                "title": "Second extension bridge fixture family",
+                "doneWhen": "fixture pair for a second bridge shape measured"
+              }
+            ]
+          },
+          {
+            "class": "web3",
+            "claimedLevel": "field-proven",
+            "fixtures": {
+              "positive": 32,
+              "negative": 20,
+              "recallCaught": 32,
+              "recallTotal": 32,
+              "falsePositives": 8,
+              "fpTotal": 40
+            },
+            "detectors": [
+              "solidity-reentrancy",
+              "solidity-access-control",
+              "solidity-oracle-staleness-underflow",
+              "solidity-parallel-array-length",
+              "solidity-noop-verifier"
+            ],
+            "gaps": [],
+            "curriculum": [],
+            "fieldEvidence": {
+              "rounds": 12,
+              "evidenceRef": "evidence-pack-r358"
+            }
+          },
+          {
+            "class": "rust",
+            "claimedLevel": "fixture-proven",
+            "fixtures": {
+              "positive": 6,
+              "negative": 8,
+              "recallCaught": 6,
+              "recallTotal": 6,
+              "falsePositives": 2,
+              "fpTotal": 20
+            },
+            "detectors": [
+              "rust-unwrap-expect",
+              "rust-unsafe-block",
+              "rust-transmute",
+              "rust-static-mut",
+              "rust-unchecked-arithmetic"
+            ],
+            "gaps": [
+              "residual pattern classes remain"
+            ],
+            "curriculum": [
+              {
+                "id": "rust-residual-fixtures",
+                "title": "Residual Rust pattern fixtures",
+                "doneWhen": "each residual class has a positive or negative fixture"
+              }
+            ]
+          },
+          {
+            "class": "go",
+            "claimedLevel": "fixture-proven",
+            "fixtures": {
+              "positive": 26,
+              "negative": 26,
+              "recallCaught": 26,
+              "recallTotal": 26,
+              "falsePositives": 0,
+              "fpTotal": 26
+            },
+            "detectors": [
+              "go-unsafe-patterns",
+              "go-race-patterns"
+            ],
+            "gaps": [
+              "fixture-proven only on synthetic shapes; field sweeps Mattermost pin 681411d0 gave 39 go-unsafe leads (r364) and 35 go-race leads (r365, 11 non-test: 6 loopvar on a go1.27 module, 4 branch-exclusive chanclose, 1 channel-owned map) all FP or below gate, so field precision is measured but field recall is not",
+              "goroutine race measured fixture-proven r365 for slot/map/counter/loopvar/chanclose/waitgroup shapes; cross-file shared state, go obj.Method() receiver mutation, mixed atomic access, lock ordering, and WaitGroup Done excess remain unmeasured",
+              "taint does not cross function boundaries or struct fields; constant-program argument injection unmeasured"
+            ],
+            "curriculum": [
+              {
+                "id": "go-field-recall",
+                "title": "Go field recall on a labeled real-code sample",
+                "doneWhen": "recall and FP measured on non-synthetic labeled Go files"
+              },
+              {
+                "id": "go-race-cross-file",
+                "title": "Cross-file/package-level race fixture",
+                "doneWhen": "positive and negative fixtures with shared state declared in another file measured"
+              }
+            ]
+          },
+          {
+            "class": "npm",
+            "claimedLevel": "hypothesis-only",
+            "fixtures": {
+              "positive": 1,
+              "negative": 1,
+              "recallCaught": 0,
+              "recallTotal": 0,
+              "falsePositives": 0,
+              "fpTotal": 0
+            },
+            "detectors": [
+              "dependency-advisory"
+            ],
+            "gaps": [
+              "recall and FP unmeasured for package surface"
+            ],
+            "curriculum": [
+              {
+                "id": "npm-measure-recall-fp",
+                "title": "Measure npm recall and FP over fixtures",
+                "doneWhen": "recall and FP totals recorded from fixture run"
+              }
+            ]
+          }
+        ],
+        "disclosedPatterns": [
+          {
+            "id": "pattern-sibling-guard",
+            "class": "mobile",
+            "patternClass": "sibling-guard-divergence",
+            "sourceKind": "disclosed-report",
+            "status": "hypothesis",
+            "hypothesis": "A guard present on web may be absent on the mobile sibling of the same feature",
+            "falsifier": "Mobile sibling enforces the same guard as web on the dummy-account fixture"
+          },
+          {
+            "id": "pattern-async-slot",
+            "class": "extension",
+            "patternClass": "async-response-misroute",
+            "sourceKind": "audit",
+            "status": "fixture-added",
+            "fixtureRef": "ts-async-race-fixture",
+            "hypothesis": "Concurrent bridge requests may resolve into the wrong response slot",
+            "falsifier": "Out-of-order responses still resolve to their own request on the fixture"
+          },
+          {
+            "id": "pattern-oracle-stale",
+            "class": "web3",
+            "patternClass": "stale-oracle-read",
+            "sourceKind": "disclosed-report",
+            "status": "fixture-added",
+            "fixtureRef": "oracle-staleness-fixture",
+            "hypothesis": "A price read without a staleness bound may accept an old answer",
+            "falsifier": "Stale answer is rejected by the fixture contract guard"
+          },
+          {
+            "id": "pattern-falsified-cache",
+            "class": "api",
+            "patternClass": "cache-scope-leak",
+            "sourceKind": "changelog",
+            "status": "falsified",
+            "falsifierOutcome": "refutes",
+            "hypothesis": "A shared cache key may leak one workspace response to another",
+            "falsifier": "Second dummy workspace receives its own response on the fixture"
+          }
+        ]
+      }
+    }
+  }
+}

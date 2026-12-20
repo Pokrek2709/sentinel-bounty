@@ -48,23 +48,24 @@ silently settled.
 | r358 | [evidence pack](docs/evidence-pack-r358.md) | What the selected path must produce before it may be called a finding: redacted request/response (pin recomputed), screenshot/video metadata+hash, dummy account/workspace map, reproduction steps, falsifier with control, timestamps, hash chain. `confirmed` without the pre-draft + receipt + blind-falsifier gate is refused. |
 | r359 | [capability curriculum](docs/capability-curriculum-r359.md) | What Sentinel can actually do per surface class, measured from fixtures, and how disclosed patterns become curriculum (hypothesis + falsifier, never payload). |
 
-### Measured metrics (round 364)
+### Measured metrics (round 365)
 
-- Detector recall **58/58** on the labeled corpus
-  (`node scripts/measure-recall.cjs`): Solidity 32, Go 14
-  (r364 synthetic fixtures, fixture-proven only), Rust 6,
+- Detector recall **70/70** on the labeled corpus
+  (`node scripts/measure-recall.cjs`): Solidity 32, Go 26
+  (r364 unsafe-pattern + r365 race synthetic fixtures,
+  fixture-proven only), Rust 6,
   tainted-dataflow 4, TypeScript async-race 2; 7 further labels
   have no detector and are counted apart, never as misses.
 - False positives **12** on the clean-code FP set (re-measured
-  r364: 118 files, 64 detectors, 7,552 invocations, 12 findings;
-  the Go detector skips Solidity files via its language gate).
-- Test suite **4,087** (4,082 pass / 0 fail / 5 skipped),
+  r365: 118 files, 65 detectors, 7,670 invocations, 12 findings;
+  the Go detectors skip Solidity files via their language gate).
+- Test suite **4,095** (4,090 pass / 0 fail / 5 skipped),
   docs cross-reference guard **8/8**.
 - Per-class capability is scored only from positive + negative
   fixtures with measured recall/FP. **Go is measured
-  fixture-proven since r364** (14+14 labeled fixtures, field
-  precision measured on Mattermost, field recall and the
-  goroutine-race class still open); **mobile remains an
+  fixture-proven since r364, race included since r365**
+  (26+26 labeled fixtures, field precision measured on
+  Mattermost, field recall still open); **mobile remains an
   unmeasured gap** — no mobile detector/fixture, it scores
   `null` with named curriculum items, not an invented number.
   A capability claim above hypothesis-only without fixtures
