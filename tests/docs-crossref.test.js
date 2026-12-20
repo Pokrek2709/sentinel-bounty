@@ -110,6 +110,7 @@ const NO_SKILL_ANCHOR = {
   'heat-map-selection-r357.md': 'round-357 heat-map-selection doc; behavior described in the doc itself, no SKILL.md paragraph yet',
   'evidence-pack-r358.md': 'round-358 evidence-pack doc; behavior described in the doc itself, no SKILL.md paragraph yet',
   'capability-curriculum-r359.md': 'round-359 capability-curriculum doc; behavior described in the doc itself and the repo README, no SKILL.md paragraph yet',
+  'hostinger-recon-r363.md': 'round-363 recon doc; no SKILL.md paragraph describes the round',
   'mattermost-pipeline-r360.md': 'round-360 pipeline field-test doc; no SKILL.md paragraph describes the round',
   'gap-closure-r361.md': 'round-361 gap-closure doc; behavior described in the doc itself, no SKILL.md paragraph yet',
 };
