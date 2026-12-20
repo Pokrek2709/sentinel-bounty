@@ -117,6 +117,7 @@ const NO_SKILL_ANCHOR = {
   'api-fixture-r367.md': 'round-367 API fixture/detector doc; behavior described in the doc itself and the detector header, no SKILL.md paragraph yet',
   'npm-fixture-r368.md': 'round-368 npm fixture/detector doc; behavior described in the doc itself and the detector header, no SKILL.md paragraph yet',
   'npm-field-recall-r369.md': 'round-369 npm field-recall doc; behavior described in the doc itself and the detector header, no SKILL.md paragraph yet',
+  'go-field-recall-r370.md': 'round-370 Go field-recall doc; behavior described in the doc itself and the detector headers, no SKILL.md paragraph yet',
   'mattermost-pipeline-r360.md': 'round-360 pipeline field-test doc; no SKILL.md paragraph describes the round',
   'gap-closure-r361.md': 'round-361 gap-closure doc; behavior described in the doc itself, no SKILL.md paragraph yet',
 };

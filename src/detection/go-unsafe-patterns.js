@@ -1,4 +1,12 @@
 // First Go detector (round 364): go-unsafe-patterns.
+// Field recall measured r370 on 14 real advisory excerpts
+// (corpus/go-field, 2 per pattern): baseline 6/14 for this
+// detector's patterns within 6/18 overall, 10/14 after
+// in-pattern fixes (GORM Where/Raw SQL sink, web.Params/gin
+// taint sources, WriteString hand-built HTML + escape
+// suppression, InsecureSkipVerify assignment form), patched
+// FP 0/8 for these patterns; SSRF 0/2 (URL taint crosses
+// functions in both cases) stays the named field gap.
 //
 // Why it exists, measured: the r359 curriculum left the `go`
 // surface class unmeasured (no Go detector, fixture, or corpus
@@ -163,7 +171,7 @@ function blankComments(text) {
   return out.join('');
 }
 
-const TAINT_SOURCE = /(?:\.FormValue\s*\(|\.FormFile\s*\(|\.URL\.Query\s*\(|\.URL\.Path\b|\.Header\.Get\s*\(|mux\.Vars\s*\(|\.PathValue\s*\(|os\.Args\b)/;
+const TAINT_SOURCE = /(?:\.FormValue\s*\(|\.FormFile\s*\(|\.URL\.Query\s*\(|\.URL\.Path\b|\.Header\.Get\s*\(|mux\.Vars\s*\(|\.PathValue\s*\(|os\.Args\b|web\.Params\s*\(|\.Param\s*\(|(?:c|ctx|context)\.(?:Query|PostForm|GetHeader)\s*\()/;
 const IDENT = /[A-Za-z_][A-Za-z0-9_]*/g;
 
 function identifiersIn(expr) {
@@ -344,7 +352,7 @@ function findingIdFor(patternId, line, column, match) {
   return `${DETECTOR_NAME}-${digest.slice(0, 16)}`;
 }
 
-const SQL_SINKS = /\b(?:Query|QueryContext|QueryRow|QueryRowContext|Exec|ExecContext|Prepare|PrepareContext)\s*\(/g;
+const SQL_SINKS = /\b(?:Query|QueryContext|QueryRow|QueryRowContext|Exec|ExecContext|Prepare|PrepareContext|Where|Raw)\s*\(/g;
 const PATH_SINKS = /\b(?:os\.ReadFile|os\.Open|os\.OpenFile|os\.Create|os\.WriteFile|os\.Remove|ioutil\.ReadFile|ioutil\.WriteFile)\s*\(/g;
 const SSRF_SINKS = /\bhttp\.(?:Get|Post|Head|PostForm)\s*\(/g;
 const NEW_REQUEST = /\bhttp\.NewRequest(?:WithContext)?\s*\(/g;
@@ -468,13 +476,47 @@ function scanRecord(record, tool) {
   }
 
   // go-xss-template
+  // Variables assigned from an HTML escape call, and variables
+  // built only from literals + escaped variables (beego fix
+  // shape, r370): template.HTML over those is the patched form.
+  const escapedVars = new Set();
+  for (const { name, expr } of assignmentsIn(text)) {
+    if (/(?:HTMLEscapeString|EscapeString)\s*\(/.test(expr)) escapedVars.add(name);
+  }
+  const builtFromEscaped = (name) => assignmentsIn(text).some(({ name: n, expr }) => {
+    if (n !== name) return false;
+    const ids = identifiersIn(expr).filter((id) => !['fmt', 'Sprintf'].includes(id));
+    return ids.length > 0 && ids.every((id) => escapedVars.has(id));
+  });
   for (const match of text.matchAll(/\btemplate\.HTML\s*\(/g)) {
     const open = match.index + match[0].length - 1;
     const parsed = callArgs(text, open);
     if (!parsed || parsed.args.length === 0) continue;
     const arg = parsed.args[0];
+    if (/(?:HTMLEscapeString|EscapeString)\s*\(/.test(arg)) continue;
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(arg.trim())
+        && (escapedVars.has(arg.trim()) || builtFromEscaped(arg.trim()))) continue;
     if (!isStringLiteral(arg) && identifiersIn(arg).length > 0) {
       addHit('go-xss-template', match.index, text.slice(match.index, parsed.end + 1));
+    }
+  }
+  // Hand-built HTML via WriteString: an HTML literal write
+  // followed by a bare dynamic write in the same function
+  // (Hugo wrapperClass shape, r370); an EscapeString write is
+  // the patched form and stays silent.
+  {
+    let htmlWriteFn = null;
+    for (const match of text.matchAll(/\.WriteString\s*\(/g)) {
+      const open = match.index + match[0].length - 1;
+      const parsed = callArgs(text, open);
+      if (!parsed || parsed.args.length === 0) continue;
+      const arg = parsed.args[0];
+      const fn = spans.find((sp) => match.index >= sp.start && match.index <= sp.end) || null;
+      if (isStringLiteral(arg) && /<[A-Za-z/!]/.test(arg)) { htmlWriteFn = fn; continue; }
+      if (htmlWriteFn !== null && fn === htmlWriteFn
+          && /^[A-Za-z_][A-Za-z0-9_.]*$/.test(arg.trim())) {
+        addHit('go-xss-template', match.index, text.slice(match.index, parsed.end + 1));
+      }
     }
   }
   for (const match of text.matchAll(/\bfmt\.Fprintf\s*\(/g)) {
@@ -490,7 +532,7 @@ function scanRecord(record, tool) {
   }
 
   // go-insecure-tls
-  for (const match of text.matchAll(/\bInsecureSkipVerify\s*:\s*true\b/g)) {
+  for (const match of text.matchAll(/\bInsecureSkipVerify\s*[:=](?!=)\s*true\b/g)) {
     addHit('go-insecure-tls', match.index, match[0]);
   }
 

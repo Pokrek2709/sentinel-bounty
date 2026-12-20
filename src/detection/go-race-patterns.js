@@ -1,4 +1,12 @@
 // Go goroutine race detector (round 365): go-race-patterns.
+// Field recall measured r370 on 4 real advisory excerpts
+// (corpus/go-field): baseline 0/4, 1/4 after errgroup
+// .Go(func(){}) literals + loop fan-out count as goroutine
+// spans for map writes (Gotenberg); slot/chanclose/waitgroup
+// had no quotable published advisory case (field-unmeasured),
+// counter TOCTOU-under-mutex, API-contract map sharing and
+// loop-var address capture without a goroutine stay named
+// out-of-shape misses.
 //
 // Why it exists, measured: r364 declared goroutine shared-state
 // race unmeasured (no fixture, no detector). On the r365
@@ -153,7 +161,7 @@ function functionSpans(text) {
 // `go func(params) { body }` literal spans with parameter names.
 function goFuncSpans(text) {
   const spans = [];
-  const re = /\bgo\s+func\s*\(([^)]*)\)\s*(?:\([^)]*\)\s*)?\{/g;
+  const re = /(?:\bgo\s+func|\.Go\s*\(\s*func)\s*\(([^)]*)\)\s*(?:\([^)]*\)\s*|[A-Za-z_][A-Za-z0-9_.]*\s+)?\{/g;
   let match;
   while ((match = re.exec(text)) !== null) {
     const brace = match.index + match[0].length - 1;
@@ -164,7 +172,7 @@ function goFuncSpans(text) {
       const name = part.trim().split(/\s+/)[0];
       if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) params.add(name);
     }
-    spans.push({ ...span, params, declIndex: match.index });
+    spans.push({ ...span, params, declIndex: match.index, errgroup: match[0].startsWith('.') });
   }
   return spans;
 }
@@ -297,6 +305,18 @@ function scanRecord(record, tool) {
         for (const a of text.matchAll(otherAccess)) {
           if (a.index < goFn.start || a.index > goFn.end) { elsewhere = true; break; }
         }
+        // Fan-out: the goroutine literal is launched from a
+        // loop (errgroup downloadFrom shape, r370), so copies
+        // of it write the same map concurrently with each other
+        // even when no access exists outside the literal.
+        if (!elsewhere) {
+          for (const lm of text.matchAll(/\bfor\b[^\n{]*\{/g)) {
+            const span = braceSpan(text, lm.index + lm[0].length - 1);
+            if (span && goFn.declIndex >= span.start && goFn.declIndex <= span.end) {
+              elsewhere = true; break;
+            }
+          }
+        }
         if (!elsewhere) continue;
       }
       addHit(decl.kind === 'map' ? 'go-race-map' : 'go-race-counter',
@@ -316,6 +336,7 @@ function scanRecord(record, tool) {
     const loopSpan = braceSpan(text, brace);
     if (!loopSpan) continue;
     for (const goFn of goFns) {
+      if (goFn.errgroup) continue;
       if (goFn.declIndex < loopSpan.start || goFn.declIndex > loopSpan.end) continue;
       const beforeGo = text.slice(loopSpan.start, goFn.declIndex);
       const body = text.slice(goFn.start, goFn.end);

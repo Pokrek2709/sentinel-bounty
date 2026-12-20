@@ -48,7 +48,7 @@ silently settled.
 | r358 | [evidence pack](docs/evidence-pack-r358.md) | What the selected path must produce before it may be called a finding: redacted request/response (pin recomputed), screenshot/video metadata+hash, dummy account/workspace map, reproduction steps, falsifier with control, timestamps, hash chain. `confirmed` without the pre-draft + receipt + blind-falsifier gate is refused. |
 | r359 | [capability curriculum](docs/capability-curriculum-r359.md) | What Sentinel can actually do per surface class, measured from fixtures, and how disclosed patterns become curriculum (hypothesis + falsifier, never payload). |
 
-### Measured metrics (round 369)
+### Measured metrics (round 370)
 
 - Detector recall **138/138** on the labeled corpus
   (`node scripts/measure-recall.cjs`): Solidity 32, Go 26
@@ -64,11 +64,18 @@ silently settled.
   0/14, fixture 24/24 + 0/24 unchanged; files-field leak and
   exports bypass had no quotable published case, field recall
   still unmeasured there).
+- Go field recall **11/18** on real advisory excerpts (r370,
+  corpus/go-field: 2 cases per pattern for 7 patterns, 1 each
+  race-counter/loopvar, baseline 6/18 before in-pattern fixes,
+  patched-excerpt FP 0/12, fixtures 14/14 + 0/14 and 12/12 +
+  0/12 unchanged; race slot/chanclose/waitgroup had no quotable
+  published case, field recall still unmeasured there; SSRF
+  0/2 cross-function URL taint is the named gap).
 - False positives **12** on the clean-code FP set (re-measured
-  r369: 118 files, 68 detectors, 8,024 invocations, 12 findings;
+  r370: 118 files, 68 detectors, 8,024 invocations, 12 findings;
   the Go/mobile/api/npm detectors skip Solidity files via their
   language gates).
-- Test suite **4,126** (4,121 pass / 0 fail / 5 skipped),
+- Test suite **4,130** (4,125 pass / 0 fail / 5 skipped),
   docs cross-reference guard **8/8**.
 - Per-class capability is scored only from positive + negative
   fixtures with measured recall/FP. **Go is measured
