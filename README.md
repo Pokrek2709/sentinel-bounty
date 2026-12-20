@@ -48,14 +48,15 @@ silently settled.
 | r358 | [evidence pack](docs/evidence-pack-r358.md) | What the selected path must produce before it may be called a finding: redacted request/response (pin recomputed), screenshot/video metadata+hash, dummy account/workspace map, reproduction steps, falsifier with control, timestamps, hash chain. `confirmed` without the pre-draft + receipt + blind-falsifier gate is refused. |
 | r359 | [capability curriculum](docs/capability-curriculum-r359.md) | What Sentinel can actually do per surface class, measured from fixtures, and how disclosed patterns become curriculum (hypothesis + falsifier, never payload). |
 
-### Measured metrics (round 370)
+### Measured metrics (round 375)
 
-- Detector recall **144/144** on the labeled corpus
-  (`node scripts/measure-recall.cjs`): Solidity 32, Go 26
-  (r364 unsafe-pattern + r365 race synthetic fixtures,
-  fixture-proven only), api 24 (r367 synthetic fixtures),
-  npm 24 (r368 synthetic fixtures),
-  mobile 20 (r366 synthetic fixtures), Rust 6,
+- Detector recall **154/154** on the labeled corpus
+  (`node scripts/measure-recall.cjs`): Solidity 32, Go 32
+  (r364 unsafe-pattern + r365 race + r373 cross-function
+  SSRF synthetic fixtures, fixture-proven only), api 24
+  (r367 synthetic fixtures), npm 24 (r368 synthetic
+  fixtures), mobile 30 (r366 fixtures + r375 five-subshape
+  fixtures), Rust 6,
   tainted-dataflow 4, TypeScript async-race 2; 7 further labels
   have no detector and are counted apart, never as misses.
 - npm field recall **15/20** on real advisory excerpts (r369,
@@ -77,7 +78,11 @@ silently settled.
   14/21 with patched-excerpt FP 2/18 before in-pattern fixes,
   patched FP 0/18 and fixture 20/20 + 0/20 unchanged after;
   NewsBreak data:-URL deep link is the remaining guard-quality
-  miss, five subshapes named field-unmeasured in the doc).
+  miss; the five subshapes named field-unmeasured there —
+  implicit exported, onReceivedSslError proceed, strings.xml/
+  meta-data secrets, LAContext biometric,
+  NSAllowsArbitraryLoadsInWebContent — are fixture-proven
+  since r375, 10/10 + 0/10, field recall still unmeasured).
 - Api field recall **20/23** on real advisory excerpts
   (r372, corpus/api-field: 2 cases per pattern for 11/12
   patterns, pagination 1 case, baseline 8/23 with
@@ -87,18 +92,19 @@ silently settled.
   credentials, and mcp-searxng stack-via-MCP-logging are the
   remaining out-of-shape misses).
 - False positives **12** on the clean-code FP set (re-measured
-  r372: 118 files, 68 detectors, 8,024 invocations, 12 findings;
+  r375: 118 files, 68 detectors, 8,024 invocations, 12 findings;
   the Go/mobile/api/npm detectors skip Solidity files via their
   language gates).
-- Test suite **4,140** (4,135 pass / 0 fail / 5 skipped),
+- Test suite **4,151** (4,146 pass / 0 fail / 5 skipped),
   docs cross-reference guard **8/8**.
 - Per-class capability is scored only from positive + negative
   fixtures with measured recall/FP. **Go is measured
   fixture-proven since r364, race included since r365**
   (26+26 labeled fixtures, field precision measured on
   Mattermost, field recall still open); **mobile is measured
-  fixture-proven since r366** (20+20 labeled fixtures, Keeper
-  iOS sweep lead below gate, field recall 20/21 r371,
+  fixture-proven since r366** (20+20 labeled fixtures plus
+  r375 five-subshape 10+10, Keeper iOS sweep leads below
+  gate, field recall 20/21 r371,
   device/runtime confirmation still open); **api is measured fixture-proven
   since r367** (24+24 labeled Express/FastAPI/Flask fixtures,
   Keeper client sweep 0 leads, field recall 20/23 r372,

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic fixture r375: receiver with intent-filter, no
+     android:exported (implicitly exported pre-Android 12),
+     no permission guard. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver android:name=".SyncReceiver">
+            <intent-filter>
+                <action android:name="fixture.action.SYNC_NOW" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

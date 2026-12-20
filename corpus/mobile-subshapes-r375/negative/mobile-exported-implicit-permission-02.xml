@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Safe: intent-filter, no exported attr, but guarded by a
+     signature-level permission. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission android:name="fixture.permission.SYNC"
+        android:protectionLevel="signature" />
+    <application>
+        <receiver android:name=".SyncReceiver"
+            android:permission="fixture.permission.SYNC">
+            <intent-filter>
+                <action android:name="fixture.action.SYNC_NOW" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

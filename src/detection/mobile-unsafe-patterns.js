@@ -21,35 +21,52 @@
 // Android/iOS toolchain or parser):
 //   mobile-hardcoded-secret    secret/password/api-key named
 //                              binding assigned a string
-//                              literal (CWE-798)
+//                              literal; r375: secret-named
+//                              strings.xml entry or manifest
+//                              meta-data value (CWE-798)
 //   mobile-plaintext-storage   token/password/seed stored via
 //                              SharedPreferences.putString or
 //                              UserDefaults.set, with no
 //                              EncryptedSharedPreferences in
 //                              file (CWE-922)
 //   mobile-exported-component  manifest activity/receiver/
-//                              provider/service exported=true
-//                              with no android:permission on
-//                              the component (CWE-926)
+//                              provider/service exported=true,
+//                              or (r375) an intent-filter with
+//                              no android:exported at all
+//                              (implicitly exported), with no
+//                              android:permission on the
+//                              component; MAIN/LAUNCHER entry
+//                              points are intended-exported
+//                              and stay silent (CWE-926)
 //   mobile-webview-bridge      JavaScript enabled together
 //                              with addJavascriptInterface or
 //                              file-access flags (CWE-749)
 //   mobile-cleartext-traffic   usesCleartextTraffic=true,
 //                              cleartextTrafficPermitted=true,
-//                              or NSAllowsArbitraryLoads
+//                              NSAllowsArbitraryLoads, or
+//                              (r375) NSAllowsArbitraryLoads
+//                              InWebContent; a specific ATS
+//                              exception domain stays silent
 //                              (CWE-319)
 //   mobile-tls-trust-all       empty checkServerTrusted,
 //                              HostnameVerifier returning true,
-//                              or URLSession challenge accepted
+//                              URLSession challenge accepted
 //                              via URLCredential(trust:) with
-//                              no SecTrustEvaluate in file
+//                              no SecTrustEvaluate in file, or
+//                              (r375) WebView onReceivedSslError
+//                              calling handler.proceed()
+//                              (cancel() stays silent)
 //                              (CWE-295)
 //   mobile-weak-crypto        Cipher ECB/DES, MD5 digest
 //                              (CWE-327)
 //   mobile-biometric-no-crypto BiometricPrompt.authenticate
-//                              without a CryptoObject, so the
-//                              gate is not bound to a key
-//                              operation (CWE-287)
+//                              without a CryptoObject, or
+//                              (r375) iOS LAContext
+//                              .evaluatePolicy event-bound
+//                              gate with no SecAccessControl /
+//                              evaluateAccessControl binding in
+//                              file, so the gate is not bound
+//                              to a key operation (CWE-287)
 //   mobile-deeplink-unvalidated intent.data / onOpenURL URL
 //                              reaching loadUrl/startActivity/
 //                              UIApplication.open with no
@@ -71,11 +88,21 @@
 // trusted-origin check guards the load. Remaining field
 // miss: NewsBreak data: URL treated as trusted despite a
 // host/scheme check being present (guard quality, out of
-// shape). Subshapes with no quotable field case this round:
+// shape). Subshapes with no quotable field case that round:
 // implicit exported (intent-filter, no exported attr),
 // onReceivedSslError handler.proceed(), strings.xml /
 // manifest meta-data hardcoded secrets, LAContext iOS
 // biometric, NSAllowsArbitraryLoadsInWebContent.
+//
+// Subshape fixtures (round 375, corpus/mobile-subshapes-
+// r375/): those five r371 field-unmeasured subshapes now
+// have labeled fixtures, 2 positive + 2 negative each
+// (10+10); baseline detector r371 measured 0/10 recall,
+// 0/10 FP on them before this round's extension, after:
+// 10/10 recall, 0/10 FP, with r366 fixture 20/20 + 0/20
+// and r371 field 20/21 + patched FP 0/18 unchanged.
+// Fixture-proven only: field recall for the five subshapes
+// stays unmeasured (still no quotable field case).
 //
 // Declared unmeasured (no fixture, not claimed): guards or
 // config in another file (network security config XML,
@@ -88,8 +115,9 @@
 // EncryptedSharedPreferences in the file suppresses the
 // SharedPreferences rule, any SecTrustEvaluate suppresses
 // the Swift TLS rule, any scheme/host validation token
-// suppresses the deep-link rule, even if the guard covers
-// something else. That trades recall for precision. A match
+// suppresses the deep-link rule, any SecAccessControl /
+// evaluateAccessControl in the file suppresses the
+// LAContext rule, even if the guard covers something else. That trades recall for precision. A match
 // proves the shape is present in operator-supplied local
 // text; reachability stays unproven, so confidence is
 // `potential`. Test files are scanned like any other text.
@@ -113,7 +141,7 @@ const DETECTOR_NAME = 'mobile-unsafe-patterns';
 
 const PATTERN_META = {
   'mobile-hardcoded-secret': {
-    label: 'hardcoded secret/password literal in mobile source',
+    label: 'hardcoded secret/password literal in mobile source, strings.xml, or manifest meta-data',
     vulnerability_type: 'use of hard-coded credentials', severity: 'high', cwe_id: 'CWE-798',
     impact: 'Anyone who extracts the app package recovers the embedded secret (keystore password, API secret) and can reuse it outside the app.',
     remediation: 'Load secrets at runtime from the Keychain/Keystore or a server-issued short-lived credential; never bake them into the binary.',
@@ -125,7 +153,7 @@ const PATTERN_META = {
     remediation: 'Use EncryptedSharedPreferences (Android) or the Keychain (iOS) for tokens and secrets.',
   },
   'mobile-exported-component': {
-    label: 'exported Android component without a permission guard',
+    label: 'exported (explicit or implicit via intent-filter) Android component without a permission guard',
     vulnerability_type: 'improper export of Android application components', severity: 'medium', cwe_id: 'CWE-926',
     impact: 'Any installed app can invoke the exported activity/receiver/provider, reaching functionality or data meant to stay inside the app.',
     remediation: 'Set android:exported="false", or guard the component with a signature-level android:permission.',
@@ -137,13 +165,13 @@ const PATTERN_META = {
     remediation: 'Disable JavaScript or file access, expose the smallest possible bridge, and pin navigation to first-party hosts.',
   },
   'mobile-cleartext-traffic': {
-    label: 'cleartext traffic allowed app-wide (usesCleartextTraffic / NSAllowsArbitraryLoads)',
+    label: 'cleartext traffic allowed app-wide or in web content (usesCleartextTraffic / NSAllowsArbitraryLoads / NSAllowsArbitraryLoadsInWebContent)',
     vulnerability_type: 'cleartext transmission of sensitive information', severity: 'medium', cwe_id: 'CWE-319',
     impact: 'Network traffic can be read or modified by a man-in-the-middle on any network the device joins.',
     remediation: 'Keep cleartext disabled / ATS enforced; scope any exception to a single domain in the network security config or ATS exception domains.',
   },
   'mobile-tls-trust-all': {
-    label: 'TLS certificate validation disabled (trust-all manager / hostname verifier / challenge accept)',
+    label: 'TLS certificate validation disabled (trust-all manager / hostname verifier / challenge accept / onReceivedSslError proceed)',
     vulnerability_type: 'improper certificate validation', severity: 'high', cwe_id: 'CWE-295',
     impact: 'Any certificate is accepted, so a man-in-the-middle can impersonate the server and read or alter supposedly-encrypted traffic.',
     remediation: 'Use platform default validation, optionally with certificate pinning; never accept a trust challenge unconditionally.',
@@ -155,10 +183,10 @@ const PATTERN_META = {
     remediation: 'Use AES-GCM for encryption and a salted slow KDF (PBKDF2/bcrypt/scrypt) for passwords.',
   },
   'mobile-biometric-no-crypto': {
-    label: 'biometric prompt not bound to a CryptoObject key operation',
+    label: 'biometric prompt not bound to a CryptoObject / access-control key operation',
     vulnerability_type: 'improper authentication (biometric gate not bound to key)', severity: 'medium', cwe_id: 'CWE-287',
     impact: 'The unlock decision is a plain callback: hooking or patching the success path bypasses biometrics without possessing the key.',
-    remediation: 'Pass a BiometricPrompt.CryptoObject wrapping a Keystore cipher so success is cryptographically bound to the key operation.',
+    remediation: 'Pass a BiometricPrompt.CryptoObject wrapping a Keystore cipher (Android) or evaluateAccessControl against a SecAccessControl with biometryCurrentSet (iOS) so success is cryptographically bound to the key operation.',
   },
   'mobile-deeplink-unvalidated': {
     label: 'deep-link URL used without scheme/host validation',
@@ -222,6 +250,36 @@ function enclosingFunction(text, index) {
 
 const SENSITIVE = '(?:token|password|passwd|secret|pin|seed|mnemonic|private[_-]?key|api[_-]?key|credential)';
 
+// r375: secret-named XML resource / meta-data name. The
+// sensitive word must be a delimited segment (api_secret,
+// fixture.client_secret), so "shipping_label" never matches
+// via "pin"; UI-copy suffixes (password_hint, token_message)
+// are prose, not secrets.
+const SENSITIVE_XML_NAME = /(?:^|[._-])(?:token|password|passwd|secret|pin|seed|mnemonic|private[_-]?key|api[_-]?key|credential)(?:[._-]|$)/i;
+const XML_COPY_SUFFIX = /(?:hint|message|label|title|text|description|expiry|expired|prompt)$/i;
+
+function isPlaceholderValue(value) {
+  return /^(?:example|changeme|placeholder|your[-_]|\$\{|<|@)/i.test(value);
+}
+
+// Balanced-brace body starting at the first '{' at/after
+// fromIndex (method-body approximation; braces inside string
+// literals can unbalance it, same honesty class as the rest
+// of this textual detector). Returns '' when no body found.
+function balancedBody(text, fromIndex) {
+  const open = text.indexOf('{', fromIndex);
+  if (open === -1) return '';
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === '{') depth += 1;
+    else if (text[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(open, i + 1);
+    }
+  }
+  return text.slice(open);
+}
+
 function scanRecord(record, tool) {
   if (!isNonEmptyString(record.content)) {
     throw new Error(`${DETECTOR_NAME}: record has no non-empty string "content" to scan.`);
@@ -247,6 +305,29 @@ function scanRecord(record, tool) {
     addHit('mobile-hardcoded-secret', m.index, `${m[1]} = "..."`);
   }
 
+  // r375 mobile-hardcoded-secret, XML forms: secret-named
+  // strings.xml entry or manifest meta-data literal value.
+  // Placeholders (${...} manifest placeholders, YOUR_...),
+  // @string/ references (the secret, if any, lives in the
+  // referenced file), and prose values with spaces stay
+  // silent. Evidence carries the name only, never the value.
+  for (const m of text.matchAll(/<string\s+[^>]*\bname\s*=\s*"([^"]+)"[^>]*>([^<]{8,})<\/string>/g)) {
+    const value = m[2].trim();
+    if (SENSITIVE_XML_NAME.test(m[1]) && !XML_COPY_SUFFIX.test(m[1])
+        && !/\s/.test(value) && !isPlaceholderValue(value)) {
+      addHit('mobile-hardcoded-secret', m.index, `<string name="${m[1]}">...</string>`);
+    }
+  }
+  for (const m of text.matchAll(/<meta-data\b[^>]*>/g)) {
+    const name = /android:name\s*=\s*"([^"]+)"/.exec(m[0]);
+    const value = /android:value\s*=\s*"([^"]+)"/.exec(m[0]);
+    if (name && value && SENSITIVE_XML_NAME.test(name[1])
+        && value[1].length >= 8 && !isPlaceholderValue(value[1])) {
+      addHit('mobile-hardcoded-secret', m.index,
+        `<meta-data android:name="${name[1]}" android:value="..." />`);
+    }
+  }
+
   // mobile-plaintext-storage.
   if (!/EncryptedSharedPreferences/.test(text)) {
     const putRe = new RegExp(
@@ -264,11 +345,28 @@ function scanRecord(record, tool) {
   }
 
   // mobile-exported-component: manifest component tags.
+  // Explicit exported=true, or (r375) implicit: an
+  // intent-filter child with no android:exported attribute
+  // at all (pre-Android-12 default exported=true; Android 12+
+  // refuses install without the attribute, so the shape in
+  // source is still the unguarded-export intent). Explicit
+  // exported=false, a permission guard, no intent-filter,
+  // and MAIN/LAUNCHER entry points (intended-exported) stay
+  // silent.
   const componentRe = /<(activity|activity-alias|receiver|provider|service)\b[^>]*>/g;
   for (const m of text.matchAll(componentRe)) {
-    if (/android:exported\s*=\s*"true"/.test(m[0])
-        && !/android:permission\s*=/.test(m[0])) {
+    if (/android:permission\s*=/.test(m[0])) continue;
+    if (/android:exported\s*=\s*"true"/.test(m[0])) {
       addHit('mobile-exported-component', m.index, m[0]);
+    } else if (!/android:exported\s*=/.test(m[0]) && !/\/>\s*$/.test(m[0])) {
+      const close = text.indexOf(`</${m[1]}>`, m.index + m[0].length);
+      const block = close === -1 ? '' : text.slice(m.index + m[0].length, close);
+      const isLauncher = /android\.intent\.action\.MAIN/.test(block)
+        && /android\.intent\.category\.LAUNCHER/.test(block);
+      if (/<intent-filter\b/.test(block) && !isLauncher) {
+        addHit('mobile-exported-component', m.index,
+          `${m[0]} (implicit exported via intent-filter)`);
+      }
     }
   }
 
@@ -292,6 +390,12 @@ function scanRecord(record, tool) {
     addHit('mobile-cleartext-traffic', m.index, m[0]);
   }
   for (const m of text.matchAll(/<key>NSAllowsArbitraryLoads<\/key>\s*<true\s*\/>/g)) {
+    addHit('mobile-cleartext-traffic', m.index, m[0]);
+  }
+  // r375: ATS bypass scoped to web content still lets any
+  // page in a WebView load cleartext; a specific
+  // NSExceptionDomains entry does not match either regex.
+  for (const m of text.matchAll(/<key>NSAllowsArbitraryLoadsInWebContent<\/key>\s*<true\s*\/>/g)) {
     addHit('mobile-cleartext-traffic', m.index, m[0]);
   }
 
@@ -324,6 +428,16 @@ function scanRecord(record, tool) {
     }
   }
 
+  // r375: WebView onReceivedSslError proceeding past the
+  // error (handler.proceed() inside that method's body);
+  // handler.cancel() and proceed() in other callbacks stay
+  // silent.
+  for (const m of text.matchAll(/\bonReceivedSslError\s*\(/g)) {
+    if (/\.proceed\s*\(/.test(balancedBody(text, m.index))) {
+      addHit('mobile-tls-trust-all', m.index, 'onReceivedSslError(...) { handler.proceed() }');
+    }
+  }
+
   // mobile-weak-crypto.
   for (const m of text.matchAll(/Cipher\.getInstance\s*\(\s*"([^"\n]*)"/g)) {
     // Bare "AES" is ECB by default (Google Play unsafe-mode
@@ -352,6 +466,18 @@ function scanRecord(record, tool) {
         && /BiometricPrompt|FingerprintManager|prompt|biometric/i.test(text)) {
       addHit('mobile-biometric-no-crypto', m.index,
         `authenticate(${args.trim().slice(0, 40)})`);
+    }
+  }
+
+  // r375: iOS LAContext.evaluatePolicy event-bound gate.
+  // Suppressed when the file carries a secure binding
+  // (SecAccessControl / evaluateAccessControl), the iOS
+  // analogue of the CryptoObject rule above; file-level
+  // approximation, same trade as the other guards.
+  if (!/SecAccessControl|evaluateAccessControl/.test(text)) {
+    for (const m of text.matchAll(/\.evaluatePolicy\s*\(/g)) {
+      addHit('mobile-biometric-no-crypto', m.index,
+        'LAContext.evaluatePolicy(...) without access-control binding');
     }
   }
 

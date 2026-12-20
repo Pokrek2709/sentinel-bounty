@@ -1,0 +1,108 @@
+{
+  "round": 375,
+  "note": "Synthetic labeled mobile subshape fixtures written for r375 (the five subshapes r371 named field-unmeasured: implicit exported via intent-filter without android:exported, WebView onReceivedSslError handler.proceed(), hardcoded secret in strings.xml / manifest meta-data, iOS LAContext.evaluatePolicy event-bound biometric without access-control/secure-enclave binding, NSAllowsArbitraryLoadsInWebContent). Canonical shapes, not copied target code; all secrets are fixture strings. Positives also in corpus/labels.json; negatives must stay silent under mobile-unsafe-patterns. Textual single-file detector: reachability, manifest merging, build variants, and runtime/device behaviour are not proven; field recall for these subshapes remains unmeasured (no quotable field case in r371).",
+  "positive": [
+    {
+      "file": "positive/mobile-exported-implicit-01.xml",
+      "pattern": "mobile-exported-component",
+      "shape": "implicit-exported-receiver"
+    },
+    {
+      "file": "positive/mobile-exported-implicit-02.xml",
+      "pattern": "mobile-exported-component",
+      "shape": "implicit-exported-deeplink-activity"
+    },
+    {
+      "file": "positive/mobile-sslerror-proceed-01.kt",
+      "pattern": "mobile-tls-trust-all",
+      "shape": "onreceivedsslerror-proceed-kotlin"
+    },
+    {
+      "file": "positive/mobile-sslerror-proceed-02.java",
+      "pattern": "mobile-tls-trust-all",
+      "shape": "onreceivedsslerror-proceed-java"
+    },
+    {
+      "file": "positive/mobile-secret-strings-01.xml",
+      "pattern": "mobile-hardcoded-secret",
+      "shape": "strings-xml-secret"
+    },
+    {
+      "file": "positive/mobile-secret-metadata-02.xml",
+      "pattern": "mobile-hardcoded-secret",
+      "shape": "manifest-metadata-secret"
+    },
+    {
+      "file": "positive/mobile-biometric-lacontext-01.swift",
+      "pattern": "mobile-biometric-no-crypto",
+      "shape": "lacontext-evaluatepolicy-biometrics"
+    },
+    {
+      "file": "positive/mobile-biometric-lacontext-02.swift",
+      "pattern": "mobile-biometric-no-crypto",
+      "shape": "lacontext-evaluatepolicy-deviceowner"
+    },
+    {
+      "file": "positive/mobile-cleartext-webcontent-01.plist",
+      "pattern": "mobile-cleartext-traffic",
+      "shape": "nsallowsarbitraryloadsinwebcontent"
+    },
+    {
+      "file": "positive/mobile-cleartext-webcontent-02.plist",
+      "pattern": "mobile-cleartext-traffic",
+      "shape": "webcontent-bypass-arbitrary-off"
+    }
+  ],
+  "negative": [
+    {
+      "file": "negative/mobile-exported-implicit-false-01.xml",
+      "pattern": "mobile-exported-component",
+      "shape": "exported-false-intent-filter"
+    },
+    {
+      "file": "negative/mobile-exported-implicit-permission-02.xml",
+      "pattern": "mobile-exported-component",
+      "shape": "permission-intent-filter-no-exported-attr"
+    },
+    {
+      "file": "negative/mobile-sslerror-cancel-01.kt",
+      "pattern": "mobile-tls-trust-all",
+      "shape": "onreceivedsslerror-cancel-kotlin"
+    },
+    {
+      "file": "negative/mobile-sslerror-cancel-02.java",
+      "pattern": "mobile-tls-trust-all",
+      "shape": "onreceivedsslerror-cancel-java"
+    },
+    {
+      "file": "negative/mobile-secret-strings-placeholder-01.xml",
+      "pattern": "mobile-hardcoded-secret",
+      "shape": "strings-nonsecret-placeholder"
+    },
+    {
+      "file": "negative/mobile-secret-metadata-placeholder-02.xml",
+      "pattern": "mobile-hardcoded-secret",
+      "shape": "metadata-manifest-placeholder"
+    },
+    {
+      "file": "negative/mobile-biometric-lacontext-accesscontrol-01.swift",
+      "pattern": "mobile-biometric-no-crypto",
+      "shape": "evaluateaccesscontrol-biometrycurrentset"
+    },
+    {
+      "file": "negative/mobile-biometric-lacontext-secured-02.swift",
+      "pattern": "mobile-biometric-no-crypto",
+      "shape": "evaluatepolicy-plus-enclave-access-control"
+    },
+    {
+      "file": "negative/mobile-cleartext-ats-exception-01.plist",
+      "pattern": "mobile-cleartext-traffic",
+      "shape": "ats-exception-domain-specific"
+    },
+    {
+      "file": "negative/mobile-cleartext-webcontent-off-02.plist",
+      "pattern": "mobile-cleartext-traffic",
+      "shape": "webcontent-off"
+    }
+  ]
+}
