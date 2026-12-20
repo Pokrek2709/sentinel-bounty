@@ -1,0 +1,200 @@
+{
+  "round": 368,
+  "note": "Synthetic labeled npm/package fixtures written for r368 (canonical shapes, not copied target code; all secrets are fixture strings, example.invalid hosts). Positives also in corpus/labels.json; negatives must stay silent under npm-unsafe-patterns. Textual single-file detector: guards/config in another file (.npmignore, publish config, registry scope mapping), tarball contents, and runtime behaviour are not proven.",
+  "positive": [
+    {
+      "file": "positive/npm-command-injection-01.js",
+      "pattern": "npm-command-injection"
+    },
+    {
+      "file": "positive/npm-command-injection-02.js",
+      "pattern": "npm-command-injection"
+    },
+    {
+      "file": "positive/npm-exports-bypass-01.json",
+      "pattern": "npm-exports-bypass"
+    },
+    {
+      "file": "positive/npm-exports-bypass-02.json",
+      "pattern": "npm-exports-bypass"
+    },
+    {
+      "file": "positive/npm-files-leak-01.json",
+      "pattern": "npm-files-field-leak"
+    },
+    {
+      "file": "positive/npm-files-leak-02.json",
+      "pattern": "npm-files-field-leak"
+    },
+    {
+      "file": "positive/npm-path-traversal-01.js",
+      "pattern": "npm-path-traversal"
+    },
+    {
+      "file": "positive/npm-path-traversal-02.js",
+      "pattern": "npm-path-traversal"
+    },
+    {
+      "file": "positive/npm-postinstall-01.json",
+      "pattern": "npm-postinstall-dangerous"
+    },
+    {
+      "file": "positive/npm-postinstall-02.json",
+      "pattern": "npm-postinstall-dangerous"
+    },
+    {
+      "file": "positive/npm-prototype-pollution-01.js",
+      "pattern": "npm-prototype-pollution"
+    },
+    {
+      "file": "positive/npm-prototype-pollution-02.js",
+      "pattern": "npm-prototype-pollution"
+    },
+    {
+      "file": "positive/npm-redos-01.js",
+      "pattern": "npm-redos"
+    },
+    {
+      "file": "positive/npm-redos-02.js",
+      "pattern": "npm-redos"
+    },
+    {
+      "file": "positive/npm-ssrf-01.js",
+      "pattern": "npm-ssrf"
+    },
+    {
+      "file": "positive/npm-ssrf-02.js",
+      "pattern": "npm-ssrf"
+    },
+    {
+      "file": "positive/npm-timing-compare-01.js",
+      "pattern": "npm-timing-unsafe-compare"
+    },
+    {
+      "file": "positive/npm-timing-compare-02.js",
+      "pattern": "npm-timing-unsafe-compare"
+    },
+    {
+      "file": "positive/npm-typosquat-01.json",
+      "pattern": "npm-typosquat-dependency-confusion"
+    },
+    {
+      "file": "positive/npm-typosquat-02.json",
+      "pattern": "npm-typosquat-dependency-confusion"
+    },
+    {
+      "file": "positive/npm-unsafe-deserialization-01.js",
+      "pattern": "npm-unsafe-deserialization"
+    },
+    {
+      "file": "positive/npm-unsafe-deserialization-02.js",
+      "pattern": "npm-unsafe-deserialization"
+    },
+    {
+      "file": "positive/npm-vm-eval-01.js",
+      "pattern": "npm-vm-eval-escape"
+    },
+    {
+      "file": "positive/npm-vm-eval-02.js",
+      "pattern": "npm-vm-eval-escape"
+    }
+  ],
+  "negative": [
+    {
+      "file": "negative/npm-command-execfile-01.js",
+      "pattern": "npm-command-injection"
+    },
+    {
+      "file": "negative/npm-command-execfile-02.js",
+      "pattern": "npm-command-injection"
+    },
+    {
+      "file": "negative/npm-deserialization-safe-01.js",
+      "pattern": "npm-unsafe-deserialization"
+    },
+    {
+      "file": "negative/npm-deserialization-safe-02.js",
+      "pattern": "npm-unsafe-deserialization"
+    },
+    {
+      "file": "negative/npm-exports-locked-01.json",
+      "pattern": "npm-exports-bypass"
+    },
+    {
+      "file": "negative/npm-exports-locked-02.json",
+      "pattern": "npm-exports-bypass"
+    },
+    {
+      "file": "negative/npm-files-allowlist-01.json",
+      "pattern": "npm-files-field-leak"
+    },
+    {
+      "file": "negative/npm-files-allowlist-02.json",
+      "pattern": "npm-files-field-leak"
+    },
+    {
+      "file": "negative/npm-path-traversal-contained-01.js",
+      "pattern": "npm-path-traversal"
+    },
+    {
+      "file": "negative/npm-path-traversal-contained-02.js",
+      "pattern": "npm-path-traversal"
+    },
+    {
+      "file": "negative/npm-postinstall-benign-02.json",
+      "pattern": "npm-postinstall-dangerous"
+    },
+    {
+      "file": "negative/npm-postinstall-none-01.json",
+      "pattern": "npm-postinstall-dangerous"
+    },
+    {
+      "file": "negative/npm-prototype-pollution-guard-01.js",
+      "pattern": "npm-prototype-pollution"
+    },
+    {
+      "file": "negative/npm-prototype-pollution-guard-02.js",
+      "pattern": "npm-prototype-pollution"
+    },
+    {
+      "file": "negative/npm-redos-linear-01.js",
+      "pattern": "npm-redos"
+    },
+    {
+      "file": "negative/npm-redos-linear-02.js",
+      "pattern": "npm-redos"
+    },
+    {
+      "file": "negative/npm-ssrf-allowlist-01.js",
+      "pattern": "npm-ssrf"
+    },
+    {
+      "file": "negative/npm-ssrf-fixed-host-02.js",
+      "pattern": "npm-ssrf"
+    },
+    {
+      "file": "negative/npm-timing-safe-01.js",
+      "pattern": "npm-timing-unsafe-compare"
+    },
+    {
+      "file": "negative/npm-timing-safe-02.js",
+      "pattern": "npm-timing-unsafe-compare"
+    },
+    {
+      "file": "negative/npm-typosquat-exact-02.json",
+      "pattern": "npm-typosquat-dependency-confusion"
+    },
+    {
+      "file": "negative/npm-typosquat-scoped-01.json",
+      "pattern": "npm-typosquat-dependency-confusion"
+    },
+    {
+      "file": "negative/npm-vm-none-01.js",
+      "pattern": "npm-vm-eval-escape"
+    },
+    {
+      "file": "negative/npm-vm-sandboxed-02.js",
+      "pattern": "npm-vm-eval-escape"
+    }
+  ]
+}

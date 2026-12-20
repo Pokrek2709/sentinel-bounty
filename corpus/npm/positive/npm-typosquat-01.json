@@ -1,0 +1,9 @@
+{
+  "name": "@acme/widget-kit",
+  "version": "1.0.0",
+  "main": "index.js",
+  "dependencies": {
+    "lodahs": "^4.17.21",
+    "expres": "^4.18.2"
+  }
+}

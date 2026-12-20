@@ -1,0 +1,9 @@
+{
+  "name": "@acme/widget-kit",
+  "version": "1.0.0",
+  "exports": {
+    ".": "./dist/index.js",
+    "./internal/*": "./internal/*",
+    "./package.json": "./package.json"
+  }
+}
