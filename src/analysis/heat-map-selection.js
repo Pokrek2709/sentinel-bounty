@@ -34,6 +34,7 @@
 // its own surface.
 
 const { scoreTarget } = require('./target-smell');
+const { normalizeProgramFacts } = require('./program-facts');
 
 const SURFACE_WEIGHTS = Object.freeze({
   dataSensitivity: 20,
@@ -280,16 +281,39 @@ function scoreHealth(program) {
 
 function buildHeatMapSelection(input) {
   if (!isPlainObject(input)) fail('input must be an object');
-  checkNoUnknownFields(input, 'input', ['program', 'smell', 'surfaces']);
+  checkNoUnknownFields(input, 'input', ['program', 'smell', 'surfaces', 'programFacts']);
   if (!isPlainObject(input.program)) fail('program must be an object');
   checkNoUnknownFields(input.program, 'program', [
     'name', 'capitalRequired', 'health', 'notes',
   ]);
   const name = checkString(input.program.name, 'program.name');
-  const capital = input.program.capitalRequired;
+  let capital = input.program.capitalRequired;
   if (capital !== undefined && capital !== true && capital !== false
     && capital !== 'unknown') {
     fail("program.capitalRequired must be true|false|'unknown'");
+  }
+  // r361 shared program facts (r351 router): capital / fee / AI
+  // policy / router mode / smell signals arrive once, in one
+  // record, instead of being re-typed per module — the r360
+  // Mattermost run answered needs-evidence for capital the router
+  // had already verified as none. Explicit module input that
+  // contradicts the record throws; it never silently wins.
+  const facts = input.programFacts === undefined
+    ? null : normalizeProgramFacts(input.programFacts, name);
+  const factsApplied = [];
+  if (facts) {
+    if (capital === undefined) {
+      capital = facts.capitalRequired;
+      factsApplied.push('capitalRequired');
+    } else if (capital !== facts.capitalRequired) {
+      fail('program.capitalRequired contradicts '
+        + 'programFacts.capitalRequired');
+    }
+    const healthAi = isPlainObject(input.program.health)
+      ? input.program.health.aiPolicy : undefined;
+    if (healthAi !== undefined && healthAi !== facts.aiPolicy) {
+      fail('program.health.aiPolicy contradicts programFacts.aiPolicy');
+    }
   }
   if (!Array.isArray(input.surfaces) || input.surfaces.length === 0) {
     fail('surfaces must be a non-empty array');
@@ -299,21 +323,43 @@ function buildHeatMapSelection(input) {
   // Omitting smell entirely = every smell signal unknown (confidence
   // 0), which blocks selection as needs-evidence below.
   let smell;
-  if (input.smell === undefined) {
+  const smellInput = input.smell === undefined && facts && facts.smell
+    ? facts.smell : input.smell;
+  if (input.smell !== undefined && facts && facts.smell
+      && JSON.stringify(input.smell) !== JSON.stringify(facts.smell)) {
+    fail('smell signals contradict programFacts.smell');
+  }
+  if (smellInput === undefined) {
     smell = scoreTarget({ name });
   } else {
-    if (!isPlainObject(input.smell)) fail('smell must be an object');
-    if (input.smell.name !== undefined && input.smell.name !== name) {
+    if (input.smell === undefined) factsApplied.push('smell');
+    if (!isPlainObject(smellInput)) fail('smell must be an object');
+    if (smellInput.name !== undefined
+        && String(smellInput.name).toLowerCase() !== name.toLowerCase()) {
       fail('smell.name contradicts program.name');
     }
     try {
-      smell = scoreTarget({ ...input.smell, name });
+      smell = scoreTarget({ ...smellInput, name });
     } catch (error) {
       fail(`smell signals invalid: ${error.message}`);
     }
   }
 
-  const health = scoreHealth(input.program);
+  const programForHealth = facts
+    && (input.program.health === undefined
+      || input.program.health.aiPolicy === undefined)
+    ? {
+      ...input.program,
+      health: {
+        ...(input.program.health || {}),
+        aiPolicy: facts.aiPolicy,
+      },
+    }
+    : input.program;
+  if (facts && programForHealth !== input.program) {
+    factsApplied.push('aiPolicy');
+  }
+  const health = scoreHealth(programForHealth);
   const aiPolicy = health.signals.find((s) => s.signal === 'aiPolicy');
 
   const surfaces = input.surfaces.map(scoreSurface);
@@ -338,27 +384,46 @@ function buildHeatMapSelection(input) {
   let verdict;
   let selected = null;
 
+  // AI unstated blocks hunting/submit, but when the shared record
+  // says the router already routed this program to source-audit,
+  // selecting the next *source-reading* path is exactly what r351
+  // allowed — the block is recorded on the gate, not re-asked as
+  // needs-evidence (r360 Mattermost). Without that router verdict,
+  // unstated stays needs-evidence, never read as allowed.
+  const sourceAuditOnly = Boolean(facts
+    && facts.routerMode === 'source-audit'
+    && aiPolicy.status === 'unknown');
   if (capital === true) {
     verdict = 'no-go';
     gates.push('capital required (funds / paid account / deposit / fee) — standing rule: skip, however hot the heat map');
   } else if (aiPolicy.level === 'prohibited') {
     verdict = 'no-go';
     gates.push('program prohibits AI/automated research — hard no-go, however hot the heat map');
+  } else if (facts && facts.routerMode === 'no-go') {
+    verdict = 'no-go';
+    gates.push(`router verdict no-go (${facts.routerBlockers.join(', ') || 'hard blocker'}) — shared program facts, heat does not override r351`);
   } else if (capital === undefined || capital === 'unknown') {
     verdict = 'needs-evidence';
     gates.push('capitalRequired unknown — never read as free; verify fee/deposit/paid-account on the official page first');
-  } else if (aiPolicy.status === 'unknown') {
+  } else if (facts && facts.routerMode === 'recon-only') {
+    verdict = 'needs-evidence';
+    gates.push('router verdict recon-only — verify scope/conditions verbatim (r351) before selecting a path');
+  } else if (aiPolicy.status === 'unknown' && !sourceAuditOnly) {
     verdict = 'needs-evidence';
     gates.push('aiPolicy unstated — never read as allowed; verify the AI rule verbatim first');
   } else if (smell.confidence < 0.35) {
     verdict = 'needs-evidence';
     gates.push(`smell confidence ${smell.confidence.toFixed(2)} < 0.35 — insufficient data, unknown smell signals are not zero smell`);
+  } else if (smell.verdict === 'skip') {
+    // A computed smell-skip is a decided rejection: unknown
+    // program-health signals cannot un-skip it, so it outranks
+    // the health-confidence needs-evidence below (r361; before,
+    // Mattermost r360 hid its skip behind needs-evidence).
+    verdict = 'program-skip';
+    gates.push(`smell verdict skip (${smell.verdictReason}) — heat does not override a skipped program`);
   } else if (health.confidence < MIN_HEALTH_CONFIDENCE) {
     verdict = 'needs-evidence';
     gates.push(`program-health confidence ${health.confidence.toFixed(2)} < ${MIN_HEALTH_CONFIDENCE} — unknown health signals (${health.unknownSignals.join(', ')}) are not healthy-by-default`);
-  } else if (smell.verdict === 'skip') {
-    verdict = 'program-skip';
-    gates.push(`smell verdict skip (${smell.verdictReason}) — heat does not override a skipped program`);
   } else if (health.score < MIN_HEALTH_SCORE) {
     verdict = 'program-skip';
     gates.push(`program health ${health.score} < ${MIN_HEALTH_SCORE} — triage/scope/chaining/payout too poor to spend the hour here`);
@@ -397,6 +462,11 @@ function buildHeatMapSelection(input) {
       severity: null,
       touchAllowed: false,
     };
+    if (sourceAuditOnly) {
+      gates.push('aiPolicy unstated + router source-audit: selected path is local source reading only — hunting and submit stay blocked until the AI rule is verified (r351)');
+      selected.nextCheck = 'source-audit only (AI rule unstated): '
+        + selected.nextCheck;
+    }
     if (selected.tie) {
       gates.push(`tie with '${runnerUp.id}' on heat+confidence — broken deterministically by id, operator should re-check both falsifiers before spending the hour`);
     }
@@ -452,6 +522,11 @@ function buildHeatMapSelection(input) {
     program: name,
     verdict,
     gates,
+    // Shared-facts provenance: which gate facts came from the
+    // r351 record instead of being re-typed here (r361).
+    programFacts: facts
+      ? { ...facts, smell: facts.smell ? 'signals-carried' : null, applied: factsApplied }
+      : null,
     smell: {
       score: smell.score,
       scoreCeiling: smell.scoreCeiling,

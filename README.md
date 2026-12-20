@@ -43,22 +43,21 @@ silently settled.
 | r353 | [feature-flow graph + sibling matrix](docs/feature-flow-graph-r353.md) | How one feature flows (actor → input → state → output → authorization → side-effect) on each web/mobile/api/extension/sdk/contract sibling; guard/state-scope/reflection differences become hypotheses with a next check, never findings. |
 | r354 | [hypothesis notebook](docs/hypothesis-notebook-r354.md) | Where unproven candidates and target memory persist append-only; a real change (patch/feature/scope/deployment/dependency) touching an entry's reopen condition triggers reaudit — a re-sweep alone never does. |
 | r355 | [historical surface mining](docs/historical-surface-mining-r355.md) | What pinned local history (changelog/advisory/docs/package artifacts, pin + sha256 verified) says may still be alive: guard removals, legacy endpoints, unpatched siblings. |
-| r356 | [bundle/JS/API artifact miner](docs/bundle-artifact-miner-r356.md) | What pinned passive artifacts (JS bundle/HTML/JSON config/OpenAPI/GraphQL/source map) name: routes, parameters, roles, feature flags, operations, API bases. Secret-like values are hash-only, never printed. |
-| r357 | [heat-map + one-path selection](docs/heat-map-selection-r357.md) | Which one path gets the next hour: smell score (computed, never caller-supplied) + program health + per-surface heat map → one selected path with hypothesis/falsifier, or an explicit no-go/needs-evidence/program-skip verdict. Unknown signals lower confidence and cap eligibility; they are never read as zero, free, or allowed. |
+| r356 | [bundle/JS/API artifact miner](docs/bundle-artifact-miner-r356.md) | What pinned passive artifacts (JS bundle/HTML/JSON config/OpenAPI/GraphQL/source map) name: routes, parameters, roles, feature flags, operations, API bases. Secret-like values are hash-only, never printed. r361: `--dir <tree> --pin-ref <commit>` inventories a local clone itself (bounds fail-closed, TS/TSX source patterns). |
+| r357 | [heat-map + one-path selection](docs/heat-map-selection-r357.md) | Which one path gets the next hour: smell score (computed, never caller-supplied) + program health + per-surface heat map → one selected path with hypothesis/falsifier, or an explicit no-go/needs-evidence/program-skip verdict. Unknown signals lower confidence and cap eligibility; they are never read as zero, free, or allowed. r361: shared program-facts record from the r351 router (`--router-input`), so verified capital/fee/AI facts are not re-asked. |
 | r358 | [evidence pack](docs/evidence-pack-r358.md) | What the selected path must produce before it may be called a finding: redacted request/response (pin recomputed), screenshot/video metadata+hash, dummy account/workspace map, reproduction steps, falsifier with control, timestamps, hash chain. `confirmed` without the pre-draft + receipt + blind-falsifier gate is refused. |
 | r359 | [capability curriculum](docs/capability-curriculum-r359.md) | What Sentinel can actually do per surface class, measured from fixtures, and how disclosed patterns become curriculum (hypothesis + falsifier, never payload). |
 
-### Measured metrics (round 359)
+### Measured metrics (round 361)
 
 - Detector recall **44/44** on the labeled corpus
   (`node scripts/measure-recall.cjs`): Solidity 32, Rust 6,
   tainted-dataflow 4, TypeScript async-race 2; 7 further labels
   have no detector and are counted apart, never as misses.
-- False positives **12** on the clean-code FP set (baseline
-  carried from r358; detectors untouched in r351–r359, and the
-  fetched clean-code trees are not part of this repo, so the FP
-  sweep is not re-run from a fresh clone).
-- Test suite **4,055** (4,050 pass / 0 fail / 5 skipped),
+- False positives **12** on the clean-code FP set (re-measured
+  r361: 118 files, 63 detectors, 7,434 invocations, 12 findings;
+  detectors untouched).
+- Test suite **4,070** (4,065 pass / 0 fail / 5 skipped),
   docs cross-reference guard **8/8**.
 - Per-class capability is scored only from positive + negative
   fixtures with measured recall/FP. **Go and mobile are
@@ -81,7 +80,8 @@ node scripts/feature-flow-graph.cjs --input flow.json
 node scripts/hypothesis-notebook.cjs --input notebook.json
 node scripts/historical-surface-mining.cjs --input mining.json
 node scripts/bundle-artifact-miner.cjs --input mining.json
-node scripts/heat-map-selection.cjs --input heatmap.json
+node scripts/bundle-artifact-miner.cjs --dir <local-tree> --pin-ref <commit> [--scope in] [--exclude-tests]
+node scripts/heat-map-selection.cjs --input heatmap.json [--router-input router.json]
 node scripts/evidence-pack.cjs --input pack.json
 node scripts/capability-curriculum.cjs --input curriculum.json
 node scripts/measure-recall.cjs

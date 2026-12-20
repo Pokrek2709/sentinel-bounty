@@ -11,6 +11,9 @@ require('./freeze-gate.cjs').freezeGate('heat-map-selection.cjs'); // r324 emerg
 //
 //   node scripts/heat-map-selection.cjs --input heatmap.json
 //        [--case <name>]
+//        [--router-input <router.json>] [--program-facts <facts.json>]
+//   (r361: shared program facts from the r351 router, so capital/
+//   fee/AI facts verified there are not re-asked here)
 //
 // Input is one selection object, or { cases: { <name>: { input } } }
 // with --case selecting one (the r357 fixture shape).
@@ -21,6 +24,9 @@ const fs = require('node:fs');
 const {
   buildHeatMapSelection,
 } = require('../src/analysis/heat-map-selection');
+const {
+  buildProgramFacts,
+} = require('../src/analysis/target-condition-router');
 
 function parseArgs(argv) {
   const args = {};
@@ -52,7 +58,24 @@ function main() {
         'usage: --input <heatmap.json> [--case <name>]\n');
       process.exitCode = 2; return;
     }
-    const result = buildHeatMapSelection(loadInput(args.input, args.case));
+    const input = loadInput(args.input, args.case);
+    if (args['router-input'] && args['program-facts']) {
+      throw new Error(
+        '--router-input and --program-facts are mutually exclusive');
+    }
+    if (args['router-input']) {
+      const routerInput = JSON.parse(
+        fs.readFileSync(args['router-input'], 'utf8'));
+      input.programFacts = buildProgramFacts(routerInput,
+        { smell: input.smell });
+      delete input.smell;
+    } else if (args['program-facts']) {
+      const facts = JSON.parse(
+        fs.readFileSync(args['program-facts'], 'utf8'));
+      // Accept a bare facts record or a router output carrying one.
+      input.programFacts = facts.programFacts || facts;
+    }
+    const result = buildHeatMapSelection(input);
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     process.exitCode = result.selected ? 0 : 1;
   } catch (error) {

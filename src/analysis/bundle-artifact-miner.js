@@ -26,8 +26,19 @@ const crypto = require('node:crypto');
 
 const ARTIFACT_KINDS = Object.freeze([
   'js-bundle', 'html', 'json-config', 'openapi', 'graphql-schema',
+  'source-map', 'source-file',
+]);
+// Kinds a caller-supplied bundle is expected to cover by default.
+// A local directory inventory (r361) declares its own expectation
+// (source files), so missing-kind accounting stays honest per
+// acquisition mode instead of penalizing a source tree for lacking
+// a source map.
+const DEFAULT_EXPECTED_KINDS = Object.freeze([
+  'js-bundle', 'html', 'json-config', 'openapi', 'graphql-schema',
   'source-map',
 ]);
+const MAX_PROVENANCE_IDS = 25;
+const MAX_DETAIL_CONTEXTS = 25;
 const CATEGORIES = Object.freeze([
   'route', 'parameter', 'role', 'feature-flag', 'graphql',
   'websocket', 'api-base', 'secret-like',
@@ -318,6 +329,7 @@ function extractFromArtifact(artifact, add) {
   };
 
   const addAbsoluteUrl = (raw) => {
+    if (raw.includes('${')) return; // template hole, not a real origin
     const clean = sanitizeUrl(raw);
     if (!clean) return;
     const base = apiBaseOf(raw);
@@ -466,10 +478,73 @@ function extractFromArtifact(artifact, add) {
     if (/^https?:\/\//i.test(m[1])) {
       const base = apiBaseOf(m[1]) || sanitizeUrl(m[1]);
       if (base) add('api-base', base, { relative: false }, `api-base:${base}`);
-    } else if (m[1].startsWith('/')) {
+    } else if (m[1].startsWith('/') && m[1].length > 1) {
       const { path } = normalizePath(m[1]);
       add('api-base', path, { relative: true }, `api-base:${path}`);
     }
+  }
+
+  // --- TypeScript/TSX source patterns (r361) ----------------------
+  // A source tree names surface differently from a bundle: routes
+  // hang off a route-builder call, permissions are constants, role
+  // names are string literals, flags are read through a selector,
+  // and WebSocket events are an enum. The r360 Mattermost webapp
+  // (4,518 TS/TSX) used all five; the bundle patterns above saw
+  // almost none of it.
+  const addBuilderRoute = (builder, suffix) => {
+    const { path, queryParams } = normalizePath(suffix);
+    if (!looksLikeRoute(path)) return;
+    const value = `${builder}()${path}`;
+    const params = [...pathParamsOf(path), ...queryParams];
+    add('route', value, {
+      methods: [], parameters: params, routeBuilders: [builder],
+    }, `route:${value}`);
+    for (const name of params) {
+      add('parameter', name,
+        { locations: ['path'], contexts: [value] },
+        `parameter:${name}`);
+    }
+  };
+  // `${Client4.getBaseRoute()}/channels/${channelId}/members`
+  for (const m of content.matchAll(
+    /\$\{[^}]*?\b(get[A-Za-z0-9]*Route)\s*\([^}]*\)\s*\}(\/[A-Za-z0-9_\-./${}]+)/g)) {
+    addBuilderRoute(m[1], m[2]);
+  }
+  // `Client4.getUserRoute(userID) + '/custom_profile_attributes'`
+  for (const m of content.matchAll(
+    /\b(get[A-Za-z0-9]*Route)\s*\([^)]*\)\s*\+\s*["'`](\/[A-Za-z0-9_\-./${}]+)["'`]/g)) {
+    addBuilderRoute(m[1], m[2]);
+  }
+  // Permission constants: `Permissions.CREATE_POST`.
+  for (const m of content.matchAll(
+    /\bPermissions\.([A-Z][A-Z0-9_]{2,})\b/g)) {
+    addRole(m[1], 'permission');
+  }
+  // Role literals: 'system_admin', 'channel_user', 'team_guest'.
+  for (const m of content.matchAll(
+    /["'`]([a-z][a-z0-9]*_(?:admin|user|guest|member|owner))["'`]/g)) {
+    addRole(m[1], 'role');
+  }
+  // Flag reads: getFeatureFlagValue(state, 'X'),
+  // isFeatureFlagEnabled('X'), config.FeatureFlagX,
+  // FeatureFlags.IsXEnabled().
+  for (const m of content.matchAll(
+    /\b(?:getFeatureFlagValue|isFeatureFlagEnabled|featureFlagEnabled)\s*\([^)]*?["'`]([A-Za-z][A-Za-z0-9_-]*)["'`]/g)) {
+    addFlag(m[1], 'unknown');
+  }
+  for (const m of content.matchAll(
+    /\.FeatureFlag([A-Z][A-Za-z0-9]*)\b/g)) {
+    addFlag(m[1], 'unknown');
+  }
+  for (const m of content.matchAll(
+    /\bFeatureFlags\.Is([A-Z][A-Za-z0-9]*)Enabled\s*\(/g)) {
+    addFlag(m[1], 'unknown');
+  }
+  // WebSocket event enum: `WebSocketEvents.Posted`.
+  for (const m of content.matchAll(
+    /\bWeb[Ss]ocketEvents\.([A-Z][A-Za-z0-9]*)\b/g)) {
+    add('websocket', m[1], { kinds: ['event'] },
+      `websocket:event:${m[1]}`);
   }
 
   extractSecrets(content, add);
@@ -512,7 +587,16 @@ function hypothesisReasons(item) {
   } else if (item.category === 'role') {
     if (PRIVILEGED_ROLES.has(v)
       || /(?:admin|delete|manage|impersonate|\*)/.test(v)) {
-      reasons.push({ kind: 'client-side-role-gate', priority: 'high' });
+      const kinds = d.kinds || [];
+      const permissionOnly = kinds.includes('permission')
+        && !kinds.includes('role');
+      reasons.push({
+        kind: 'client-side-role-gate',
+        // A permission constant alone (r361 source inventory) is
+        // triage-normal; an actual role gate stays high.
+        priority: permissionOnly && !/(?:admin|impersonate)/.test(v)
+          ? 'normal' : 'high',
+      });
     }
   } else if (item.category === 'feature-flag') {
     const states = d.states || [];
@@ -547,7 +631,17 @@ function hypothesisReasons(item) {
 
 function buildBundleArtifactMining(input) {
   if (!isObj(input)) fail('input must be an object');
-  rejectUnknown(input, ['target', 'artifacts'], 'input');
+  rejectUnknown(input, ['target', 'artifacts', 'expectedArtifactKinds'],
+    'input');
+  let expectedKinds = DEFAULT_EXPECTED_KINDS;
+  if (input.expectedArtifactKinds !== undefined) {
+    if (!Array.isArray(input.expectedArtifactKinds)
+        || input.expectedArtifactKinds.length === 0) {
+      fail('input.expectedArtifactKinds must be a non-empty array');
+    }
+    expectedKinds = [...new Set(input.expectedArtifactKinds.map(
+      (k) => enumOf(k, ARTIFACT_KINDS, 'input.expectedArtifactKinds')))];
+  }
   const target = checkMetadata(optStr(input.target, 'input.target'),
     'input.target');
   if (!Array.isArray(input.artifacts) || input.artifacts.length === 0) {
@@ -566,8 +660,12 @@ function buildBundleArtifactMining(input) {
       const existing = byKey.get(key);
       if (existing) {
         existing.occurrences += 1;
-        if (!existing.artifactIds.includes(artifact.id)) {
-          existing.artifactIds.push(artifact.id);
+        if (!existing.artifactIdSet.has(artifact.id)) {
+          existing.artifactIdSet.add(artifact.id);
+          existing.artifactCount += 1;
+          if (existing.artifactIds.length < MAX_PROVENANCE_IDS) {
+            existing.artifactIds.push(artifact.id);
+          }
         }
         if (SCOPE_RANK[artifact.scope] > SCOPE_RANK[existing.scope]) {
           existing.scope = artifact.scope;
@@ -579,6 +677,8 @@ function buildBundleArtifactMining(input) {
           value,
           detail: JSON.parse(JSON.stringify(detail)),
           artifactIds: [artifact.id],
+          artifactIdSet: new Set([artifact.id]),
+          artifactCount: 1,
           occurrences: 1,
           scope: artifact.scope,
         });
@@ -591,7 +691,18 @@ function buildBundleArtifactMining(input) {
     const c = CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category);
     return c !== 0 ? c : a.value.localeCompare(b.value);
   });
-  items.forEach((item, i) => { item.id = `item-${i + 1}`; });
+  items.forEach((item, i) => {
+    item.id = `item-${i + 1}`;
+    item.artifactIdsTruncated =
+      item.artifactCount > item.artifactIds.length;
+    delete item.artifactIdSet;
+    if (Array.isArray(item.detail.contexts)
+        && item.detail.contexts.length > MAX_DETAIL_CONTEXTS) {
+      item.detail.contexts =
+        item.detail.contexts.slice(0, MAX_DETAIL_CONTEXTS);
+      item.detail.contextsTruncated = true;
+    }
+  });
 
   const hypotheses = [];
   const contextOnly = [];
@@ -646,7 +757,8 @@ function buildBundleArtifactMining(input) {
   }
 
   const kindsPresent = [...new Set(artifacts.map((a) => a.kind))].sort();
-  const missingKinds = ARTIFACT_KINDS.filter((k) => !kindsPresent.includes(k));
+  const missingKinds = expectedKinds.filter(
+    (k) => !kindsPresent.includes(k));
 
   const warnings = [];
   if (missingKinds.length > 0) {
@@ -657,8 +769,12 @@ function buildBundleArtifactMining(input) {
   const emptyArtifacts = artifacts
     .filter((a) => perArtifactCounts.get(a.id) === 0).map((a) => a.id);
   if (emptyArtifacts.length > 0) {
+    const listed = emptyArtifacts.slice(0, 10).join(', ');
+    const more = emptyArtifacts.length > 10
+      ? ` (+${emptyArtifacts.length - 10} more)` : '';
     warnings.push(
-      `pinned artifact(s) with no surface extracted: ${emptyArtifacts.join(', ')}`);
+      `${emptyArtifacts.length} pinned artifact(s) with no surface `
+      + `extracted: ${listed}${more}`);
   }
   if (artifacts.some((a) => a.kind === 'source-map')) {
     warnings.push(
@@ -745,6 +861,6 @@ function buildBundleArtifactMining(input) {
 
 module.exports = {
   buildBundleArtifactMining,
-  ARTIFACT_KINDS, CATEGORIES, SOURCES, ACTIVE_SOURCES,
-  MAX_CONTENT_CHARS, sha256Hex,
+  ARTIFACT_KINDS, DEFAULT_EXPECTED_KINDS, CATEGORIES, SOURCES,
+  ACTIVE_SOURCES, MAX_CONTENT_CHARS, MAX_PROVENANCE_IDS, sha256Hex,
 };

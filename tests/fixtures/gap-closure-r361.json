@@ -1,0 +1,124 @@
+{
+  "description": "r361 gap closure: r360 Mattermost field-test inputs verbatim (router + heat-map). Before: heat-map needs-evidence for capital the router verified as none. After shared program facts: program-skip from the computed smell verdict, capital/AI/smell applied from the record.",
+  "mattermost": {
+    "routerInput": {
+      "name": "mattermost",
+      "scope": {
+        "status": "verified",
+        "safeHarbor": "explicit"
+      },
+      "source": {
+        "availability": "public"
+      },
+      "accounts": {
+        "availability": "unavailable"
+      },
+      "capital": {
+        "requirement": "none",
+        "submitFee": "none"
+      },
+      "rules": {
+        "ai": "unstated",
+        "automation": "unstated"
+      },
+      "authorization": {
+        "hunting": "not-granted"
+      },
+      "surfaces": [
+        {
+          "id": "core-repo",
+          "kind": "source"
+        },
+        {
+          "id": "api",
+          "kind": "api"
+        },
+        {
+          "id": "web",
+          "kind": "web"
+        },
+        {
+          "id": "mobile",
+          "kind": "mobile"
+        }
+      ]
+    },
+    "heatInput": {
+      "program": {
+        "name": "Mattermost",
+        "health": {
+          "triage": "responsive",
+          "scopeClarity": "partial",
+          "chaining": "unstated",
+          "payout": "no-history",
+          "aiPolicy": "unstated"
+        }
+      },
+      "smell": {
+        "name": "Mattermost",
+        "notes": "r336-r337 honestly empty; mature program 700+ CVE, repo in scope since 18 Dec 2026",
+        "audit": {
+          "depth": "deep",
+          "completedCount": 20
+        },
+        "rewardCrowding": {
+          "maxRewardUsd": 2000,
+          "crowd": "high",
+          "paidBands": 4
+        },
+        "programAgeDays": 30
+      },
+      "surfaces": [
+        {
+          "id": "plugin-ai",
+          "label": "Plugin AI ServeHTTP handlers",
+          "scope": "in",
+          "signals": {
+            "dataSensitivity": "high",
+            "recentChange": "unknown",
+            "stateComplexity": "medium",
+            "siblingDifference": "unknown",
+            "classHistory": "medium",
+            "evidenceReachability": "medium"
+          },
+          "hypothesis": "handler trusts caller identity",
+          "falsifier": "source shows host-verified identity everywhere"
+        },
+        {
+          "id": "idor-runtime",
+          "label": "Channel/team IDOR runtime",
+          "scope": "in",
+          "signals": {
+            "dataSensitivity": "high",
+            "recentChange": "low",
+            "stateComplexity": "high",
+            "siblingDifference": "unknown",
+            "classHistory": "high",
+            "evidenceReachability": "low"
+          },
+          "hypothesis": "sibling handler misses membership check",
+          "falsifier": "two-account own-instance test denies non-member"
+        },
+        {
+          "id": "webapp",
+          "label": "Webapp client rendering",
+          "scope": "in",
+          "signals": {
+            "dataSensitivity": "medium",
+            "recentChange": "unknown",
+            "stateComplexity": "medium",
+            "siblingDifference": "unknown",
+            "classHistory": "medium",
+            "evidenceReachability": "medium"
+          },
+          "hypothesis": "rendering sibling reflects unsanitized content",
+          "falsifier": "uniform sanitization in source"
+        }
+      ]
+    },
+    "expectedBefore": "needs-evidence",
+    "expectedAfter": "program-skip",
+    "expectedSmellScore": 18,
+    "expectedRouterMode": "source-audit"
+  }
+}

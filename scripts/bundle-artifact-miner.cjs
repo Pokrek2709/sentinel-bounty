@@ -10,6 +10,10 @@ require('./freeze-gate.cjs').freezeGate('bundle-artifact-miner.cjs'); // r324 em
 //
 //   node scripts/bundle-artifact-miner.cjs --input mining.json
 //        [--case <name>]
+//   node scripts/bundle-artifact-miner.cjs --dir <local-tree>
+//        --pin-ref <commit> [--scope in|unknown|out]
+//        [--exclude-tests] [--max-files N] [--max-file-bytes N]
+//        [--target <name>]   (r361 directory inventory)
 //
 // Input is one mining object, or { cases: { <name>: { input } } }
 // with --case selecting one (the r356 fixture shape).
@@ -20,6 +24,9 @@ const fs = require('node:fs');
 const {
   buildBundleArtifactMining,
 } = require('../src/analysis/bundle-artifact-miner');
+const {
+  inventoryLocalDirectory,
+} = require('../src/analysis/local-artifact-inventory');
 
 function parseArgs(argv) {
   const args = {};
@@ -46,12 +53,28 @@ function loadInput(file, caseName) {
 function main() {
   const args = parseArgs(process.argv.slice(2));
   try {
-    if (!args.input) {
+    if (args.dir && args.input) {
+      throw new Error('--dir and --input are mutually exclusive');
+    }
+    if (!args.input && !args.dir) {
       process.stderr.write(
-        'usage: --input <mining.json> [--case <name>]\n');
+        'usage: --input <mining.json> [--case <name>] | '
+        + '--dir <local-tree> --pin-ref <commit>\n');
       process.exitCode = 2; return;
     }
-    const result = buildBundleArtifactMining(loadInput(args.input, args.case));
+    const result = args.dir
+      ? inventoryLocalDirectory({
+        root: args.dir,
+        pinRef: args['pin-ref'],
+        scope: args.scope,
+        target: args.target,
+        excludeTests: process.argv.includes('--exclude-tests'),
+        maxFiles: args['max-files'] === undefined
+          ? undefined : Number(args['max-files']),
+        maxFileBytes: args['max-file-bytes'] === undefined
+          ? undefined : Number(args['max-file-bytes']),
+      })
+      : buildBundleArtifactMining(loadInput(args.input, args.case));
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     process.exitCode = result.summary.hypotheses > 0 ? 0 : 1;
   } catch (error) {

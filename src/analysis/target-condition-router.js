@@ -43,6 +43,8 @@
 // account-condition routing, manual-vs-automation discipline);
 // no third-party text, code, or toolchain is copied.
 
+const { deriveProgramFacts } = require('./program-facts');
+
 const SCOPE_STATUS = ['verified', 'unverified', 'unknown'];
 const SAFE_HARBOR = ['explicit', 'unstated', 'none', 'unknown'];
 const SOURCE_AVAILABILITY = ['public', 'partial', 'closed', 'unknown'];
@@ -321,7 +323,7 @@ function routeTarget(input) {
     && c.scopeStatus === 'verified'
     && ['allowed', 'allowed-with-validation'].includes(c.aiRule);
 
-  return {
+  const result = {
     name: c.name,
     mode,
     verdictReason,
@@ -345,6 +347,22 @@ function routeTarget(input) {
     },
     submitAllowed,
   };
+  // r361: one shared program-facts record so downstream modules
+  // (r357 heat-map) never re-ask for capital/fee/AI facts the
+  // router already verified.
+  result.programFacts = deriveProgramFacts(c, result);
+  return result;
 }
 
-module.exports = { routeTarget };
+// Build the shared record directly from router conditions, carrying
+// the r282 smell signals alongside (score still computed by the
+// consumer via scoreTarget, never carried as a number).
+function buildProgramFacts(routerInput, options = {}) {
+  const result = routeTarget(routerInput);
+  const facts = { ...result.programFacts };
+  if (options.smell !== undefined) facts.smell = options.smell;
+  const { normalizeProgramFacts } = require('./program-facts');
+  return normalizeProgramFacts(facts);
+}
+
+module.exports = { routeTarget, buildProgramFacts };
