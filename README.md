@@ -78,11 +78,19 @@ silently settled.
   patched FP 0/18 and fixture 20/20 + 0/20 unchanged after;
   NewsBreak data:-URL deep link is the remaining guard-quality
   miss, five subshapes named field-unmeasured in the doc).
+- Api field recall **20/23** on real advisory excerpts
+  (r372, corpus/api-field: 2 cases per pattern for 11/12
+  patterns, pagination 1 case, baseline 8/23 with
+  patched-excerpt FP 1/23 before in-pattern fixes, patched
+  FP 0/23 and fixture 24/24 + 0/24 unchanged after; Langflow
+  POST validate/code, OpenCode bare cors() without
+  credentials, and mcp-searxng stack-via-MCP-logging are the
+  remaining out-of-shape misses).
 - False positives **12** on the clean-code FP set (re-measured
-  r371: 118 files, 68 detectors, 8,024 invocations, 12 findings;
+  r372: 118 files, 68 detectors, 8,024 invocations, 12 findings;
   the Go/mobile/api/npm detectors skip Solidity files via their
   language gates).
-- Test suite **4,135** (4,130 pass / 0 fail / 5 skipped),
+- Test suite **4,140** (4,135 pass / 0 fail / 5 skipped),
   docs cross-reference guard **8/8**.
 - Per-class capability is scored only from positive + negative
   fixtures with measured recall/FP. **Go is measured
@@ -93,8 +101,9 @@ silently settled.
   iOS sweep lead below gate, field recall 20/21 r371,
   device/runtime confirmation still open); **api is measured fixture-proven
   since r367** (24+24 labeled Express/FastAPI/Flask fixtures,
-  Keeper client sweep 0 leads, cross-file guards and live
-  two-account confirmation still open); **npm is measured
+  Keeper client sweep 0 leads, field recall 20/23 r372,
+  cross-file guards and live two-account confirmation still
+  open); **npm is measured
   fixture-proven since r368** (24+24 labeled source+manifest
   fixtures, Keeper sweep 27 leads all FP/below gate, tarball/
   registry/cross-file confirmation still open). No unmeasured

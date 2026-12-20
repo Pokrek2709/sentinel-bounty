@@ -18,21 +18,26 @@
 //
 // Patterns (regex over one file's text, comments blanked, no
 // framework runtime or parser):
-//   api-idor                        findById(req.params) /
-//                                   query(Model).get(id) with
-//                                   no ownership token in file
-//                                   (CWE-639)
-//   api-missing-auth                admin or mutating /api
-//                                   route with no auth
+//   api-idor                        findById/findMany/updateOne
+//                                   on a request-supplied id
+//                                   with no ownership token
+//                                   in file (CWE-639); r372:
+//                                   userId: only suppresses
+//                                   when caller-bound
+//   api-missing-auth                admin or mutating route
+//                                   (any path, r372) with
+//                                   no auth
 //                                   middleware/Depends/
 //                                   login_required (CWE-862)
 //   api-mass-assignment             req.body / request JSON
 //                                   written wholesale into a
 //                                   model update (CWE-915)
 //   api-jwt-weak                    alg none, literal weak
-//                                   secret, verify off, or
-//                                   sign/encode with no expiry
-//                                   token in file (CWE-347)
+//                                   secret, verify off, verify
+//                                   with no pinned algorithms,
+//                                   env-secret literal fallback,
+//                                   or sign/encode with no
+//                                   expiry token (CWE-347)
 //   api-cors-wildcard-credentials   origin '*' together with
 //                                   credentials enabled
 //                                   (CWE-942)
@@ -58,16 +63,21 @@
 //                                   file (CWE-345)
 //   api-tenant-filter-missing       find({}) / query(Model)
 //                                   .all() list with no tenant
-//                                   token in file (CWE-863)
+//                                   filter shape in file
+//                                   (CWE-863); r372: the bare
+//                                   word tenant (e.g. a client
+//                                   header name) no longer
+//                                   suppresses
 //
 // Declared unmeasured (no fixture, not claimed): guards
 // registered in another file (global middleware, router-level
 // Depends, reverse-proxy rate limits); live two-account
 // IDOR/tenant confirmation and deployed CORS/JWT behaviour;
 // GraphQL/gRPC/Rails/Django/Laravel/Spring surfaces; Python
-// SQL f-string subshape (rule present, no fixture); field
-// recall on real APIs (fixture recall only — the Keeper r367
-// sweep is lead/FP evidence, not recall).
+// SQL f-string subshape (rule present, no fixture). Field
+// recall measured r372 on 23 published advisory excerpts
+// (corpus/api-field): 20/23, patched-excerpt FP 0/23; the
+// three misses are named in docs/api-field-recall-r372.md.
 //
 // Guards are file-level approximations, honestly: any
 // ownership/allowlist/limiter/signature/tenant token in the
@@ -271,8 +281,14 @@ function scanRecord(record, tool) {
   const routes = collectRoutes(text);
 
   // api-idor.
-  if (!/owner|belongs|Forbidden|\b403\b|user_id\s*==|userId\s*[:=]/i.test(text)) {
+  if (!/owner|belongs|Forbidden|\b403\b|user_id\s*==|userId\s*[:=]\s*(?:req\.user|current_user|user\.id|caller)/i.test(text)) {
     for (const m of text.matchAll(/\.(?:findById|findByPk)\s*\(\s*req\.params/g)) {
+      addHit('api-idor', m.index, text.slice(m.index, m.index + 60));
+    }
+    for (const m of text.matchAll(/\.(?:findMany|findFirst|findUnique|findOne)\s*\(\s*\{[^}]*\breq\.params\./g)) {
+      addHit('api-idor', m.index, text.slice(m.index, m.index + 60));
+    }
+    for (const m of text.matchAll(/\.(?:updateOne|findByIdAndUpdate|findOneAndUpdate)\s*\(\s*req\.(?:params|body)\./g)) {
       addHit('api-idor', m.index, text.slice(m.index, m.index + 60));
     }
     for (const m of text.matchAll(/\.query\(\w+\)\.get\(\s*\w+\s*\)|get_object_or_404\(\s*\w+\s*,\s*(?:id|pk)\s*=/g)) {
@@ -283,14 +299,14 @@ function scanRecord(record, tool) {
   // api-missing-auth.
   for (const route of routes) {
     const sensitive = /\/admin\b/.test(route.path)
-      || (SENSITIVE_METHODS.has(route.method) && route.path.startsWith('/api'));
+      || SENSITIVE_METHODS.has(route.method);
     if (sensitive && !AUTH_TOKEN.test(route.guardText)) {
       addHit('api-missing-auth', route.index, route.snippet);
     }
   }
 
   // api-mass-assignment.
-  for (const m of text.matchAll(/\b(?:findByIdAndUpdate|findOneAndUpdate|updateOne|updateMany|create|insertMany)\s*\([^;]*?\breq\.body\b|Object\.assign\s*\(\s*\w+\s*,\s*req\.body|new\s+\w+\s*\(\s*req\.body\s*\)|\{\s*\.\.\.req\.body\s*\}/g)) {
+  for (const m of text.matchAll(/\b(?:findByIdAndUpdate|findOneAndUpdate|updateOne|updateMany|update|upsert|create|insertMany)\s*\((?:\s*req\.body\s*[,)]|[^;]*?,\s*req\.body\s*[,)])|Object\.assign\s*\(\s*\w+\s*,\s*req\.body|new\s+\w+\s*\(\s*req\.body\s*\)|\{\s*\.\.\.req\.body\s*\}/g)) {
     addHit('api-mass-assignment', m.index, text.slice(m.index, m.index + 70));
   }
   for (const m of text.matchAll(/for\s+\w+\s*,\s*\w+\s+in\s+request\.(?:get_json\(\)|json|form|args)[^\n]*\.items\(\)\s*:\s*\n\s*setattr\(|\.(?:update|create)\s*\([^)]*\*\*(?:request\.|payload\b|data\b)/g)) {
@@ -306,6 +322,14 @@ function scanRecord(record, tool) {
   }
   for (const m of text.matchAll(/verify_signature['"]?\s*[:=]\s*False|\bjwt\.decode\s*\([^)]*verify\s*=\s*False/g)) {
     addHit('api-jwt-weak', m.index, m[0]);
+  }
+  if (!/algorithms?\s*[:=]/i.test(text)) {
+    for (const m of text.matchAll(/\bjwt\.verify\s*\(/g)) {
+      addHit('api-jwt-weak', m.index, 'jwt verify with no pinned algorithms');
+    }
+  }
+  for (const m of text.matchAll(/(?:JWT_SECRET|jwtSecret|jwt_secret)[^\n;]*\|\|\s*['"][^'"]+['"]|process\.env\.\w*SECRET\w*\s*\|\|\s*['"][^'"]+['"]/g)) {
+    addHit('api-jwt-weak', m.index, 'JWT secret env fallback to a hardcoded literal "..."');
   }
   if (!/expiresIn|\bexp\b/.test(text)) {
     for (const m of text.matchAll(/\bjwt\.(?:sign|encode)\s*\(/g)) {
@@ -336,12 +360,12 @@ function scanRecord(record, tool) {
     }
     for (const m of text.matchAll(/\b(?:fetch|axios\.(?:get|post|request)|got|https?\.get)\s*\(\s*([^,)\s]+)/g)) {
       const arg = m[1];
-      if (/^req\./.test(arg) || tainted.has(arg)) {
+      if (/^req\./.test(arg) || tainted.has(arg) || /^\w+\.url$/.test(arg)) {
         addHit('api-ssrf', m.index, text.slice(m.index, m.index + 60));
       }
     }
     for (const m of text.matchAll(/\b(?:requests|httpx)\.(?:get|post|request)\s*\(\s*([^,)]+)/g)) {
-      if (/request\./.test(m[1])) {
+      if (/request\./.test(m[1]) || /^\w*url\w*$/.test(m[1].trim())) {
         addHit('api-ssrf', m.index, text.slice(m.index, m.index + 60));
       }
     }
@@ -354,6 +378,9 @@ function scanRecord(record, tool) {
   for (const m of text.matchAll(/\.(?:findOne|find)\s*\(\s*\{[^}]*:\s*req\.body\./g)) {
     addHit('api-injection', m.index, text.slice(m.index, m.index + 70));
   }
+  for (const m of text.matchAll(/\.(?:append|whereRaw|orderByRaw|selectRaw)\s*\(\s*`[^`]*\$\{|\.(?:findOne|find)\s*\(\s*req\.(?:body|query)\s*[,)]/g)) {
+    addHit('api-injection', m.index, text.slice(m.index, m.index + 70));
+  }
   for (const m of text.matchAll(/\.(?:execute|executemany)\s*\(\s*f['"]|\.(?:execute|executemany)\s*\(\s*['"][^'"]*['"]\s*(?:\.format\(|\+)/g)) {
     addHit('api-injection', m.index, text.slice(m.index, m.index + 70));
   }
@@ -361,7 +388,7 @@ function scanRecord(record, tool) {
   // api-pagination-uncapped.
   if (/\.limit\s*\(/.test(text)) {
     if (!/Math\.min|MAX_LIMIT|maxLimit/.test(text)) {
-      for (const m of text.matchAll(/req\.query(?:\.limit|\[\s*['"]limit['"]\s*\])/g)) {
+      for (const m of text.matchAll(/req\.query(?:\.(?:limit|perPage|pageSize|per_page|count)|\[\s*['"](?:limit|perPage|pageSize|per_page|count)['"]\s*\])/g)) {
         addHit('api-pagination-uncapped', m.index, text.slice(m.index, m.index + 60));
       }
     }
@@ -390,7 +417,7 @@ function scanRecord(record, tool) {
   }
 
   // api-tenant-filter-missing.
-  if (routes.length > 0 && !/tenant/i.test(text)) {
+  if (routes.length > 0 && !/\btenant(?:Id|_id)?\s*[:=]/i.test(text)) {
     for (const m of text.matchAll(/\.(?:find|findAll)\s*\(\s*\{\s*\}\s*\)|\.query\(\w+\)\.all\(\)/g)) {
       addHit('api-tenant-filter-missing', m.index, m[0]);
     }
