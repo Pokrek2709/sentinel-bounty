@@ -80,9 +80,11 @@
 // truth for typosquat/dependency-confusion (a near-miss name
 // can be a legitimate package — signal only, below gate
 // without a registry check); ReDoS alternation-overlap
-// subshape ((a|aa)+); field recall on real packages
-// (fixture recall only — the r368 local sweep is lead/FP
-// evidence, not recall).
+// subshape ((a|aa)+); field recall beyond the r369 sample
+// (20 real advisory excerpts, 10/12 patterns, recall 15/20
+// after in-pattern fixes, patched FP 0/14 — corpus/npm-field;
+// files-field leak and exports bypass had no quotable
+// published case and stay field-unmeasured).
 //
 // Guards are file-level approximations, honestly: any
 // __proto__/containment/allowlist/schema/codeGeneration/
@@ -198,6 +200,7 @@ const POPULAR_PACKAGES = [
   'underscore', 'async', 'bluebird', 'cheerio', 'puppeteer',
   'nodemailer', 'passport', 'sequelize', 'redis', 'mysql',
   'pg', 'mongodb', 'firebase', 'aws-sdk', 'googleapis',
+  'cross-env',
 ];
 
 function isNonEmptyString(value) {
@@ -290,7 +293,7 @@ function scanManifest(text, addHit) {
   for (const hook of ['preinstall', 'install', 'postinstall']) {
     const value = scripts[hook];
     if (typeof value === 'string'
-        && /curl|wget|https?:|node\s+-e|eval|base64|chmod|\|\s*(?:sh|bash)\b|powershell/i.test(value)) {
+        && /curl|wget|https?:|node\s+-e|eval|base64|chmod|\|\s*(?:sh|bash)\b|powershell|start\s+\/B|node\s+(?:pre|post)?install\.js|(?<!&)&(?!&)\s*node\s/i.test(value)) {
       addHit('npm-postinstall-dangerous', indexOf(`"${hook}"`),
         `${hook} script with network/shell shape`, 'npm-postinstall-dangerous');
       break;
@@ -309,8 +312,12 @@ function scanManifest(text, addHit) {
     const unscoped = !name.startsWith('@');
     const internal = unscoped
       && /(^|[-_/])(internal|private|corp|intranet)([-_/]|$)/i.test(name);
+    // r369 field case crossenv: separator-removal typosquat
+    // of cross-env (exact popular name stays silent).
+    const stripSep = (s) => s.replace(/[-_.]/g, '');
     const near = unscoped
-      ? POPULAR_PACKAGES.find((popular) => isNearMiss(name, popular))
+      ? POPULAR_PACKAGES.find((popular) => isNearMiss(name, popular)
+          || (name !== popular && stripSep(name) === stripSep(popular)))
       : null;
     if (internal || near) {
       addHit('npm-typosquat-dependency-confusion', indexOf(`"${name}"`),
@@ -370,6 +377,16 @@ function scanRecord(record, tool) {
     scanManifest(text, addHit);
   } else {
     // npm-prototype-pollution.
+    // r369 field cases lodash CVE-2019-10744 / minimist
+    // CVE-2021-44906: a __proto__-only guard with computed
+    // key assignment and no constructor/prototype guard is
+    // the incomplete-guard shape both advisories exploited.
+    if (/__proto__/.test(text) && !/constructor/i.test(text)) {
+      for (const m of text.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{[^}]*\w+\[\s*key\s*\]\s*=/g)) {
+        addHit('npm-prototype-pollution', m.index,
+          `${m[1]} assigns computed keys with __proto__-only guard, no constructor guard`);
+      }
+    }
     if (!/__proto__/.test(text)) {
       for (const m of text.matchAll(/\bfunction\s+(merge|deepExtend|deepMerge|extend)\s*\(/g)) {
         const body = text.slice(m.index, m.index + 1200);
@@ -398,16 +415,32 @@ function scanRecord(record, tool) {
       for (const m of text.matchAll(/path\.(?:join|resolve)\s*\([^)]*\bentry\.(?:path|fileName|name)\b/g)) {
         addHit('npm-path-traversal', m.index, text.slice(m.index, m.index + 70));
       }
+      // r369 field case adm-zip zip-slip: entry name used
+      // directly as the write path, no containment token.
+      for (const m of text.matchAll(/\b(?:createWriteStream|writeFileSync|writeFile)\s*\(\s*[A-Za-z_$][\w$]*\.(?:entryName|fileName)\b/g)) {
+        addHit('npm-path-traversal', m.index, text.slice(m.index, m.index + 70));
+      }
     }
 
     // npm-command-injection.
     for (const m of text.matchAll(/\bexec(?:Sync)?\s*\(\s*`[^`]*\$\{|\bexec(?:Sync)?\s*\(\s*['"][^'"]*['"]\s*\+/g)) {
       addHit('npm-command-injection', m.index, text.slice(m.index, m.index + 70));
     }
+    // r369 field case systeminformation GHSA-hvx9-hwr7-wjj9:
+    // shell string built in a variable, then execSync(cmd).
+    for (const m of text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*`[^`]*\$\{[^`]*`;/g)) {
+      const use = new RegExp(`\\bexec(?:Sync)?\\s*\\(\\s*${m[1]}\\b`).exec(text.slice(m.index));
+      if (use) {
+        addHit('npm-command-injection', m.index + use.index,
+          text.slice(m.index + use.index, m.index + use.index + 70));
+      }
+    }
 
-    // npm-ssrf.
-    if (!/allowlist|ALLOWED_HOSTS|allowedHosts|\.hostname\b/i.test(text)) {
-      for (const m of text.matchAll(/\b(?:fetch|https?\.get|axios\.(?:get|post|request))\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g)) {
+    // npm-ssrf. A bare .hostname read is not an allowlist
+    // (r369 Directus CVE-2023-26492: deny-list + DNS
+    // rebinding); only allowlist tokens suppress.
+    if (!/allowlist|ALLOWED_HOSTS|allowedHosts/i.test(text)) {
+      for (const m of text.matchAll(/\b(?:fetch|https?\.get|axios\.(?:get|post|request))\s*\(\s*(?:[A-Za-z_$][\w$]*\s*\(\s*)?([A-Za-z_$][\w$]*)\s*[,)]/g)) {
         if (/url|uri|endpoint|target|host/i.test(m[1])
             && !/^[A-Z][A-Z0-9_]+$/.test(m[1])) {
           addHit('npm-ssrf', m.index, text.slice(m.index, m.index + 60));
@@ -420,6 +453,11 @@ function scanRecord(record, tool) {
       for (const m of text.matchAll(/\bunserialize\s*\(|\bv8\.deserialize\s*\(|\byaml\.load\s*\(/g)) {
         addHit('npm-unsafe-deserialization', m.index, text.slice(m.index, m.index + 60));
       }
+      // r369 field case node-serialize CVE-2017-5941:
+      // library-internal eval of the function marker.
+      for (const m of text.matchAll(/\beval\s*\([^)]*(?:FUNCFLAG|_\$\$ND_FUNC\$\$_)/g)) {
+        addHit('npm-unsafe-deserialization', m.index, text.slice(m.index, m.index + 60));
+      }
     }
 
     // npm-vm-eval-escape.
@@ -427,9 +465,27 @@ function scanRecord(record, tool) {
       for (const m of text.matchAll(/\beval\s*\(|\bnew\s+Function\s*\(|\brunIn(?:New)?Context\s*\(|\brunInThisContext\s*\(|\bcompileFunction\s*\(/g)) {
         addHit('npm-vm-eval-escape', m.index, text.slice(m.index, m.index + 60));
       }
+      // r369 field case vm2 CVE-2023-32314: sandbox entry
+      // shape require('vm2') + new VM()/NodeVM() + .run(.
+      if (/require\(\s*['"]vm2['"]\s*\)|from\s+['"]vm2['"]/.test(text)) {
+        for (const m of text.matchAll(/\bnew\s+(?:VM|NodeVM)\s*\(|\.run\s*\(\s*[A-Za-z_$][\w$]*\s*\)/g)) {
+          addHit('npm-vm-eval-escape', m.index, text.slice(m.index, m.index + 60));
+          break;
+        }
+      }
     }
 
     // npm-timing-unsafe-compare.
+    // r369 field case hono CVE-2026-56764: a locally defined
+    // timingSafeEqual with an early-exit indexed compare is
+    // not the crypto primitive; flag that shape even though
+    // the name is present. crypto.timingSafeEqual suppresses.
+    if (!/crypto\.timingSafeEqual/.test(text)
+        && /\bfunction\s+timingSafeEqual\s*\(/.test(text)) {
+      for (const m of text.matchAll(/\b[A-Za-z_$][\w$]*\[[A-Za-z_$][\w$]*\]\s*(?:===|!==|==|!=)\s*[A-Za-z_$][\w$]*\[[A-Za-z_$][\w$]*\]/g)) {
+        addHit('npm-timing-unsafe-compare', m.index, text.slice(m.index, m.index + 70));
+      }
+    }
     if (!/timingSafeEqual/.test(text)) {
       // Bare `token` is excluded: in wallet/token code it is
       // an asset, not a secret (r368 Keeper sweep: 61 naive
