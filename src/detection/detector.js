@@ -113,6 +113,7 @@ const tsAttestorBalanceDeltaDetector = require('./ts-attestor-balance-delta');
 const tsAsyncResponseSlotRaceDetector = require('./ts-async-response-slot-race');
 const goUnsafePatternsDetector = require('./go-unsafe-patterns');
 const goRacePatternsDetector = require('./go-race-patterns');
+const mobileUnsafePatternsDetector = require('./mobile-unsafe-patterns');
 const taintedPhpCommandExecutionDetector = require('./tainted-php-command-execution');
 const taintedPhpFileUploadDetector = require('./tainted-php-file-upload');
 const taintedPhpSqlInjectionDetector = require('./tainted-php-sql-injection');
@@ -700,6 +701,17 @@ function runDetector(detector, input, defaults) {
 //     double channel close, and WaitGroup Add-in-goroutine
 //     / Wait-before-Add (CWE-362/366), source
 //     'go-race-patterns'.
+//   - 'mobile-unsafe-patterns' -> the sixty-fifth real
+//     detector (round 366), the FIRST MOBILE detector — a
+//     regex scan over operator-supplied Kotlin/Java Android,
+//     Swift iOS, and manifest/plist text (no mobile
+//     toolchain/parser), flagging hardcoded secrets,
+//     plaintext token storage, exported components without
+//     permission, WebView JS bridge/file access, cleartext
+//     traffic, TLS trust-all, weak crypto, biometric prompt
+//     without CryptoObject, unvalidated deep links, and
+//     sensitive logging (CWE-798/922/926/749/319/295/327/
+//     287/939/532), source 'mobile-unsafe-patterns'.
 //   - a function -> the function itself, source 'inline'.
 //   - a string path -> loadDetector(path, skillRoot).
 // Anything else throws DETECTOR_INVALID_DETECTOR.
@@ -771,6 +783,7 @@ function getDetector(spec, skillRoot) {
   if (spec === 'ts-async-response-slot-race') return { detector: tsAsyncResponseSlotRaceDetector, source: 'ts-async-response-slot-race' };
   if (spec === 'go-unsafe-patterns') return { detector: goUnsafePatternsDetector, source: 'go-unsafe-patterns' };
   if (spec === 'go-race-patterns') return { detector: goRacePatternsDetector, source: 'go-race-patterns' };
+  if (spec === 'mobile-unsafe-patterns') return { detector: mobileUnsafePatternsDetector, source: 'mobile-unsafe-patterns' };
   if (typeof spec === 'function') return { detector: spec, source: 'inline' };
   if (typeof spec === 'string') return loadDetector(spec, skillRoot);
   throw new Error('DETECTOR_INVALID_DETECTOR: detector must be "stub", a function, or a module path string.');

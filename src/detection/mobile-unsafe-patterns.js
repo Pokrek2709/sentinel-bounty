@@ -1,0 +1,429 @@
+// Mobile unsafe-pattern detector (round 366):
+// mobile-unsafe-patterns.
+//
+// Why it exists, measured: r359 declared mobile unmeasured
+// (no detector, no fixture); r364/r365 closed Go, leaving
+// mobile the last fixture-able unmeasured class. On the r366
+// labeled mobile corpus (corpus/mobile/, 20 positive + 20
+// negative synthetic Kotlin/Java Android + Swift iOS +
+// manifest/plist fixtures, 2 per pattern) the five generic
+// r337 text detectors catch: secret-scan 0/20,
+// hardcoded-credential 2/20 (the hardcoded-secret pair),
+// insecure-crypto 2/20 (the weak-crypto pair),
+// insecure-transport 3/20 with 3/20 negatives also flagged
+// (it matches the XML namespace http:// URI, so exported/
+// cleartext XML hits are noise, not signal), dangerous-call
+// 0/20. Eight of ten pattern families have no generic
+// coverage at all. This detector is the minimal mobile layer
+// the fixtures prove necessary — no more.
+//
+// Patterns (regex over one file's text, comments blanked, no
+// Android/iOS toolchain or parser):
+//   mobile-hardcoded-secret    secret/password/api-key named
+//                              binding assigned a string
+//                              literal (CWE-798)
+//   mobile-plaintext-storage   token/password/seed stored via
+//                              SharedPreferences.putString or
+//                              UserDefaults.set, with no
+//                              EncryptedSharedPreferences in
+//                              file (CWE-922)
+//   mobile-exported-component  manifest activity/receiver/
+//                              provider/service exported=true
+//                              with no android:permission on
+//                              the component (CWE-926)
+//   mobile-webview-bridge      JavaScript enabled together
+//                              with addJavascriptInterface or
+//                              file-access flags (CWE-749)
+//   mobile-cleartext-traffic   usesCleartextTraffic=true,
+//                              cleartextTrafficPermitted=true,
+//                              or NSAllowsArbitraryLoads
+//                              (CWE-319)
+//   mobile-tls-trust-all       empty checkServerTrusted,
+//                              HostnameVerifier returning true,
+//                              or URLSession challenge accepted
+//                              via URLCredential(trust:) with
+//                              no SecTrustEvaluate in file
+//                              (CWE-295)
+//   mobile-weak-crypto        Cipher ECB/DES, MD5 digest
+//                              (CWE-327)
+//   mobile-biometric-no-crypto BiometricPrompt.authenticate
+//                              without a CryptoObject, so the
+//                              gate is not bound to a key
+//                              operation (CWE-287)
+//   mobile-deeplink-unvalidated intent.data / onOpenURL URL
+//                              reaching loadUrl/startActivity/
+//                              UIApplication.open with no
+//                              scheme/host validation token in
+//                              file (CWE-939)
+//   mobile-sensitive-log       Log.*/NSLog/print carrying a
+//                              token/password/secret-named
+//                              value (CWE-532)
+//
+// Declared unmeasured (no fixture, not claimed): guards or
+// config in another file (network security config XML,
+// manifest merger, build variants/flavors, Info.plist
+// exception domains); runtime/device behaviour (hook
+// resistance, root/jailbreak detection, actual exported-
+// component reachability); JNI/NDK and Objective-C surfaces;
+// field recall on real apps (fixture recall only — the
+// Keeper r366 sweep is lead/FP evidence, not recall).
+//
+// Guards are file-level approximations, honestly: any
+// EncryptedSharedPreferences in the file suppresses the
+// SharedPreferences rule, any SecTrustEvaluate suppresses
+// the Swift TLS rule, any scheme/host validation token
+// suppresses the deep-link rule, even if the guard covers
+// something else. That trades recall for precision. A match
+// proves the shape is present in operator-supplied local
+// text; reachability stays unproven, so confidence is
+// `potential`. Test files are scanned like any other text.
+//
+// Safety properties (tested): evidence carries only the
+// matched shape with string literals blanked, truncated — a
+// hardcoded secret value is never printed; finding_id
+// deterministic; at most MAX_FINDINGS_PER_RECORD (100) with
+// drops recorded in `errors`; content over MAX_CONTENT_CHARS
+// (1,000,000) skipped; language gate via
+// mobile-language-gate.js. Node stdlib only, no I/O.
+'use strict';
+
+const crypto = require('node:crypto');
+const { normalizeRawFinding } = require('./normalized-record');
+const { checkMobileLanguageGate } = require('./mobile-language-gate');
+
+const MAX_CONTENT_CHARS = 1_000_000;
+const MAX_FINDINGS_PER_RECORD = 100;
+const DETECTOR_NAME = 'mobile-unsafe-patterns';
+
+const PATTERN_META = {
+  'mobile-hardcoded-secret': {
+    label: 'hardcoded secret/password literal in mobile source',
+    vulnerability_type: 'use of hard-coded credentials', severity: 'high', cwe_id: 'CWE-798',
+    impact: 'Anyone who extracts the app package recovers the embedded secret (keystore password, API secret) and can reuse it outside the app.',
+    remediation: 'Load secrets at runtime from the Keychain/Keystore or a server-issued short-lived credential; never bake them into the binary.',
+  },
+  'mobile-plaintext-storage': {
+    label: 'sensitive value stored in plaintext SharedPreferences/UserDefaults',
+    vulnerability_type: 'insecure storage of sensitive information', severity: 'high', cwe_id: 'CWE-922',
+    impact: 'Plaintext preference files are readable via backup extraction, a rooted/jailbroken device, or another app with storage access, exposing session tokens.',
+    remediation: 'Use EncryptedSharedPreferences (Android) or the Keychain (iOS) for tokens and secrets.',
+  },
+  'mobile-exported-component': {
+    label: 'exported Android component without a permission guard',
+    vulnerability_type: 'improper export of Android application components', severity: 'medium', cwe_id: 'CWE-926',
+    impact: 'Any installed app can invoke the exported activity/receiver/provider, reaching functionality or data meant to stay inside the app.',
+    remediation: 'Set android:exported="false", or guard the component with a signature-level android:permission.',
+  },
+  'mobile-webview-bridge': {
+    label: 'WebView JavaScript enabled with a JS bridge or file access',
+    vulnerability_type: 'exposed dangerous method or function', severity: 'high', cwe_id: 'CWE-749',
+    impact: 'A page loaded in the WebView (or injected script) can call native bridge methods or read local files through file:// access.',
+    remediation: 'Disable JavaScript or file access, expose the smallest possible bridge, and pin navigation to first-party hosts.',
+  },
+  'mobile-cleartext-traffic': {
+    label: 'cleartext traffic allowed app-wide (usesCleartextTraffic / NSAllowsArbitraryLoads)',
+    vulnerability_type: 'cleartext transmission of sensitive information', severity: 'medium', cwe_id: 'CWE-319',
+    impact: 'Network traffic can be read or modified by a man-in-the-middle on any network the device joins.',
+    remediation: 'Keep cleartext disabled / ATS enforced; scope any exception to a single domain in the network security config or ATS exception domains.',
+  },
+  'mobile-tls-trust-all': {
+    label: 'TLS certificate validation disabled (trust-all manager / hostname verifier / challenge accept)',
+    vulnerability_type: 'improper certificate validation', severity: 'high', cwe_id: 'CWE-295',
+    impact: 'Any certificate is accepted, so a man-in-the-middle can impersonate the server and read or alter supposedly-encrypted traffic.',
+    remediation: 'Use platform default validation, optionally with certificate pinning; never accept a trust challenge unconditionally.',
+  },
+  'mobile-weak-crypto': {
+    label: 'weak cryptography (ECB/DES cipher or MD5 digest)',
+    vulnerability_type: 'use of a broken or risky cryptographic algorithm', severity: 'medium', cwe_id: 'CWE-327',
+    impact: 'ECB leaks plaintext structure, DES is brute-forceable, and unsalted MD5 password hashes fall to rainbow/GPU attacks.',
+    remediation: 'Use AES-GCM for encryption and a salted slow KDF (PBKDF2/bcrypt/scrypt) for passwords.',
+  },
+  'mobile-biometric-no-crypto': {
+    label: 'biometric prompt not bound to a CryptoObject key operation',
+    vulnerability_type: 'improper authentication (biometric gate not bound to key)', severity: 'medium', cwe_id: 'CWE-287',
+    impact: 'The unlock decision is a plain callback: hooking or patching the success path bypasses biometrics without possessing the key.',
+    remediation: 'Pass a BiometricPrompt.CryptoObject wrapping a Keystore cipher so success is cryptographically bound to the key operation.',
+  },
+  'mobile-deeplink-unvalidated': {
+    label: 'deep-link URL used without scheme/host validation',
+    vulnerability_type: 'improper neutralization of special elements in a deep link', severity: 'medium', cwe_id: 'CWE-939',
+    impact: 'Another app or web page can drive the app to load or open an attacker-chosen URL inside its trusted context.',
+    remediation: 'Validate scheme and host against an allowlist before loading or opening any externally supplied URL.',
+  },
+  'mobile-sensitive-log': {
+    label: 'sensitive value written to the device log',
+    vulnerability_type: 'insertion of sensitive information into log file', severity: 'medium', cwe_id: 'CWE-532',
+    impact: 'Logs are readable via adb/console, bug reports, and other apps on older OS versions, leaking live tokens.',
+    remediation: 'Never log credential material; log event names only, or redact with the platform privacy annotation.',
+  },
+};
+
+function isNonEmptyString(value) {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+// Blank //, /* */ and <!-- --> comments, preserving length and
+// newlines so line/column evidence stays exact. String
+// literals are kept (patterns need them); evidence blanks them.
+function blankComments(content) {
+  const blank = (m) => m.replace(/[^\n]/g, ' ');
+  return content
+    .replace(/<!--[\s\S]*?-->/g, blank)
+    .replace(/\/\*[\s\S]*?\*\//g, blank)
+    .replace(/(^|[^:"'])\/\/[^\n]*/g, (m, p1) => p1 + blank(m.slice(p1.length)));
+}
+
+function lineColumn(text, index) {
+  const before = text.slice(0, index);
+  return { line: before.split('\n').length, column: index - before.lastIndexOf('\n') };
+}
+
+function evidenceText(snippet) {
+  const blanked = snippet
+    .replace(/"(?:\\.|[^"\\])*"/g, '"..."')
+    .replace(/'(?:\\.|[^'\\])*'/g, "'...'")
+    .replace(/\s+/g, ' ')
+    .trim();
+  return blanked.length > 90 ? `${blanked.slice(0, 87)}...` : blanked;
+}
+
+function findingIdFor(patternId, line, column, match) {
+  const digest = crypto.createHash('sha256')
+    .update(`${DETECTOR_NAME}:${patternId}:${line}:${column}:${match}`, 'utf8')
+    .digest('hex');
+  return `${DETECTOR_NAME}-${digest.slice(0, 16)}`;
+}
+
+// Nearest preceding named function declaration (evidence only).
+function enclosingFunction(text, index) {
+  const before = text.slice(0, index);
+  const re = /\b(?:fun|func)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
+  let name = null;
+  let match;
+  while ((match = re.exec(before)) !== null) name = match[1];
+  return name;
+}
+
+const SENSITIVE = '(?:token|password|passwd|secret|pin|seed|mnemonic|private[_-]?key|api[_-]?key|credential)';
+
+function scanRecord(record, tool) {
+  if (!isNonEmptyString(record.content)) {
+    throw new Error(`${DETECTOR_NAME}: record has no non-empty string "content" to scan.`);
+  }
+  if (record.content.length > MAX_CONTENT_CHARS) {
+    throw new Error(`${DETECTOR_NAME}: content exceeds the ${MAX_CONTENT_CHARS} character limit.`);
+  }
+  if (record.source !== undefined && record.source !== null && !isNonEmptyString(record.source)) {
+    throw new Error(`${DETECTOR_NAME}: "source" must be a non-empty string when present.`);
+  }
+  checkMobileLanguageGate(record, DETECTOR_NAME);
+  const source = isNonEmptyString(record.source) ? record.source : null;
+  const text = blankComments(record.content);
+  const hits = [];
+  const addHit = (pattern, index, snippet) => hits.push({ pattern, index, snippet });
+
+  // mobile-hardcoded-secret: secret-named binding = "literal".
+  const hardcodedRe = new RegExp(
+    `\\b([A-Za-z_][A-Za-z0-9_]*(?:${SENSITIVE}|keystore)[A-Za-z0-9_]*)\\s*(?::\\s*[A-Za-z_][A-Za-z0-9_<>?\\[\\]]*\\s*)?=(?!=)\\s*"([^"\\n]{8,})"`,
+    'gi');
+  for (const m of text.matchAll(hardcodedRe)) {
+    if (/^(?:example|changeme|placeholder|your[-_]|\\$\\{|<)/i.test(m[2])) continue;
+    addHit('mobile-hardcoded-secret', m.index, `${m[1]} = "..."`);
+  }
+
+  // mobile-plaintext-storage.
+  if (!/EncryptedSharedPreferences/.test(text)) {
+    const putRe = new RegExp(
+      `\\.putString\\s*\\(\\s*"[^"\\n]*${SENSITIVE}[^"\\n]*"\\s*,\\s*([A-Za-z_][A-Za-z0-9_.]*)`, 'gi');
+    for (const m of text.matchAll(putRe)) {
+      if (/getSharedPreferences|SharedPreferences/.test(text)) {
+        addHit('mobile-plaintext-storage', m.index, text.slice(m.index, m.index + m[0].length));
+      }
+    }
+  }
+  const defaultsRe = new RegExp(
+    `UserDefaults[^\\n;]*\\.set\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_.]*)\\s*,\\s*forKey:\\s*"[^"\\n]*${SENSITIVE}[^"\\n]*"`, 'gi');
+  for (const m of text.matchAll(defaultsRe)) {
+    addHit('mobile-plaintext-storage', m.index, text.slice(m.index, m.index + m[0].length));
+  }
+
+  // mobile-exported-component: manifest component tags.
+  const componentRe = /<(activity|activity-alias|receiver|provider|service)\b[^>]*>/g;
+  for (const m of text.matchAll(componentRe)) {
+    if (/android:exported\s*=\s*"true"/.test(m[0])
+        && !/android:permission\s*=/.test(m[0])) {
+      addHit('mobile-exported-component', m.index, m[0]);
+    }
+  }
+
+  // mobile-webview-bridge: JS on + (bridge | file access).
+  const jsOn = /(?:javaScriptEnabled\s*=\s*true|setJavaScriptEnabled\s*\(\s*true\s*\))/.exec(text);
+  if (jsOn) {
+    const bridge = /addJavascriptInterface\s*\(/.exec(text);
+    const fileAccess = /(?:allowFileAccess\s*=\s*true|setAllowFileAccess\s*\(\s*true\s*\)|allowUniversalAccessFromFileURLs\s*=\s*true|setAllowUniversalAccessFromFileURLs\s*\(\s*true\s*\))/.exec(text);
+    const sink = bridge || fileAccess;
+    if (sink) {
+      addHit('mobile-webview-bridge', sink.index,
+        text.slice(sink.index, sink.index + sink[0].length + 30));
+    }
+  }
+
+  // mobile-cleartext-traffic.
+  for (const m of text.matchAll(/android:usesCleartextTraffic\s*=\s*"true"|cleartextTrafficPermitted\s*=\s*"true"/g)) {
+    addHit('mobile-cleartext-traffic', m.index, m[0]);
+  }
+  for (const m of text.matchAll(/<key>NSAllowsArbitraryLoads<\/key>\s*<true\s*\/>/g)) {
+    addHit('mobile-cleartext-traffic', m.index, m[0]);
+  }
+
+  // mobile-tls-trust-all.
+  for (const m of text.matchAll(/checkServerTrusted\s*\([^)]*\)\s*(?::\s*[A-Za-z_][A-Za-z0-9_<>?,\s\[\]]*)?\{\s*\}/g)) {
+    addHit('mobile-tls-trust-all', m.index, 'checkServerTrusted(...) {}');
+  }
+  for (const m of text.matchAll(/HostnameVerifier\s*(?:\{[^}]*->\s*true|\([^)]*\)\s*\{[^}]*return\s+true)/g)) {
+    addHit('mobile-tls-trust-all', m.index, m[0]);
+  }
+  if (!/SecTrustEvaluate/.test(text)) {
+    const challenge = /URLCredential\s*\(\s*trust\s*:/.exec(text);
+    if (challenge && /didReceive\s+challenge|URLAuthenticationChallenge/.test(text)) {
+      addHit('mobile-tls-trust-all', challenge.index,
+        text.slice(challenge.index, challenge.index + challenge[0].length + 30));
+    }
+  }
+
+  // mobile-weak-crypto.
+  for (const m of text.matchAll(/Cipher\.getInstance\s*\(\s*"([^"\n]*(?:ECB|DES)[^"\n]*)"/g)) {
+    addHit('mobile-weak-crypto', m.index, `Cipher.getInstance("${m[1]}")`);
+  }
+  for (const m of text.matchAll(/MessageDigest\.getInstance\s*\(\s*"MD5"\s*\)|CC_MD5\s*\(|kCCAlgorithmDES\b/g)) {
+    addHit('mobile-weak-crypto', m.index, m[0]);
+  }
+
+  // mobile-biometric-no-crypto: authenticate(...) arg list
+  // (balanced parens) with no CryptoObject inside.
+  for (const m of text.matchAll(/\.authenticate\s*\(/g)) {
+    let depth = 1;
+    let i = m.index + m[0].length;
+    const start = i;
+    while (i < text.length && depth > 0) {
+      if (text[i] === '(') depth += 1;
+      else if (text[i] === ')') depth -= 1;
+      i += 1;
+    }
+    const args = text.slice(start, i - 1);
+    if (!/CryptoObject/.test(args)
+        && /BiometricPrompt|FingerprintManager|prompt|biometric/i.test(text)) {
+      addHit('mobile-biometric-no-crypto', m.index,
+        `authenticate(${args.trim().slice(0, 40)})`);
+    }
+  }
+
+  // mobile-deeplink-unvalidated: external URL source + sink,
+  // no scheme/host validation token anywhere in the file.
+  const linkSource = /(?:intent\s*\?\.\s*data|intent\.data|getIntent\(\)\.getData|onOpenURL|userActivity\.webpageURL)/.exec(text);
+  if (linkSource) {
+    const sink = /(?:\.loadUrl\s*\(|startActivity\s*\(|UIApplication\.shared\.open\s*\()/.exec(text);
+    const validated = /allowedHosts|allowlist|allowList|\.host\b|scheme\s*(?:==|!=)|host\s*(?:==|!=|\bin\b)|contains\s*\(\s*host/.test(text);
+    if (sink && !validated) {
+      addHit('mobile-deeplink-unvalidated', sink.index,
+        text.slice(sink.index, sink.index + sink[0].length + 30));
+    }
+  }
+
+  // mobile-sensitive-log.
+  // The (?![a-z]) guard keeps "pin" inside words like
+  // "Stopping"/"skipping" from matching (Keeper r366 sweep FP).
+  const logRe = new RegExp(
+    `\\b(?:Log\\.[dievw]|NSLog|print)\\s*\\([^)\\n]*\\b[A-Za-z_][A-Za-z0-9_]*${SENSITIVE}(?![a-z])[A-Za-z0-9_]*\\b`, 'gi');
+  for (const m of text.matchAll(logRe)) {
+    addHit('mobile-sensitive-log', m.index, text.slice(m.index, m.index + m[0].length));
+  }
+
+  hits.sort((a, b) => a.index - b.index);
+  const seen = new Set();
+  const rawFindings = [];
+  let truncated = 0;
+  for (const hit of hits) {
+    const { line, column } = lineColumn(text, hit.index);
+    const value = evidenceText(hit.snippet);
+    const key = `${hit.pattern}:${line}:${column}:${value}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (rawFindings.length >= MAX_FINDINGS_PER_RECORD) { truncated += 1; continue; }
+    const meta = PATTERN_META[hit.pattern];
+    const enclosing = enclosingFunction(text, hit.index);
+    const where = source
+      ? `source "${source}", line ${line}, column ${column}`
+      : `line ${line}, column ${column}`;
+    rawFindings.push({
+      finding_id: findingIdFor(hit.pattern, line, column, value),
+      title: `Mobile ${meta.label} in supplied text`,
+      vulnerability_type: meta.vulnerability_type,
+      description: `A ${meta.label} (${hit.pattern}) was found in operator-supplied mobile text at ${where}${enclosing ? ` in function ${enclosing}` : ''}. The detector scans only the text it is handed and never executes it; reachability and runtime behaviour are unproven — verify on a device/build variant before reporting.`,
+      impact: meta.impact,
+      remediation: meta.remediation,
+      severity: meta.severity,
+      cwe_id: meta.cwe_id,
+      steps_to_reproduce: [
+        `Run \`sentinel detect --detector ${DETECTOR_NAME} --input <record.json>\` over the record carrying the text.`,
+        `Observe the finding for ${hit.pattern} at ${where}.`,
+        'Verify out of band whether the shape is reachable in the shipped build before reporting.',
+      ],
+      proof_of_concept: `Matched ${hit.pattern} at ${where}: ${value}`,
+      evidence: [{
+        type: 'pattern-match', pattern: hit.pattern, line, column, match: value,
+        ...(enclosing ? { enclosing_function: enclosing } : {}),
+        ...(source ? { source } : {}),
+      }],
+      discovery_tool: tool || DETECTOR_NAME,
+      ...(isNonEmptyString(record.session_id) ? { session_id: record.session_id } : {}),
+      ...(isNonEmptyString(record.target_id) ? { target_id: record.target_id } : {}),
+      ...(isNonEmptyString(record.asset_id) ? { asset_id: record.asset_id } : {}),
+    });
+  }
+  return { rawFindings, truncated };
+}
+
+function mobileUnsafePatternsDetector(input, defaults) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('DETECTOR_INVALID_INPUT: detector input must be an object (a content record or a { tool, results } batch).');
+  }
+  let records;
+  let tool;
+  if (Array.isArray(input.results)) {
+    if (input.tool !== undefined && input.tool !== null && !isNonEmptyString(input.tool)) {
+      throw new Error('DETECTOR_INVALID_INPUT: batch tool must be a non-empty string when present.');
+    }
+    records = input.results;
+    tool = isNonEmptyString(input.tool) ? input.tool : undefined;
+  } else {
+    records = [input];
+    tool = undefined;
+  }
+  const findings = [];
+  const errors = [];
+  let skipped = 0;
+  for (const record of records) {
+    try {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) {
+        throw new Error(`${DETECTOR_NAME}: each record must be an object with a "content" string.`);
+      }
+      const { rawFindings, truncated } = scanRecord(record, tool);
+      for (const raw of rawFindings) findings.push(normalizeRawFinding(raw, defaults));
+      if (truncated > 0) {
+        errors.push(`${DETECTOR_NAME}: ${truncated} additional match${truncated === 1 ? '' : 'es'} truncated in this record (first ${MAX_FINDINGS_PER_RECORD} reported).`);
+      }
+    } catch (error) {
+      skipped += 1;
+      errors.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  return { findings, skipped, errors };
+}
+
+module.exports = mobileUnsafePatternsDetector;
+module.exports.mobileUnsafePatternsDetector = mobileUnsafePatternsDetector;
+module.exports.PATTERN_META = PATTERN_META;
+module.exports.MAX_CONTENT_CHARS = MAX_CONTENT_CHARS;
+module.exports.MAX_FINDINGS_PER_RECORD = MAX_FINDINGS_PER_RECORD;
+module.exports.findingIdFor = findingIdFor;

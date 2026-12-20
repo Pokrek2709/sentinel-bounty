@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Safe: exported activity guarded by a signature permission. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission android:name="fixture.permission.ADMIN"
+        android:protectionLevel="signature" />
+    <application>
+        <activity android:name=".AdminActivity"
+            android:exported="true"
+            android:permission="fixture.permission.ADMIN" />
+    </application>
+</manifest>

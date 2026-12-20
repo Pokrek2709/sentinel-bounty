@@ -1,0 +1,174 @@
+{
+  "round": 366,
+  "note": "Synthetic labeled mobile (Kotlin/Java Android + Swift iOS + manifest/plist) fixtures written for r366 (canonical shapes, not copied target code; all secrets are fixture strings). Positives also in corpus/labels.json; negatives must stay silent under mobile-unsafe-patterns. Textual single-file detector: reachability, manifest merging, and runtime/device behaviour are not proven.",
+  "positive": [
+    {
+      "file": "positive/mobile-biometric-01.kt",
+      "pattern": "mobile-biometric-no-crypto"
+    },
+    {
+      "file": "positive/mobile-biometric-02.java",
+      "pattern": "mobile-biometric-no-crypto"
+    },
+    {
+      "file": "positive/mobile-cleartext-01.xml",
+      "pattern": "mobile-cleartext-traffic"
+    },
+    {
+      "file": "positive/mobile-cleartext-02.plist",
+      "pattern": "mobile-cleartext-traffic"
+    },
+    {
+      "file": "positive/mobile-deeplink-01.kt",
+      "pattern": "mobile-deeplink-unvalidated"
+    },
+    {
+      "file": "positive/mobile-deeplink-02.swift",
+      "pattern": "mobile-deeplink-unvalidated"
+    },
+    {
+      "file": "positive/mobile-exported-01.xml",
+      "pattern": "mobile-exported-component"
+    },
+    {
+      "file": "positive/mobile-exported-02.xml",
+      "pattern": "mobile-exported-component"
+    },
+    {
+      "file": "positive/mobile-hardcoded-01.kt",
+      "pattern": "mobile-hardcoded-secret"
+    },
+    {
+      "file": "positive/mobile-hardcoded-02.swift",
+      "pattern": "mobile-hardcoded-secret"
+    },
+    {
+      "file": "positive/mobile-log-01.kt",
+      "pattern": "mobile-sensitive-log"
+    },
+    {
+      "file": "positive/mobile-log-02.swift",
+      "pattern": "mobile-sensitive-log"
+    },
+    {
+      "file": "positive/mobile-plaintext-01.kt",
+      "pattern": "mobile-plaintext-storage"
+    },
+    {
+      "file": "positive/mobile-plaintext-02.swift",
+      "pattern": "mobile-plaintext-storage"
+    },
+    {
+      "file": "positive/mobile-tls-01.kt",
+      "pattern": "mobile-tls-trust-all"
+    },
+    {
+      "file": "positive/mobile-tls-02.swift",
+      "pattern": "mobile-tls-trust-all"
+    },
+    {
+      "file": "positive/mobile-weakcrypto-01.kt",
+      "pattern": "mobile-weak-crypto"
+    },
+    {
+      "file": "positive/mobile-weakcrypto-02.java",
+      "pattern": "mobile-weak-crypto"
+    },
+    {
+      "file": "positive/mobile-webview-01.kt",
+      "pattern": "mobile-webview-bridge"
+    },
+    {
+      "file": "positive/mobile-webview-02.java",
+      "pattern": "mobile-webview-bridge"
+    }
+  ],
+  "negative": [
+    {
+      "file": "negative/mobile-biometric-crypto-01.kt",
+      "pattern": "mobile-biometric-no-crypto"
+    },
+    {
+      "file": "negative/mobile-biometric-crypto-02.java",
+      "pattern": "mobile-biometric-no-crypto"
+    },
+    {
+      "file": "negative/mobile-cleartext-ats-02.plist",
+      "pattern": "mobile-cleartext-traffic"
+    },
+    {
+      "file": "negative/mobile-cleartext-off-01.xml",
+      "pattern": "mobile-cleartext-traffic"
+    },
+    {
+      "file": "negative/mobile-deeplink-allowlist-01.kt",
+      "pattern": "mobile-deeplink-unvalidated"
+    },
+    {
+      "file": "negative/mobile-deeplink-allowlist-02.swift",
+      "pattern": "mobile-deeplink-unvalidated"
+    },
+    {
+      "file": "negative/mobile-exported-false-02.xml",
+      "pattern": "mobile-exported-component"
+    },
+    {
+      "file": "negative/mobile-exported-permission-01.xml",
+      "pattern": "mobile-exported-component"
+    },
+    {
+      "file": "negative/mobile-hardcoded-env-01.kt",
+      "pattern": "mobile-hardcoded-secret"
+    },
+    {
+      "file": "negative/mobile-hardcoded-keychain-02.swift",
+      "pattern": "mobile-hardcoded-secret"
+    },
+    {
+      "file": "negative/mobile-log-redacted-02.swift",
+      "pattern": "mobile-sensitive-log"
+    },
+    {
+      "file": "negative/mobile-log-safe-01.kt",
+      "pattern": "mobile-sensitive-log"
+    },
+    {
+      "file": "negative/mobile-plaintext-encrypted-01.kt",
+      "pattern": "mobile-plaintext-storage"
+    },
+    {
+      "file": "negative/mobile-plaintext-keychain-02.swift",
+      "pattern": "mobile-plaintext-storage"
+    },
+    {
+      "file": "negative/mobile-tls-evaluate-02.swift",
+      "pattern": "mobile-tls-trust-all"
+    },
+    {
+      "file": "negative/mobile-tls-pinning-01.kt",
+      "pattern": "mobile-tls-trust-all"
+    },
+    {
+      "file": "negative/mobile-weakcrypto-gcm-01.kt",
+      "pattern": "mobile-weak-crypto"
+    },
+    {
+      "file": "negative/mobile-weakcrypto-pbkdf2-02.java",
+      "pattern": "mobile-weak-crypto"
+    },
+    {
+      "file": "negative/mobile-webview-allowlist-02.kt",
+      "pattern": "mobile-webview-bridge"
+    },
+    {
+      "file": "negative/mobile-webview-jsoff-01.kt",
+      "pattern": "mobile-webview-bridge"
+    }
+  ],
+  "unmeasured": [
+    "mobile-cross-file: guard/config in another file (network security config XML, manifest merger, build variants)",
+    "mobile-runtime: device/emulator confirmation, Frida/hook resistance, root/jailbreak detection quality",
+    "mobile-native: JNI/NDK C/C++ and Objective-C surfaces, binary-only libraries",
+    "mobile-field-recall: recall on real apps (fixture recall only; Keeper sweep is FP/lead evidence)"
+  ]
+}
