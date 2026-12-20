@@ -120,6 +120,7 @@ const NO_SKILL_ANCHOR = {
   'go-field-recall-r370.md': 'round-370 Go field-recall doc; behavior described in the doc itself and the detector headers, no SKILL.md paragraph yet',
   'mobile-field-recall-r371.md': 'round-371 mobile field-recall doc; behavior described in the doc itself and the detector header, no SKILL.md paragraph yet',
   'api-field-recall-r372.md': 'round-372 api field-recall doc; behavior described in the doc itself and the detector header, no SKILL.md paragraph yet',
+  'go-ssrf-xfunc-r373.md': 'round-373 Go SSRF cross-function taint doc; behavior described in the doc itself and the detector header, no SKILL.md paragraph yet',
   'mattermost-pipeline-r360.md': 'round-360 pipeline field-test doc; no SKILL.md paragraph describes the round',
   'gap-closure-r361.md': 'round-361 gap-closure doc; behavior described in the doc itself, no SKILL.md paragraph yet',
 };

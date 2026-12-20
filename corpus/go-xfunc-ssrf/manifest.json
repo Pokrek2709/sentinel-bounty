@@ -1,0 +1,73 @@
+{
+  "round": 373,
+  "note": "Synthetic labeled Go cross-function SSRF fixtures written for r373 (one-hop taint: request source -> helper parameter / helper return -> http sink; sanitizer allowlist/host check breaks taint). Positives also in corpus/labels.json; negatives must stay silent under go-unsafe-patterns. A helper parameter with no request-tainted caller in the same file is intentionally not flagged (r370 broadening rejection).",
+  "positive": [
+    {
+      "file": "positive/go-ssrf-xfunc-param-01.go",
+      "pattern": "go-ssrf",
+      "shape": "helper-param"
+    },
+    {
+      "file": "positive/go-ssrf-xfunc-return-source-02.go",
+      "pattern": "go-ssrf",
+      "shape": "helper-return-source"
+    },
+    {
+      "file": "positive/go-ssrf-xfunc-return-param-03.go",
+      "pattern": "go-ssrf",
+      "shape": "helper-return-param"
+    },
+    {
+      "file": "positive/go-ssrf-xfunc-newrequest-do-04.go",
+      "pattern": "go-ssrf",
+      "shape": "helper-param-newrequest-do"
+    },
+    {
+      "file": "positive/go-ssrf-xfunc-body-post-05.go",
+      "pattern": "go-ssrf",
+      "shape": "helper-param-body"
+    },
+    {
+      "file": "positive/go-ssrf-xfunc-method-06.go",
+      "pattern": "go-ssrf",
+      "shape": "method-helper-param"
+    }
+  ],
+  "negative": [
+    {
+      "file": "negative/go-ssrf-xfunc-constant-01.go",
+      "pattern": "go-ssrf",
+      "shape": "constant-caller"
+    },
+    {
+      "file": "negative/go-ssrf-xfunc-sanitizer-helper-02.go",
+      "pattern": "go-ssrf",
+      "shape": "sanitizer-in-helper"
+    },
+    {
+      "file": "negative/go-ssrf-xfunc-sanitizer-caller-03.go",
+      "pattern": "go-ssrf",
+      "shape": "sanitizer-in-caller"
+    },
+    {
+      "file": "negative/go-ssrf-xfunc-allowlist-contains-04.go",
+      "pattern": "go-ssrf",
+      "shape": "host-allowlist-contains"
+    },
+    {
+      "file": "negative/go-ssrf-xfunc-config-05.go",
+      "pattern": "go-ssrf",
+      "shape": "config-caller"
+    },
+    {
+      "file": "negative/go-ssrf-xfunc-validate-return-06.go",
+      "pattern": "go-ssrf",
+      "shape": "validate-url-return"
+    },
+    {
+      "file": "negative/go-ssrf-xfunc-constant-return-07.go",
+      "pattern": "go-ssrf",
+      "shape": "constant-return"
+    }
+  ]
+}

@@ -50,7 +50,7 @@ silently settled.
 
 ### Measured metrics (round 370)
 
-- Detector recall **138/138** on the labeled corpus
+- Detector recall **144/144** on the labeled corpus
   (`node scripts/measure-recall.cjs`): Solidity 32, Go 26
   (r364 unsafe-pattern + r365 race synthetic fixtures,
   fixture-proven only), api 24 (r367 synthetic fixtures),

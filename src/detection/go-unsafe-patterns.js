@@ -7,6 +7,11 @@
 // suppression, InsecureSkipVerify assignment form), patched
 // FP 0/8 for these patterns; SSRF 0/2 (URL taint crosses
 // functions in both cases) stays the named field gap.
+// Round 373 adds one-hop cross-function SSRF taint (below):
+// the r370 excerpts alone still carry no caller/source, so
+// excerpt-level SSRF field recall stays 0/2 honestly; the
+// same helper shape with a request-tainted caller in the
+// same file now hits (tests/go-ssrf-xfunc.test.js).
 //
 // Why it exists, measured: the r359 curriculum left the `go`
 // surface class unmeasured (no Go detector, fixture, or corpus
@@ -39,10 +44,24 @@
 //                        file shows a Clean + HasPrefix/Rel
 //                        containment guard (file-level, honest
 //                        approximation)
-//   go-ssrf              http.Get/Post/Head/NewRequest with a
-//                        request-tainted URL (CWE-918, high);
-//                        suppressed when the file shows a host
-//                        allowlist check
+//   go-ssrf              http.Get/Post/Head/PostForm,
+//                        client.Get/Post/Head/PostForm,
+//                        http.NewRequest(+WithContext), or
+//                        client.Do(req) with a request-tainted
+//                        URL (CWE-918, high). One-hop
+//                        cross-function taint (r373): a
+//                        request-tainted caller argument
+//                        flowing into a helper parameter that
+//                        reaches the sink, a helper returning
+//                        a request-tainted value, and a helper
+//                        returning a value derived from its
+//                        parameter called with a tainted
+//                        argument. A host-allowlist /
+//                        url.Parse+host-validation /
+//                        validateURL-style sanitizer in the
+//                        helper or the caller breaks taint;
+//                        a constant or config caller argument
+//                        does not taint a helper parameter.
 //   go-xss-template      template.HTML(non-literal) or
 //                        fmt.Fprintf(w, "<...>"+tainted)
 //                        (CWE-79, high)
@@ -54,14 +73,23 @@
 //                        math/rand for jitter/shuffle does not
 //                        match; crypto/rand never matches.
 //
-// Taint sources: FormValue/FormFile, URL.Query/Path, Header.Get,
-// mux.Vars, PathValue, os.Args. Taint propagates through
-// assignments, fmt.Sprintf, concatenation, and filepath.Join
-// within the one supplied text (fixpoint over assignments).
-// It does NOT cross function boundaries, struct fields, or
-// files — a tainted value arriving as a parameter is invisible
-// unless the sink shape itself is dynamic (SQL format, shell
-// string, template.HTML). A match proves the sink shape is
+// Taint sources: FormValue/PostFormValue/FormFile, Form.Get,
+// URL.Query/Path, RequestURI, Header.Get, mux.Vars, PathValue,
+// os.Args, io.ReadAll(r.Body), json decode of r.Body, and
+// gin/echo-style c.Query/PostForm/GetHeader, web.Params.
+// Taint propagates through assignments, fmt.Sprintf,
+// concatenation, and filepath.Join within the one supplied
+// text (fixpoint over assignments), and — for SSRF only —
+// across ONE function hop in the same file via the summaries
+// above. It does NOT cross two hops (handler -> helper ->
+// helper sink is unproven by design), struct fields, channels
+// or goroutine arguments beyond a direct call expression,
+// reflection/interface dispatch (a call is matched by bare
+// function/method name only, so same-named methods can
+// collide), or files — a parameter with no request-tainted
+// caller in the supplied text is NOT tainted (broadening to
+// every http.Get(variable) was rejected at r370: it flags
+// legitimate config-driven fetches). A match proves the sink shape is
 // present in operator-supplied local text; reachability and
 // exploitability stay unproven, so confidence is `potential`.
 // Test files (_test.go) are scanned like any other text; the
@@ -171,7 +199,12 @@ function blankComments(text) {
   return out.join('');
 }
 
-const TAINT_SOURCE = /(?:\.FormValue\s*\(|\.FormFile\s*\(|\.URL\.Query\s*\(|\.URL\.Path\b|\.Header\.Get\s*\(|mux\.Vars\s*\(|\.PathValue\s*\(|os\.Args\b|web\.Params\s*\(|\.Param\s*\(|(?:c|ctx|context)\.(?:Query|PostForm|GetHeader)\s*\()/;
+const TAINT_SOURCE = /(?:\.FormValue\s*\(|\.PostFormValue\s*\(|\.FormFile\s*\(|\.(?:Form|PostForm)\.Get\s*\(|\.URL\.Query\s*\(|\.URL\.Path\b|\.RequestURI\b|\.Header\.Get\s*\(|mux\.Vars\s*\(|\.PathValue\s*\(|os\.Args\b|web\.Params\s*\(|\.Param\s*\(|(?:c|ctx|context)\.(?:Query|PostForm|GetHeader)\s*\(|(?:io|ioutil)\.ReadAll\s*\(\s*(?:r|req|request)\.Body\b)/;
+// Sanitizer call shape: validateURL / sanitizeHost /
+// isAllowedHost / checkRedirect-style guard helpers. An
+// assignment from such a call, or a variable passed to one
+// as a guard in the same function, is treated as clean.
+const SANITIZER_CALL = /\b\w*(?:[Vv]alidate|[Ss]anitize|[Aa]llowed|[Cc]heck|[Vv]erify)(?:URL|Url|Host|Redirect|Target)\w*\s*\(/;
 const IDENT = /[A-Za-z_][A-Za-z0-9_]*/g;
 
 function identifiersIn(expr) {
@@ -203,8 +236,12 @@ function assignmentsIn(text) {
       else if ((c === '\n' || c === ';') && depth === 0) break;
       end += 1;
     }
-    for (const name of match[1].split(',').map((n) => n.trim())) {
-      result.push({ name, expr: text.slice(start, end), index: match.index });
+    const names = match[1].split(',').map((n) => n.trim());
+    for (const name of names) {
+      result.push({
+        name, expr: text.slice(start, end), index: match.index,
+        arity: names.length,
+      });
     }
   }
   return result;
@@ -226,6 +263,26 @@ function isFormatExpr(expr) {
 // FP class on the r364 Mattermost sweep (sqlstore `query`
 // built by a parameterized builder in one function, formatted
 // in another). File-level assignments apply everywhere.
+const TYPE_KEYWORDS = new Set(['string', 'int', 'int64', 'int32', 'uint', 'uint64',
+  'bool', 'error', 'byte', 'rune', 'float64', 'float32', 'any', 'interface']);
+
+function paramNames(text, openIndex) {
+  const parsed = callArgs(text, openIndex);
+  if (!parsed) return [];
+  const names = [];
+  for (const segment of parsed.args) {
+    const seg = segment.trim();
+    const named = seg.match(/^([A-Za-z_][A-Za-z0-9_]*)\s+\S/);
+    if (named && !TYPE_KEYWORDS.has(named[1])) { names.push(named[1]); continue; }
+    // `a, b string` splits into `a` + `b string`; a bare
+    // non-type identifier segment is a grouped name.
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(seg) && !TYPE_KEYWORDS.has(seg)) {
+      names.push(seg);
+    }
+  }
+  return names;
+}
+
 function functionSpans(text) {
   const spans = [];
   const re = /\bfunc\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
@@ -238,29 +295,105 @@ function functionSpans(text) {
       if (text[i] === '{') depth += 1;
       else if (text[i] === '}') {
         depth -= 1;
-        if (depth === 0) { spans.push({ start: brace, end: i, name: match[1] }); break; }
+        if (depth === 0) {
+          spans.push({
+            start: brace, end: i, name: match[1],
+            declIndex: match.index,
+            params: paramNames(text, match.index + match[0].length - 1),
+          });
+          break;
+        }
       }
     }
   }
   return spans;
 }
 
-function computeTaint(text, span) {
-  const spans = functionSpans(text);
-  const assigns = assignmentsIn(text).filter(({ index }) => {
+// Variables proven clean in one function span by a host
+// check: `parsed, _ := url.Parse(raw)` plus a check on
+// parsed.Host (allowlist map, slices.Contains, HasSuffix,
+// ==/!=, switch) sanitizes both parsed and raw; a variable
+// passed to a validateURL-style guard is sanitized too.
+function sanitizedVars(text, span, assigns) {
+  const clean = new Set();
+  if (!span) return clean;
+  const body = text.slice(span.start, span.end + 1);
+  for (const { name, expr, index } of assigns) {
+    if (index < span.start || index > span.end) continue;
+    if (!/\burl\.Parse(?:RequestURI)?\s*\(/.test(expr)) continue;
+    const hostChecked = new RegExp(`\\b${name}\\.Host\\b`).test(body)
+      && /(?:allowed|allowlist|Contains|HasSuffix|HasPrefix|==|!=|switch)/i.test(body);
+    if (!hostChecked) continue;
+    clean.add(name);
+    for (const id of identifiersIn(expr)) {
+      if (!['url', 'Parse', 'ParseRequestURI'].includes(id)) clean.add(id);
+    }
+  }
+  for (const match of body.matchAll(new RegExp(SANITIZER_CALL.source, 'g'))) {
+    const open = span.start + match.index + match[0].length - 1;
+    const parsed = callArgs(text, open);
+    if (!parsed) continue;
+    for (const arg of parsed.args) {
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(arg.trim())) clean.add(arg.trim());
+    }
+  }
+  return clean;
+}
+
+// Does expr call a one-hop return helper in a tainted way?
+// summaries: { sourceReturn: Set<name>,
+//              paramReturn: Map<name, paramIndex[]> }
+function returnHelperTaint(expr, tainted, summaries) {
+  if (!summaries) return false;
+  for (const match of expr.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
+    const name = match[1];
+    if (summaries.sourceReturn.has(name)) return true;
+    const indexes = summaries.paramReturn.get(name);
+    if (!indexes) continue;
+    const parsed = callArgs(expr, match.index + match[0].length - 1);
+    if (!parsed) continue;
+    for (const idx of indexes) {
+      const arg = parsed.args[idx];
+      if (arg !== undefined
+          && (TAINT_SOURCE.test(arg) || referencesAny(arg, tainted))) return true;
+    }
+  }
+  return false;
+}
+
+function computeTaint(text, span, opts = {}) {
+  const spans = opts.spans || functionSpans(text);
+  const allAssigns = opts.assigns || assignmentsIn(text);
+  const assigns = allAssigns.filter(({ index }) => {
     if (!span) return true;
     if (index >= span.start && index <= span.end) return true;
     // File-level assignment: outside every function span.
     return !spans.some((sp) => index >= sp.start && index <= sp.end);
   });
+  const clean = sanitizedVars(text, span, allAssigns);
   const tainted = new Set();
+  for (const seed of opts.seed || []) {
+    if (!clean.has(seed)) tainted.add(seed);
+  }
+  // json.NewDecoder(r.Body).Decode(&payload) taints payload.
+  if (span) {
+    const body = text.slice(span.start, span.end + 1);
+    if (/NewDecoder\s*\(\s*(?:r|req|request)\.Body\b/.test(body)) {
+      for (const m of body.matchAll(/\.Decode\s*\(\s*&([A-Za-z_][A-Za-z0-9_]*)/g)) {
+        if (!clean.has(m[1])) tainted.add(m[1]);
+      }
+    }
+  }
   const formatted = new Set();
   const builder = new Set();
   for (let pass = 0; pass < 6; pass += 1) {
     let changed = false;
-    for (const { name, expr } of assigns) {
-      if (!tainted.has(name)
-          && (TAINT_SOURCE.test(expr) || referencesAny(expr, tainted))) {
+    for (const { name, expr, arity } of assigns) {
+      if (!tainted.has(name) && !clean.has(name)
+          && !SANITIZER_CALL.test(expr)
+          && (TAINT_SOURCE.test(expr)
+            || (arity === 1 && referencesAny(expr, tainted))
+            || returnHelperTaint(expr, tainted, opts.summaries))) {
         tainted.add(name); changed = true;
       }
       // A query from a parameterized builder (.ToSql()) is not a
@@ -276,7 +409,7 @@ function computeTaint(text, span) {
     if (!changed) break;
   }
   for (const name of builder) formatted.delete(name);
-  return { tainted, formatted, builder };
+  return { tainted, formatted, builder, clean };
 }
 
 // Balanced-paren argument list starting at the '(' index.
@@ -329,6 +462,17 @@ function isDynamicExpr(expr, taint) {
   return false;
 }
 
+// SSRF taint test for one expression in one function:
+// request source, tainted variable, or one-hop return
+// helper; a sanitizer call or a bare literal is clean.
+function isTaintedExpr(expr, taint, summaries) {
+  if (expr === undefined || isStringLiteral(expr)) return false;
+  if (SANITIZER_CALL.test(expr)) return false;
+  if (TAINT_SOURCE.test(expr)) return true;
+  if (referencesAny(expr, taint.tainted)) return true;
+  return returnHelperTaint(expr, taint.tainted, summaries);
+}
+
 function lineColumn(text, index) {
   const before = text.slice(0, index);
   const line = before.split('\n').length;
@@ -355,6 +499,8 @@ function findingIdFor(patternId, line, column, match) {
 const SQL_SINKS = /\b(?:Query|QueryContext|QueryRow|QueryRowContext|Exec|ExecContext|Prepare|PrepareContext|Where|Raw)\s*\(/g;
 const PATH_SINKS = /\b(?:os\.ReadFile|os\.Open|os\.OpenFile|os\.Create|os\.WriteFile|os\.Remove|ioutil\.ReadFile|ioutil\.WriteFile)\s*\(/g;
 const SSRF_SINKS = /\bhttp\.(?:Get|Post|Head|PostForm)\s*\(/g;
+const CLIENT_SINKS = /\b(?:client|httpClient)\.(?:Get|Post|Head|PostForm)\s*\(/g;
+const DO_SINKS = /\.Do\s*\(/g;
 const NEW_REQUEST = /\bhttp\.NewRequest(?:WithContext)?\s*\(/g;
 const EXEC_SINKS = /\bexec\.(Command|CommandContext)\s*\(/g;
 const SECURITY_NAME = /(token|session|password|passwd|secret|otp|nonce|api[_-]?key|auth[_-]?code|verification[_-]?code)/i;
@@ -373,19 +519,77 @@ function scanRecord(record, tool) {
   const source = isNonEmptyString(record.source) ? record.source : null;
   const text = blankComments(record.content);
   const spans = functionSpans(text);
+  const allAssigns = assignmentsIn(text);
+  // One-hop return summaries (r373): helpers returning a
+  // request-tainted value, and helpers returning a value
+  // derived from a parameter. A return of an SSRF sink call
+  // itself is not a URL return. Sanitized returns stay out
+  // because sanitizedVars removes them from taint.
+  const summaries = { sourceReturn: new Set(), paramReturn: new Map() };
+  for (const span of spans) {
+    const body = text.slice(span.start, span.end + 1);
+    const returns = [...body.matchAll(/\breturn\s+([^\n;]+)/g)]
+      .map((m) => m[1])
+      .filter((expr) => !/\bhttp\.(?:Get|Post|Head|PostForm|NewRequest)/.test(expr)
+        && !SANITIZER_CALL.test(expr));
+    if (returns.length === 0) continue;
+    const clean = sanitizedVars(text, span, allAssigns);
+    const local = allAssigns.filter(
+      ({ index }) => index >= span.start && index <= span.end);
+    const derivedFrom = (seeds) => {
+      const derived = new Set([...seeds].filter((n) => !clean.has(n)));
+      for (let pass = 0; pass < 6; pass += 1) {
+        let changed = false;
+        for (const { name, expr, arity } of local) {
+          if (!derived.has(name) && !clean.has(name) && arity === 1
+              && !SANITIZER_CALL.test(expr)
+              && referencesAny(expr, derived)) {
+            derived.add(name); changed = true;
+          }
+        }
+        if (!changed) break;
+      }
+      return derived;
+    };
+    const sourceSeeds = new Set();
+    for (const { name, expr } of local) {
+      if (TAINT_SOURCE.test(expr)) sourceSeeds.add(name);
+    }
+    if (/NewDecoder\s*\(\s*(?:r|req|request)\.Body\b/.test(body)) {
+      for (const m of body.matchAll(/\.Decode\s*\(\s*&([A-Za-z_][A-Za-z0-9_]*)/g)) {
+        sourceSeeds.add(m[1]);
+      }
+    }
+    const sourceDerived = derivedFrom(sourceSeeds);
+    if (returns.some((expr) => TAINT_SOURCE.test(expr)
+        || referencesAny(expr, sourceDerived))) {
+      summaries.sourceReturn.add(span.name);
+    }
+    span.params.forEach((param, idx) => {
+      if (clean.has(param)) return;
+      const derived = derivedFrom([param]);
+      if (returns.some((expr) => referencesAny(expr, derived))) {
+        if (!summaries.paramReturn.has(span.name)) {
+          summaries.paramReturn.set(span.name, []);
+        }
+        summaries.paramReturn.get(span.name).push(idx);
+      }
+    });
+  }
   const taintCache = new Map();
   const taintAt = (index) => {
     const span = spans.find((sp) => index >= sp.start && index <= sp.end) || null;
     const key = span ? span.start : -1;
-    if (!taintCache.has(key)) taintCache.set(key, computeTaint(text, span));
+    if (!taintCache.has(key)) {
+      taintCache.set(key, computeTaint(text, span,
+        { spans, assigns: allAssigns, summaries }));
+    }
     return taintCache.get(key);
   };
   const taint = taintAt(0);
 
   const hasPathGuard = /(?:filepath|path)\.Clean\s*\(/.test(text)
     && /(?:strings\.HasPrefix\s*\(|filepath\.Rel\s*\()/.test(text);
-  const hasHostAllowlist = /(?:allowedHosts|allowlist|allowed_hosts)\s*\[/i.test(text)
-    || /slices\.Contains\s*\([^)]*\.Host\b/.test(text);
   const importsMathRand = /"math\/rand(?:\/v2)?"/.test(text);
 
   const hits = []; // { pattern, index, snippet }
@@ -452,26 +656,81 @@ function scanRecord(record, tool) {
     }
   }
 
-  // go-ssrf
-  if (!hasHostAllowlist) {
-    for (const match of text.matchAll(SSRF_SINKS)) {
+  // go-ssrf: direct sink with a tainted URL, plus one-hop
+  // cross-function flow (r373). Sanitizers break taint in
+  // computeTaint/sanitizedVars, so there is no file-level
+  // allowlist suppression any more: a host check on one URL
+  // does not silence a fetch of another tainted URL.
+  {
+    const sinkSites = []; // { index, urlArg, snippet }
+    const collect = (regex, argIndexOf) => {
+      for (const match of text.matchAll(regex)) {
+        const open = match.index + match[0].length - 1;
+        const parsed = callArgs(text, open);
+        if (!parsed || parsed.args.length === 0) continue;
+        const urlArg = parsed.args[argIndexOf(match)];
+        if (urlArg === undefined) continue;
+        sinkSites.push({
+          index: match.index, urlArg,
+          snippet: text.slice(match.index, parsed.end + 1),
+        });
+      }
+    };
+    collect(SSRF_SINKS, () => 0);
+    collect(CLIENT_SINKS, () => 0);
+    collect(NEW_REQUEST, (m) => (/WithContext/.test(m[0]) ? 2 : 1));
+    // client.Do(req): only when req was not built by a local
+    // NewRequest (that site is the finding), e.g. a request
+    // arriving as a helper parameter.
+    for (const match of text.matchAll(DO_SINKS)) {
       const open = match.index + match[0].length - 1;
       const parsed = callArgs(text, open);
       if (!parsed || parsed.args.length === 0) continue;
-      const urlArg = parsed.args[0];
-      if (TAINT_SOURCE.test(urlArg) || referencesAny(urlArg, taintAt(match.index).tainted)) {
-        addHit('go-ssrf', match.index, text.slice(match.index, parsed.end + 1));
+      const reqArg = parsed.args[0].trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(reqArg)) continue;
+      const span = spans.find((sp) => match.index >= sp.start && match.index <= sp.end);
+      const localNewRequest = allAssigns.some(({ name, expr, index }) => name === reqArg
+        && /\bhttp\.NewRequest/.test(expr)
+        && (!span || (index >= span.start && index <= span.end)));
+      if (localNewRequest) continue;
+      sinkSites.push({
+        index: match.index, urlArg: reqArg,
+        snippet: text.slice(match.index, parsed.end + 1),
+      });
+    }
+    for (const site of sinkSites) {
+      if (isTaintedExpr(site.urlArg, taintAt(site.index), summaries)) {
+        addHit('go-ssrf', site.index, site.snippet);
       }
     }
-    for (const match of text.matchAll(NEW_REQUEST)) {
-      const open = match.index + match[0].length - 1;
-      const parsed = callArgs(text, open);
-      if (!parsed || parsed.args.length === 0) continue;
-      const urlArg = parsed.args[/WithContext/.test(match[0]) ? 2 : 1];
-      if (urlArg !== undefined
-          && (TAINT_SOURCE.test(urlArg) || referencesAny(urlArg, taintAt(match.index).tainted))) {
-        addHit('go-ssrf', match.index, text.slice(match.index, parsed.end + 1));
-      }
+    // Helper-parameter flow: parameter p of F reaches a sink
+    // in F (seeded taint, sanitizer in F breaks it), and a
+    // caller in the same file passes a request-tainted
+    // argument for p. Constant/config/sanitized caller
+    // arguments do not hit; a helper with no tainted caller
+    // in the supplied text does not hit either.
+    for (const site of sinkSites) {
+      const fn = spans.find((sp) => site.index >= sp.start && site.index <= sp.end);
+      if (!fn || fn.params.length === 0) continue;
+      const unseeded = computeTaint(text, fn, { spans, assigns: allAssigns });
+      if (isTaintedExpr(site.urlArg, unseeded, null)) continue;
+      fn.params.forEach((param, paramIdx) => {
+        const seeded = computeTaint(text, fn,
+          { spans, assigns: allAssigns, seed: [param], summaries });
+        if (!isTaintedExpr(site.urlArg, seeded, summaries)) return;
+        const callRe = new RegExp(`\\b${fn.name}\\s*\\(`, 'g');
+        for (const call of text.matchAll(callRe)) {
+          if (call.index >= fn.declIndex && call.index < fn.start) continue;
+          const parsed = callArgs(text, call.index + call[0].length - 1);
+          if (!parsed) continue;
+          const arg = parsed.args[paramIdx];
+          if (arg !== undefined
+              && isTaintedExpr(arg, taintAt(call.index), summaries)) {
+            addHit('go-ssrf', site.index, site.snippet);
+            break;
+          }
+        }
+      });
     }
   }
 

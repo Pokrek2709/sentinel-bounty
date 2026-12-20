@@ -1687,5 +1687,77 @@
     "label-source": "Synthetic labeled fixture written for round 368 (canonical npm/package shapes, not copied target code; all secrets are fixture strings); negatives in corpus/npm/negative/, manifest corpus/npm/manifest.json",
     "note": "Fixture-proven only: recall on synthetic shapes does not prove field recall; Keeper r368 sweep is the field lead/FP evidence (Patchstack r350 clones no longer available locally).",
     "source": "synthetic-npm"
+  },
+  {
+    "cwe": "CWE-918",
+    "detector-expected": "go-unsafe-patterns",
+    "family": "go",
+    "file": "go-xfunc-ssrf/positive/go-ssrf-xfunc-param-01.go",
+    "flaw": "request URL passed to a helper parameter that reaches http.Get",
+    "function": "fetchPreview",
+    "id": "go-go-ssrf-xfunc-param-01",
+    "label-source": "Synthetic labeled fixture written for round 373 (one-hop cross-function SSRF taint shape, not copied target code); negatives in corpus/go-xfunc-ssrf/negative/, manifest corpus/go-xfunc-ssrf/manifest.json",
+    "note": "Fixture-proven only: one hop in the same file; a parameter with no request-tainted caller in the supplied text stays silent by design (r370).",
+    "source": "synthetic-go"
+  },
+  {
+    "cwe": "CWE-918",
+    "detector-expected": "go-unsafe-patterns",
+    "family": "go",
+    "file": "go-xfunc-ssrf/positive/go-ssrf-xfunc-return-source-02.go",
+    "flaw": "helper returns request query URL fetched by caller",
+    "function": "proxyHandler",
+    "id": "go-go-ssrf-xfunc-return-source-02",
+    "label-source": "Synthetic labeled fixture written for round 373 (one-hop cross-function SSRF taint shape, not copied target code); negatives in corpus/go-xfunc-ssrf/negative/, manifest corpus/go-xfunc-ssrf/manifest.json",
+    "note": "Fixture-proven only: one hop in the same file; a parameter with no request-tainted caller in the supplied text stays silent by design (r370).",
+    "source": "synthetic-go"
+  },
+  {
+    "cwe": "CWE-918",
+    "detector-expected": "go-unsafe-patterns",
+    "family": "go",
+    "file": "go-xfunc-ssrf/positive/go-ssrf-xfunc-return-param-03.go",
+    "flaw": "helper builds target URL from a request header parameter",
+    "function": "adminHandler",
+    "id": "go-go-ssrf-xfunc-return-param-03",
+    "label-source": "Synthetic labeled fixture written for round 373 (one-hop cross-function SSRF taint shape, not copied target code); negatives in corpus/go-xfunc-ssrf/negative/, manifest corpus/go-xfunc-ssrf/manifest.json",
+    "note": "Fixture-proven only: one hop in the same file; a parameter with no request-tainted caller in the supplied text stays silent by design (r370).",
+    "source": "synthetic-go"
+  },
+  {
+    "cwe": "CWE-918",
+    "detector-expected": "go-unsafe-patterns",
+    "family": "go",
+    "file": "go-xfunc-ssrf/positive/go-ssrf-xfunc-newrequest-do-04.go",
+    "flaw": "request URL passed to a helper building NewRequest + client.Do",
+    "function": "fetchViaClient",
+    "id": "go-go-ssrf-xfunc-newrequest-do-04",
+    "label-source": "Synthetic labeled fixture written for round 373 (one-hop cross-function SSRF taint shape, not copied target code); negatives in corpus/go-xfunc-ssrf/negative/, manifest corpus/go-xfunc-ssrf/manifest.json",
+    "note": "Fixture-proven only: one hop in the same file; a parameter with no request-tainted caller in the supplied text stays silent by design (r370).",
+    "source": "synthetic-go"
+  },
+  {
+    "cwe": "CWE-918",
+    "detector-expected": "go-unsafe-patterns",
+    "family": "go",
+    "file": "go-xfunc-ssrf/positive/go-ssrf-xfunc-body-post-05.go",
+    "flaw": "request body passed to a helper parameter that reaches http.Post",
+    "function": "postTo",
+    "id": "go-go-ssrf-xfunc-body-post-05",
+    "label-source": "Synthetic labeled fixture written for round 373 (one-hop cross-function SSRF taint shape, not copied target code); negatives in corpus/go-xfunc-ssrf/negative/, manifest corpus/go-xfunc-ssrf/manifest.json",
+    "note": "Fixture-proven only: one hop in the same file; a parameter with no request-tainted caller in the supplied text stays silent by design (r370).",
+    "source": "synthetic-go"
+  },
+  {
+    "cwe": "CWE-918",
+    "detector-expected": "go-unsafe-patterns",
+    "family": "go",
+    "file": "go-xfunc-ssrf/positive/go-ssrf-xfunc-method-06.go",
+    "flaw": "gin query value passed to a method helper that reaches http.Get",
+    "function": "fetch",
+    "id": "go-go-ssrf-xfunc-method-06",
+    "label-source": "Synthetic labeled fixture written for round 373 (one-hop cross-function SSRF taint shape, not copied target code); negatives in corpus/go-xfunc-ssrf/negative/, manifest corpus/go-xfunc-ssrf/manifest.json",
+    "note": "Fixture-proven only: one hop in the same file; a parameter with no request-tainted caller in the supplied text stays silent by design (r370).",
+    "source": "synthetic-go"
   }
 ]
