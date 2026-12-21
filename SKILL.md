@@ -63,7 +63,11 @@ Measured state at r377:
   gate; r377 without an account sent zero requests to
   in-scope assets (the required `X-Intigriti-Username` header
   could not be met), public-docs observation only, all seven
-  hypotheses unreachable.
+  hypotheses unreachable. Latest new-target search r382
+  (`docs/target-search-r382.md`): advact AG adjusted 44.5
+  watchlist top, router no-go pending operator GObugfree
+  account + AI clarification/risk decision + hunting word;
+  GObugfree platform 36 and Socket 35 borderline watchlist.
 - Standing authorizations (operator, recorded in operator
   memory, restated here so a fresh session does not re-ask):
   clone + sweep of public audit source runs automatically
