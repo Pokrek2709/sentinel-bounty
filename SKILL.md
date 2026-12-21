@@ -4,6 +4,94 @@ Description: Safety-first controlled wrapper, persistent kill switch, scope mana
 
 Status: **verified as a custom local Muse skill installation, not as an official Meta Muse integration.** The source file lives here; a custom-skill installation must place a copy named `SKILL.md` at the installed skill directory's root. This is not evidence of a supported Meta Muse skill manifest. Releases are cut on the v1.x tag line (current release v1.0.0, round 142); see `docs/release-process-v1.md`.
 
+## Current state (round 377, 2026-12-21)
+
+This section supersedes any older round/state claim elsewhere in
+this file. It was brought current in round 378 (docs only; no
+detector behavior changed) from the round reports r351–r377 and
+the README measured-metrics section. The latest code commit is
+r376 (`a4565df`); r377 was a no-commit round (see parked gates
+below).
+
+Measured state at r377:
+
+- Corpus recall **154/154**, clean-code false positives **12**,
+  test suite **4,151** (4,146 pass / 0 fail / 5 skipped), docs
+  cross-reference guard **8/8**, capability curriculum **8/8
+  classes measured** (no unmeasured class remains).
+- Field recall on non-synthetic advisory excerpts: npm
+  **15/20** (r369), Go **11/18** (r370), mobile **20/21**
+  (r371), api **20/23** (r372). Fixture recall is not field
+  recall; both are reported, never blended.
+- Hunter-methodology modules r351–r359 (principles
+  reimplemented locally; no third-party text/code/toolchain):
+  r351 target-condition router (fail-closed mode selection:
+  source-audit / manual-two-account / manual-single-account /
+  recon-only / no-go), r352 passive asset graph, r353
+  feature-flow graph + sibling matrix, r354 hypothesis
+  notebook + target memory, r355 historical surface mining
+  (pin + sha256), r356 bundle/JS/API artefact miner (secret
+  values hash-only, never printed; r361 added `--dir` clone
+  inventory), r357 heat-map + one-path selection (r361 shared
+  program-facts record from the router; r362 smell-score
+  calibration `adjustedScore = score + unknownWeight × 0.25`),
+  r358 evidence pack, r359 capability curriculum +
+  disclosed-pattern loop. Each stage is an offline pure
+  function plus a freeze-gated CLI under `scripts/` reading
+  local JSON only; hypotheses stay hypotheses
+  (`finding: false`, `severity: null`) until the evidence
+  gate passes. r360 field-tested the pipeline on Mattermost
+  (honestly-empty held); r363 re-recon confirmed Hostinger
+  watchlist but router no-go.
+- First fixtures closed the then-unmeasured classes: Go
+  `go-unsafe-patterns` (r364, 14/14, FP 0/14), Go race
+  `go-race-patterns` (r365, 12/12, FP 0/12), mobile
+  `mobile-unsafe-patterns` (r366, 20/20, FP 0/20; r375 five
+  subshapes 10/10, FP 0/10, field recall still unmeasured),
+  api `api-unsafe-patterns` (r367, 24/24, FP 0/24), npm
+  `npm-unsafe-patterns` (r368, 24/24, FP 0/24). r373 added
+  one-hop cross-function Go SSRF taint (fixture 6/6, FP 0/7);
+  the two r370 advisory excerpts stay 0/2 at snippet level
+  without callers, so Go field recall stays 11/18.
+- Parked at operator-account gates, neither honestly-empty,
+  no checkmark: **Porkbun** (r374, `docs/porkbun-audit-r374.md`) — passive pipeline
+  complete, live signup hit Veriff ID verification; resumes
+  only after the operator signs up/verifies personally, then
+  sandbox key + subaccount. **SimScale** (r376–r377, `docs/simscale-audit-r376.md`) —
+  Intigriti Tier 2 MCP/OAuth scope, passive pipeline
+  complete, hunting stopped at the `@intigriti.me` account
+  gate; r377 without an account sent zero requests to
+  in-scope assets (the required `X-Intigriti-Username` header
+  could not be met), public-docs observation only, all seven
+  hypotheses unreachable.
+- Standing authorizations (operator, recorded in operator
+  memory, restated here so a fresh session does not re-ask):
+  clone + sweep of public audit source runs automatically
+  without a per-repo word — target code stays in the local
+  lab, never against live systems. Round reports are
+  delivered per round, never combined. Capital-requiring
+  bounties (funds, paid account, deposit for the valuable
+  surface) are skipped. Fee-charging submits need the
+  operator's explicit word first. Never post to X
+  automatically.
+- Report gate (Track C v2, `docs/track-c-report-standard-v1.md`):
+  13-point pre-submit checklist — fail one point, no submit.
+  A finding is not called "confirmed" before the r237
+  pre-draft gate (reachable sequence + duplicate check +
+  verdict), the r299 evidence receipt, and the r300 blind
+  falsifier all pass; `source-proven, runtime-unconfirmed`
+  (r322) is the honest verdict when device/runtime proof is
+  missing. Severity is quoted from the program, evidence is
+  pinned file:line, a "Not checked" section is mandatory.
+- Structural limits that remain open and must be stated, not
+  papered over: real-device confirmation, private duplicate
+  status, non-public source, funded production Web2 field
+  work without a named target + operator word, cross-file
+  guard/config reasoning (caller-guard wired to one detector
+  only), residual Rust findings (59), and field recall for
+  the r375 mobile subshapes, npm files-leak/exports-bypass,
+  and Go race slot/chanclose/waitgroup shapes.
+
 ## Purpose
 
 Sentinel Bounty is a safety-first research assistant for authorized security work. Before a documented Muse integration exists, its implemented local commands are:
