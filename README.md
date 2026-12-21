@@ -48,8 +48,13 @@ silently settled.
 | r358 | [evidence pack](docs/evidence-pack-r358.md) | What the selected path must produce before it may be called a finding: redacted request/response (pin recomputed), screenshot/video metadata+hash, dummy account/workspace map, reproduction steps, falsifier with control, timestamps, hash chain. `confirmed` without the pre-draft + receipt + blind-falsifier gate is refused. |
 | r359 | [capability curriculum](docs/capability-curriculum-r359.md) | What Sentinel can actually do per surface class, measured from fixtures, and how disclosed patterns become curriculum (hypothesis + falsifier, never payload). |
 
-### Measured metrics (round 375)
+### Measured metrics (round 380)
 
+- Rounds r376–r380 changed no detector behavior: r376 SimScale
+  parked at the Intigriti account gate, r377 no-account retest
+  (zero in-scope requests), r378 SKILL.md current-state to r377,
+  r379 local main fast-forwarded to r378, r380 docs restructure
+  (changelog archive + detail files). Metrics below are unchanged.
 - Detector recall **154/154** on the labeled corpus
   (`node scripts/measure-recall.cjs`): Solidity 32, Go 32
   (r364 unsafe-pattern + r365 race + r373 cross-function

@@ -83,6 +83,19 @@ Measured state at r377:
   (r322) is the honest verdict when device/runtime proof is
   missing. Severity is quoted from the program, evidence is
   pinned file:line, a "Not checked" section is mandatory.
+- Docs layout (round 380 restructuring on top of r378):
+  `CHANGELOG.md` carries r351 onward plus an archive index;
+  older entries are verbatim in `changelog-archive-part1.md`
+  through `changelog-archive-part6.md`. Historical detail of
+  the six largest docs is verbatim in
+  `docs/parser-taint-scope-v1-detail.md`,
+  `docs/detection-gap-plan-v1-detail.md`,
+  `docs/corpus-v1-detail.md`,
+  `docs/detection-solidity-access-control-v1-detail.md`,
+  `docs/scope-completeness-v1-detail.md`, and
+  `docs/fp-regression-corpus-v1-detail.md`, each indexed in
+  `docs/README.md`. Archive/detail entries are snapshots;
+  this current-state section wins on any conflict.
 - Structural limits that remain open and must be stated, not
   papered over: real-device confirmation, private duplicate
   status, non-public source, funded production Web2 field

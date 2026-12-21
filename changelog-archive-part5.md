@@ -1,0 +1,916 @@
+# Changelog archive part 5 (verbatim)
+
+Detail file for `CHANGELOG.md`, moved verbatim in round 380 (2026-12-21) restructuring on top of r378. Entries are round snapshots; current state in `CHANGELOG.md` / `SKILL.md` wins on any conflict. Range: Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26).
+
+### Report stats reconciliation (round 77, 2026-11-26)
+
+- `sentinel report stats` now reconciles the executive
+  summary's number with `total` on hand-edited files: the
+  summary counts only findings with a valid severity, while
+  `total` counts every finding, so the two could diverge
+  with no explanation (round 74 F5). The gap is now named
+  `invalid_severity` (findings with an invalid or missing
+  severity — also in the `error` verdict bucket) and carried
+  in both renderers, but only when greater than zero: the
+  text Total line reads `Total: N findings (M counted in
+  summary, K invalid severity)`, and `--json` gains the
+  `invalid_severity` key after `total`. Generator-produced
+  output is byte-identical (no key, no parenthetical when
+  the gap is zero). No other command changed; the
+  generator's md/json goldens are unchanged.
+
+### Docs cross-reference audit (round 76, 2026-11-26)
+
+- Docs-only round: audited every documentation cross-reference
+  and fixed the drift found — 7 doc links missing from the
+  SKILL.md report-paragraph See-list (`reporting-v1`,
+  `report-templates-v1`, `report-filter-v1`, `report-stats-v1`,
+  `report-helpers-export-v1`, `report-generated-at-helper-v1`,
+  `cvss-vector-v1`), 2 from the detect-paragraph See
+  (`detection-stub-v1`, `validation-v1`), 2 from the
+  scope-paragraph See (`scope-manager-v1`,
+  `scope-explain-v1`), 5 from the foundation paragraph
+  (`request-governor-v1`, `approval-gate-v1`,
+  `controlled-wrapper-v1`, `kill-switch-v1`,
+  `persistent-kill-switch-v1`), and 10 usage lines missing
+  from the SKILL.md command code block (`drill`,
+  `verify-install`, `report-diff`, and the 7 `report`
+  subcommands) plus the stale `sentinel report` lines, which
+  lacked `[--allow-mixed-targets] [--verifier stub|<path>]`.
+  The code block now lists exactly the 32 CLI help usage
+  lines. No command behavior or output changed. New guard
+  test `tests/docs-crossref.test.js` (8 tests) pins the
+  cross-references: docs index completeness, README-to-index
+  link, report docs in SKILL.md, report subcommands in
+  SKILL.md, code block vs CLI help, resolvable doc
+  references, real flags in docs usage spans, and a
+  SKILL.md-anchor-or-allowlist rule for every doc (14 docs
+  deliberately unanchored, with reasons). Full audit in
+  `docs/report-docs-audit-v1.md`.
+
+### Report render command (round 75, 2026-11-26)
+
+- New command `sentinel report render <report.json>
+  --format markdown|json|html|csv|summary|jsonl [--out <file>]`:
+  re-renders an existing JSON report file into another format
+  through the generator's own render path, so the output is
+  byte-identical to what the generator would have produced for
+  the same finding set (same report_id derivation, same
+  grouping, same counts). The source report's `generated_at`
+  is carried through via the shared `pickGeneratedAt` helper
+  (round 73) — never re-stamped; JSON output with no
+  timestamp anywhere fails with
+  `REPORT_RENDER_NO_GENERATED_AT`. A platform-template source
+  is refused (`REPORT_RENDER_TEMPLATE_REFUSED`); a
+  mixed-target source renders only when it declares
+  `mixed_targets` (a hand-edited second target without the
+  declaration is refused with
+  `REPORT_MIXED_TARGETS_REFUSED`); transformation metadata
+  blocks (`split`/`filter`/`anonymization`) are not carried
+  through. The rendered report goes to stdout (pipeable) or
+  `--out` (mode 0600), the one-line summary (`rendered N
+  findings as <format> from <report-id>`) to stderr; read-only
+  on the input. 26 new tests, including byte-identical
+  re-renders in all six formats, the generated_at
+  carry-through and fallback, template refusal,
+  mixed-target render + refusal, and the CLI contract
+  (stdout/stderr, --out mode 0600, input untouched, symlink
+  refused).
+
+### Report stats command (round 74, 2026-11-26)
+
+- New command `sentinel report stats <report.json> [--json]`:
+  a compact triage summary of one JSON report — total, counts
+  by severity (generator's exported `countBySeverity`), counts
+  by rule verdict from round 67's `validateOneFinding` (valid /
+  false_positive / needs_evidence, plus an `error` bucket for
+  findings failing the strict check), counts by class (the
+  finding's `vulnerability_type`, normalized trim + lowercase,
+  missing or blank counts as `unknown`), the CVSS distribution
+  (scored vs unscored, min / max / mean over scored only, mean
+  rounded to 2 decimals), the top 5 assets by finding count
+  (count desc, ties by `asset_id`), and the generator's
+  executive summary line. Exit 0 whenever the file parses —
+  stats is a summary view, not a verdict, so even an
+  all-false-positive report or a report full of `error`
+  findings exits 0; shape failures carry `REPORT_DIFF_*`
+  codes (the round-64 shared reader); read-only, no writing.
+  22 new tests, including hand-computed goldens for a 5-finding
+  set (text + JSON) and a 6-finding set with the false-positive
+  fixture, the top-5 cap with tie-breaking, the empty report,
+  determinism across input orders, and the md/json goldens
+  unchanged.
+
+### Shared `pickGeneratedAt` helper (round 73, 2026-11-26)
+
+- Pure refactor, no new command and no output change:
+  `pickGeneratedAt(reports, findings)` is now exported from
+  `src/report/generator.js` (newest valid `generated_at` among
+  the source reports, else newest finding `created_at`, else
+  null, never the wall clock), and all four call sites —
+  filter, split, merge (both inputs), anonymize — call it
+  instead of their own copies, each keeping its own named
+  error on null (`REPORT_FILTER/SPLIT/MERGE/ANONYMIZE_NO_GENERATED_AT`).
+  Corrects round 72: the duplication was a quadruple, not a
+  triple — `anonymize.js` carried a fourth copy the round-72
+  audit missed. 9 golden sha256 pins prove the four commands'
+  byte output is unchanged; 7 direct contract tests cover the
+  helper. `generateReport`'s own fallback and
+  `deriveExpectedReportId` deliberately left independent.
+
+### Shared report-summary helpers exported (round 72, 2026-11-26)
+
+- Pure refactor, no new command and no output change:
+  `executiveSummary` is now exported from
+  `src/report/generator.js` (alongside the already-exported
+  `countBySeverity`), and the empty report built by
+  `sentinel report filter` calls the helpers instead of
+  hand-replicating the summary wording and the zero-counts
+  object (round 71 F5). A byte-identical golden pins the
+  empty report's bytes, and an anti-divergence test asserts
+  the empty report's summary/counts equal
+  `executiveSummary(countBySeverity([]), programName)` /
+  `countBySeverity([])`, so a future generator wording change
+  propagates automatically. Audit of the other report
+  commands: JSONL and summary already reuse the exported
+  helpers; `deriveExpectedReportId` is deliberately left an
+  independent re-implementation (validate must check the
+  generator, not call it); the `pickGeneratedAt` triple in
+  filter/split/merge is found and deferred to a future round
+  (the three copies differ in semantics and error codes).
+
+### Report filter command (round 71, 2026-11-26)
+
+- `sentinel report filter <report.json> [--severity
+  <level>] [--verdict <rule-verdict>] [--out
+  <filtered.json>]` keeps a threshold subset of one JSON
+  report as one valid round-31 JSON report — `--severity`
+  keeps findings at or above that level (matched
+  case-insensitively), `--verdict` keeps findings whose
+  RULE verdict from round 67's `validateOneFinding` (valid
+  / false_positive / needs_evidence) equals the given
+  value, NOT the stored `validation_status` workflow state
+  (which would keep everything or nothing on
+  generator-produced reports); at least one predicate is
+  required (`REPORT_FILTER_NO_PREDICATE`), both AND
+  together. The output is rendered by `generateReport`
+  itself with its own recomputed report id (the generator's
+  own derivation for the kept subset) and a `filter`
+  metadata block (`from_report_id`, plus only the predicates
+  given), and each output passes `report validate` cleanly
+  with `report_id_matches: true`. An empty result is a
+  valid empty report (total 0), not an error — built
+  following `renderJson`'s shape since `generateReport`
+  refuses an empty finding set for JSON. The filtered JSON
+  goes to stdout (pipeable) or `--out` (mode 0600) with the
+  one-line summary (`filtered K of N findings (severity >=
+  high, verdict valid)`) on stderr. The input file is never
+  modified. Docs, SKILL.md (both copies, `cmp` verified),
+  and README updated.
+
+### Report split command (round 70, 2026-11-26)
+
+- `sentinel report split <report.json> --by
+  severity|verdict --out-dir <dir> [--force]` splits one
+  JSON report into one valid round-31 JSON report per
+  non-empty group — one file per severity (critical / high
+  / medium / low / informational) or per rule verdict
+  (valid / false_positive / needs_evidence, from round
+  67's `validateOneFinding`, NOT the stored
+  `validation_status` workflow state, which carries
+  detected / needs_review / validated / false_positive /
+  duplicate / rejected and would put every
+  generator-produced finding in one "validated" group).
+  Each file is named `<report-id>-<group>.json` with its
+  own recomputed report id (the generator's own
+  derivation for that subset) and a `split` metadata
+  block (`from_report_id`, `group_by`, `group`), and each
+  passes `report validate` cleanly. Empty groups are not
+  written. `--out-dir` is created mode 0700, refused when
+  non-empty unless `--force` (which only overwrites the
+  files this split writes), and refused inside the skill
+  directory or the state directory. stdout lists only the
+  written paths, one per line; the per-group summary
+  lines go to stderr. The input file is never modified.
+  Docs, SKILL.md (both copies, `cmp` verified), and
+  README updated.
+
+### Report anonymize command (round 69, 2026-11-26)
+
+- `sentinel report anonymize <report.json>
+  [--out <anon.json>] [--salt <hex>]` strips internal
+  identifiers from a JSON report so it can be shared:
+  `target_id`, `session_id`, and every finding's `asset_id`
+  map to deterministic `anon-<sha256(salt + ':' +
+  original).slice(0, 12)>` values (default salt is the
+  fixed public constant `sentinel-report-anonymize-v1`; a
+  provided salt must be hex, 8–64 chars, and is never
+  printed anywhere — not in the output, the summary line,
+  or an error message), and internal hostnames/IPs in
+  `description` and evidence `notes` are scrubbed (IPv4
+  dotted quads -> `anon-ip`, hostnames ending
+  `.local`/`.internal` -> `anon-host`, nothing else).
+  Severity, CVSS, verdict, checklist, `ai_verdict`,
+  `finding_id`s, and finding order are preserved; the
+  output is re-rendered by `generateReport` itself, so the
+  `report_id` is unchanged by design (it derives from
+  `program_name` + finding ids, which anonymization
+  preserves) and the output passes `report validate`
+  cleanly with `report_id_matches: true`; it carries
+  `anonymized: true` plus an `anonymization` metadata
+  block (`salt_source`, `patterns`, never the salt). The
+  anonymized JSON goes to stdout (pipeable) or `--out`
+  (mode 0600), with the one-line summary (`anonymized N
+  findings (I identifiers replaced, S text
+  substitutions)`) on stderr. This is de-identification
+  for sharing, NOT cryptographic redaction — anyone
+  holding the original report and the salt can reverse
+  the mapping — and `asset_url`, `request`/`response`
+  logs, `title`, `impact`, `remediation`,
+  `steps_to_reproduce`, `proof_of_concept`, and
+  `references` are NOT scrubbed (the `asset_url` gap is a
+  known limitation, pinned by a test). Docs, SKILL.md
+  (both copies, `cmp` verified), and README updated.
+
+### Report merge command (round 68, 2026-11-26)
+
+- `sentinel report merge <a-report.json> <b-report.json>
+  [--out <merged.json>]` combines two JSON reports into one
+  valid round-31 JSON report: identical findings (after
+  canonicalization — keys sorted recursively, `merged_from`
+  sorted as an id set) kept once, disjoint findings unioned, a
+  same-id finding with different content fails with
+  `REPORT_MERGE_CONFLICTING_FINDING` naming the id and the
+  first differing field, both inputs must agree on
+  `program_name` (`REPORT_MERGE_PROGRAM_MISMATCH`), differing
+  targets merge as `target_ids` + `mixed_targets: true` (the
+  round-49 convention; the merge itself is the opt-in), and
+  every finding is checked with round 67's strict-check path
+  (`REPORT_MERGE_INVALID_FINDING`). The merged report is
+  rendered by `generateReport` itself (its report id is the
+  generator's own derivation; a test pins the merged output
+  byte-identical to a direct render of the same set);
+  `generated_at` is the newer input value, else the newest
+  finding `created_at`, else `REPORT_MERGE_NO_GENERATED_AT`.
+  The merged JSON goes to stdout (pipeable) or `--out` (mode
+  0600); the one-line summary (`merged N findings from A + B
+  (X shared, 0 conflicts)`) goes to stderr. Docs, SKILL.md
+  (both copies, `cmp` verified), and README updated.
+
+### Report validation command (round 67, 2026-11-26)
+
+- `sentinel report validate <report.json> [--json]` checks a JSON
+  report file before the operator trusts it: shape (non-empty
+  `report_id`, `findings` array, bounded at 10,000, duplicate
+  `finding_id`s refused, symlinked input refused), per-finding
+  strict generator check (required fields, severity band, CVSS
+  vector/score agreement — a failure is an `error`) plus the
+  rule-based verdict (`valid` / `false_positive` /
+  `needs_evidence`, counted but never failing), and the report-id
+  recomputation (SHA-256 of program + sorted finding ids, the
+  same derivation as the generator; a mismatch is a warning, not
+  a failure — the file may come from an older generator
+  version). Exit 0 when the file parses and every finding
+  validates; exit 1 only on structural errors and band
+  mismatches. Text and JSON output are deterministic
+  (per-finding entries sorted by `finding_id`); validate is
+  read-only (a test proves the input file byte-identical
+  afterwards). Docs, SKILL.md (both copies, `cmp` verified),
+  and README updated.
+
+### Streaming JSONL report export (round 66, 2026-11-26)
+
+- `sentinel report --format jsonl` renders one JSON object per
+  line: a summary line first (`type: "report-summary"`,
+  `report_id`, `total`, `counts_by_severity`,
+  `counts_by_verdict` over `validation_status`, `target_id`,
+  `session_id`, plus `target_ids` + `mixed_targets` for opt-in
+  multi-target reports), then one finding per line in the same
+  grouped order as the flat JSON `findings` array, each line the
+  same shape as the JSON format's finding entries (finding object
+  plus `evidence_checklist`, plus advisory `ai_verdict` when a
+  verifier ran). Deterministic across input orders; no
+  `--generated-at` needed (output identical with and without it);
+  an empty set renders the summary line only (total 0), not an
+  error. Template + jsonl refused like the other text formats;
+  `--json` refused as an unknown option (jsonl is its own
+  format); mixed-target rules unchanged. Counts are reused from
+  the shared helpers (`countBySeverity`,
+  `countByVerdict`), never re-implemented. Docs, SKILL.md (both
+  copies, `cmp` verified), and README updated. Two deliberate
+  test-expectation changes: the unknown-format error now lists six
+  formats, so the round-55 and round-61 assertions were updated
+  to the new message.
+
+### Three more evidence checklists (round 65, 2026-11-26)
+
+- Per-class evidence checklists grow from twelve classes to fifteen
+  (`knowledge/evidence-checklists.json`, no code change):
+  clickjacking (`response_log` — the framing response showing the
+  page rendered inside a foreign frame with no X-Frame-Options or
+  CSP frame-ancestors), open redirect (`request_log` +
+  `response_log` — the redirect parameter and the Location header
+  returned), and JSON Web Token weakness (`evidence_notes` — the
+  forged or unsigned token and the response accepting it; the
+  finding schema has no dedicated token field, the same limitation
+  as reentrancy's trace). CVSS scores for the three new full
+  fixtures are hand-computed from the FIRST 3.1 formula and
+  cross-checked against the repo scorer (clickjacking 5.4 medium,
+  open redirect 6.1 medium, JWT 9.8 critical). Matching is
+  unchanged (first match in file order wins); the three new
+  classes sit last, so every earlier class wins a tie — `auth
+  bypass via JWT` stays authentication bypass, `Open Redirect via
+  XSS` stays XSS, `Clickjacking via CSRF` stays CSRF, `JWT in SQL
+  Injection` stays SQL injection. The round-31 `potential-full`
+  fixture is an open redirect finding and now resolves to that
+  class; the generic-fallback tests retarget a clone at `Missing
+  Authentication` instead. Docs, SKILL.md (both copies, `cmp`
+  verified), and README updated.
+
+### Report diff between two runs (round 64, 2026-11-26)
+
+- `sentinel report-diff <old-report.json> <new-report.json>
+  [--format markdown|json] [--out <diff.md>]` compares two JSON
+  reports from two runs: added / removed / changed findings,
+  matched by `finding_id`, compared on severity / `cvss_score` /
+  verdict (`validation_status`) / `asset_id` only. `merged_from`
+  is provenance, not substance, so a `merged_from`-only
+  difference is unchanged. Inputs are read bounded (10 MiB,
+  depth 100) with a symlink refusal; shape errors are named
+  (`REPORT_DIFF_INVALID_REPORT`, `REPORT_DIFF_INVALID_FINDING`,
+  `REPORT_DIFF_DUPLICATE_FINDING_ID`,
+  `REPORT_DIFF_SYMLINK_REFUSED`,
+  `REPORT_DIFF_TOO_MANY_FINDINGS`) and fail before any output is
+  produced. Added / removed entries are compact summaries, not
+  full findings; the diff's own `report_id` is a hash of the two
+  source report ids plus the sorted id lists, so the same pair of
+  report sets renders byte-identically in both formats. An empty
+  diff renders the counts line plus "No differences." The diff
+  does not re-validate findings and never runs a verifier;
+  `--template` is refused.
+
+### Operator status overview (round 63, 2026-11-26)
+
+- `sentinel status [--state-dir <path>] [--skill-dir <path>]
+  [--json]` gives one strictly read-only overview of the whole
+  operator state: kill-switch state (active/inactive, live-worker
+  count, trigger when active, reset-token file presence — never
+  the value), audit chain counts (total/verified/legacy/broken,
+  anchor hash, first/last timestamps, prune-anchor count, first
+  break reason), scope target counts, retention policy,
+  verify-install pass/fail counts, and tool availability counts.
+  Every read is lockless and creates nothing: the kill-switch is
+  read with `snapshotLockless()` (no lock file, no mkdir, no lease
+  pruning — stricter than `kill-switch status`, which takes the
+  lock), the audit log is read with plain `readFile` and its chain
+  replayed with the round-43/56 rules, and the scope store,
+  retention policy, verify-install, and tool probes are all reads
+  or local version-command spawns. A test proves it: state file
+  contents AND mtimes, and the state directory's own mtime, are
+  identical before and after a status run (module level and via
+  the real CLI). Failure semantics: a corrupt/unreadable
+  kill-switch state, audit-log storage failure, or damaged scope
+  store fails the whole command (exit 1, JSON with the component
+  named); audit content breaks and a damaged retention policy are
+  reported inside their sections and the command still exits 0; a
+  missing state directory is the empty view, not an error. The
+  status object carries no wall-clock timestamp, so the same state
+  renders byte-identically. New module
+  `src/policy/operator-status.js` (15 tests: golden text + JSON,
+  lockless-vs-locked chain cross-check, read-only proof, armed,
+  empty, corrupt kill-switch/scope, corrupt audit content,
+  damaged retention, token presence, direct-command count match,
+  CLI text/JSON/unknown-option, CLI read-only proof) plus a guard
+  test: the installed-copy root `SKILL.md` must be byte-identical
+  to the canonical copy when present (skipped in a fresh clone,
+  which has no root copy). That guard caught a real drift: the
+  root copy had missed the round-62 retention command line and
+  paragraph — re-copied in this round.
+
+### Audit-log retention policy (round 62, 2026-11-26)
+
+- `sentinel audit retention [--max-archives <n>] [--max-records
+  <n>] [--show]` manages the operator's retention limits in
+  `<state-dir>/audit-retention.json` (mode 0600, symlinks refused,
+  schema v1; both limits optional, integers >= 1). Limits are
+  enforced lazily at rotation: archives beyond `max_archives` are
+  deleted and the oldest lines of the rotated-in active log are
+  truncated to `max_records`. Every prune is RECORDED, not silent —
+  an `AUDIT_LOG_PRUNED` anchor record (count, first/last
+  timestamps, hash of the last pruned record, limits in force) is
+  written to the new active log together with the incoming record
+  in one atomic write, chained from the old tail, so
+  `audit verify` still reports `verified: true` after a prune and
+  `audit export` shows the anchor as a verified record. Setting a
+  limit is refused while the kill-switch is armed
+  (`AUDIT_RETENTION_REFUSED_KILL_SWITCH_ACTIVE`) and writes an
+  `AUDIT_RETENTION_SET` audit record. A corrupt policy file fails
+  loudly on `--show`/set but never blocks audit appends (rotation
+  reads it leniently). With `max_records = 1` the retained set
+  bottoms out at anchor + incoming (2 records). New module
+  `src/audit/audit-retention.js`; `AuditLog.append` gains the
+  rotation-branch plan/enforce steps. Two bugs of this round's own
+  caught by its tests before commit: the anchor was first prepended
+  to the in-memory active log and lost when rotation renamed the
+  on-disk file (fixed by writing anchor + incoming record to the
+  new active log in one write), and the anchor was first stamped
+  with the clock, making `recordedAt` non-monotonic along the chain
+  (fixed by sharing the incoming record's timestamp). The round-39
+  EACCES nobody probe now also copies `audit-retention.js`,
+  `safe-write.js`, and `input-limits.js` into its scratch layout,
+  and the `audit bogus` error message is back to
+  `Unknown audit action: bogus` (a round-62 wording change broke
+  the existing test's expectation).
+
+### Compact summary report format (round 61, 2026-11-26)
+
+- `sentinel report --format summary` renders a validated finding
+  set as a one-page plain-text executive summary — report id,
+  target/session, severity and verdict counts, highest severity,
+  the top 10 findings (severity then finding_id, with a "+N more"
+  line), the advisory AI-verdict count, and a pointer to the full
+  report. Plain text by design (pasteable into chat/email/tickets);
+  no `--generated-at` needed, like CSV. An empty finding set
+  renders the zero-count summary with "No findings." instead of
+  erroring. A platform template with summary output is refused
+  (`Template "<name>" renders Markdown only; summary output uses
+  the generic template.`); the report command has no `--json`
+  flag, so a stray `--json` is refused as `Unknown option:
+  --json`. The verdict counts are over the findings'
+  `validation_status` values, not the validator's rule verdict
+  enum (documented in `docs/report-summary-v1.md`). New renderer
+  `src/report/summary.js`; `src/report/generator.js` dispatches
+  to it (required lazily to avoid a require cycle over
+  `SEVERITY_ORDER`). Markdown/JSON/HTML/CSV output byte-identical
+  (golden hashes re-pinned).
+
+### Bugcrowd report template (round 60, 2026-11-26)
+
+- `sentinel report --template bugcrowd` renders one validated
+  finding into Bugcrowd's section layout (Description, Steps to
+  Reproduce, Impact, Recommended Fix, Supporting Material),
+  mirroring round 59's HackerOne pattern. No code change was
+  needed: the template is data only, a new JSON file in
+  `knowledge/report-templates/`, loaded and shape-validated by
+  the existing `src/report/templates.js` (only the CLI help text
+  names the new template). A finding without `proof_of_concept`
+  fails with a named error (required for "Steps to Reproduce");
+  JSON output adds `"template": "bugcrowd"`. Honest limit: the
+  section order and names follow Bugcrowd's standard report
+  structure as commonly documented and were derived offline —
+  the layout has NOT been verified against the live platform's
+  submission form, so check it before sending a real submission
+  (documented in `docs/report-templates-v1.md` and the
+  template's own description). Immunefi/Code4rena/HackerOne
+  outputs are byte-identical (golden hashes unmoved). Suite
+  493 → 496 tests.
+
+### HackerOne report template (round 59, 2026-11-26)
+
+- `sentinel report --template hackerone` renders one validated
+  finding into HackerOne's section layout (Vulnerability
+  Description, Steps to Reproduce, Impact, Recommended Fix,
+  Supporting Material), mirroring round 35's Immunefi/Code4rena
+  pattern. No code change was needed: the template is data only,
+  a new JSON file in `knowledge/report-templates/`, loaded and
+  shape-validated by the existing `src/report/templates.js`.
+  A finding without `proof_of_concept` fails with a named error
+  (required for "Steps to Reproduce"); JSON output adds
+  `"template": "hackerone"`. Honest limit: the section order and
+  names follow HackerOne's standard report structure as commonly
+  documented and were derived offline — the layout has NOT been
+  verified against the live platform's submission form, so check
+  it before sending a real submission (documented in
+  `docs/report-templates-v1.md` and the template's own
+  description). Immunefi/Code4rena outputs are byte-identical
+  (golden hashes unmoved). Suite 490 → 493 tests.
+
+### Portable state export (round 58, 2026-11-26)
+
+- `sentinel state export [--state-dir <path>] [--out <file>]`
+  produces one portable JSON envelope of the whole operator
+  state — kill-switch state + scope targets + audit summary —
+  with a SHA-256 `contentHash` over the canonical `contents`
+  only (the timestamp is excluded, so the same state always
+  yields the same hash). The kill-switch state is exported as
+  stored (`{ version, active, trigger, workers }`); the state
+  file carries no token value or reset-token digest, and a test
+  asserts by construction that no exported key matches
+  `token|secret|password|api-key`. The audit summary carries
+  counts and timestamps from round 56's per-record verification,
+  not the full log (which already has its own export). Missing
+  state/store/log export as the empty state; a corrupt state
+  file fails with `STATE_EXPORT_STATE_INVALID`, a symlinked
+  state file or output with `STATE_EXPORT_SYMLINK_REFUSED`, and
+  a damaged scope store fails the whole export rather than
+  dropping a target. A broken audit chain still exports with
+  exit 0 (`chainVerified: false`). EXPORT ONLY — no `state
+  import` exists; importing foreign state is an open user
+  decision. 14 new tests in `tests/state-export.test.js`, suite
+  476 → 490.
+
+### Four more per-class evidence checklists (round 57, 2026-11-26)
+
+- `knowledge/evidence-checklists.json` now defines twelve
+  vulnerability classes (was eight): XXE (`xml external entity`,
+  aliases `xml external entity` / `xxe`, extra required
+  `request_log` + `response_log`), insecure deserialization
+  (aliases `insecure deserialization` / `deserialization`, extra
+  required `evidence_notes`), path traversal (aliases `path
+  traversal` / `directory traversal` / `traversal`, extra required
+  `request_log` + `response_log`), and business logic flaw
+  (aliases `business logic flaw` / `business logic` / `logic
+  flaw` / `business-logic`, extra required `evidence_notes`).
+  Each follows the round-40 pattern exactly (required items +
+  recommended items + `match` aliases + a `why`); no validator
+  code changed — the new classes are a knowledge-file edit, four
+  fixtures, and tests. File order is precedence, so a type
+  containing both an old alias and a new alias still resolves to
+  the old class (proven: `SQL Injection via path traversal` stays
+  SQL injection, `SSRF via XML` stays SSRF). 4 new tests in
+  `tests/evidence-checklists.test.js`, suite 472 → 476.
+
+### Verifiable audit export (round 56, 2026-11-26)
+
+- `sentinel audit export [--state-dir <path>] [--out <file>]
+  [--format json|jsonl]` dumps the whole retained audit trail —
+  active log plus rotated archives, oldest first — with each
+  record's hash-chain status attached (`verified` / `legacy` /
+  `broken`, with the `AUDIT_CHAIN_*` reason for broken records)
+  and a summary with per-status counts (`totalRecords`,
+  `verifiedRecords`, `legacyRecords`, `brokenRecords`,
+  `anchorHash`, `firstRecordedAt`, `lastRecordedAt`). The
+  top-level `verified` boolean is true exactly when no record is
+  broken. JSON renders one object
+  `{ exportVersion: 1, verified, summary, records }`; JSONL renders
+  one compact line per record plus a final summary line marked
+  `{ "type": "audit-export-summary", … }` (record lines carry no
+  `type` field). A broken chain is NOT a refusal — the export exits
+  0 and shows exactly which records verify and which do not —
+  unlike `audit verify`, which exits 4 on a broken chain. The
+  export carries no timestamp, so the same log always renders
+  byte-identically. `--out` writes mode `0600` and refuses a
+  symlinked output path; an unknown `--format` fails before the log
+  is touched. The per-record walk continues past breaks (a modified
+  record flags only itself; its successor still verifies, checked
+  against the modified record's stored hash). A garbage line becomes
+  an error entry with its file and line and a `null` record, never
+  silently dropped. The same honest limits as the chain itself
+  apply (prefix/last-record deletion undetectable, full rewrite
+  outside the mechanism), documented in
+  `docs/audit-export-v1.md`. `verifyChain()` is unchanged (the
+  entry-collection loop is now shared). 13 new tests in
+  `tests/audit-export.test.js`, suite 459 → 472.
+
+### Flat CSV report export (round 55, 2026-11-26)
+
+- `sentinel report --format csv` renders the same validated,
+  grouped findings as a flat export: one row per finding plus a
+  header row, in the same grouped order as the flat JSON
+  `findings` array (targets ascending, then asset groups
+  ascending, findings inside a group by severity then
+  `finding_id`). Columns, in fixed order: `finding_id`,
+  `target_id`, `asset_id`, `severity`, `cvss_base_score`,
+  `cvss_temporal_score`, `cvss_environmental_score`, `verdict`
+  (the finding's `validation_status`), `evidence_checklist`
+  (`present/total` plus missing items joined with `; `, or
+  `(complete)`), `merged_from` (joined with `; `, empty for a
+  singleton), `ai_verdict` (the advisory line, empty without a
+  verifier). Scores are plain numbers; a missing score is an empty
+  cell. No `generated_at` is needed, so CSV output never requires
+  `--generated-at`.
+- Every field is RFC 4180 escaped (`escapeCsvField` in
+  `src/report/generator.js`): a field containing a double quote, a
+  comma, or a line break is wrapped in double quotes with inner
+  quotes doubled. Hostile values (`<script>`, `=cmd`, `+cmd`,
+  `@cmd`) render verbatim as inert text — the file itself never
+  executes anything — and the generator deliberately does not
+  alter values to defuse them. Formula injection is a
+  spreadsheet-consumer risk, documented in
+  `docs/report-csv-v1.md`: open exports with data-import (cells
+  as text) or in a text editor, never double-click a CSV whose
+  findings may carry attacker-controlled strings.
+- An empty finding set renders the header row only (exit 0);
+  every other format still requires at least one finding. A
+  platform template with `--format csv` is refused with the same
+  named error as HTML (`Template "<name>" renders Markdown only;
+  CSV output uses the generic template.`), for empty and
+  non-empty sets alike. Mixed-target input without
+  `--allow-mixed-targets` is refused with
+  `REPORT_MIXED_TARGETS_REFUSED`; with the flag, rows render for
+  all targets in ascending target order. Markdown and JSON output
+  are unchanged: the round-43 golden hashes are re-pinned in
+  `tests/report-csv.test.js` (15 new tests, suite 444 → 459).
+
+### Scope list and overridable default excluded paths (round 54, 2026-11-26)
+
+- `sentinel scope list [--state-dir <path>] [--store <file>] [--url
+  <url>] [--json]` lists every target in the persistent store
+  (`<state-dir>/scope-targets.json`), sorted by `target_id`, each with
+  its validation status and a summary of the normalized target. Without
+  `--url` there is no decision to report (`decision: null` in JSON,
+  `—` in text) — a scope decision is a property of a (target, URL)
+  pair, and inventing a probe URL would fabricate data; with `--url`,
+  each valid target is evaluated with the same
+  `evaluateTargetRequest` that `check-scope` uses. One invalid entry
+  is reported as `valid: false` with its validation error instead of
+  hiding the rest of the list; a damaged store *shape* still fails
+  loudly (`SCOPE_STORE_CORRUPT` /
+  `SCOPE_STORE_UNSUPPORTED_SCHEMA`), a symlinked store is refused
+  (`SCOPE_STORE_SYMLINK_REFUSED`), and an invalid `--url` fails with
+  `SCOPE_LIST_INVALID_URL`. JSON output is deterministic (same store
+  twice, or written in the opposite order, lists byte-identically).
+  The command is read-only, needs no kill-switch guard, and works
+  while the switch is armed. An empty store prints `No scope targets
+  in <store>.` and exits 0.
+- A target file may now declare `default_excluded_paths` — a list
+  that replaces the built-in default excluded paths
+  (`DEFAULT_EXCLUDED_PATHS`: `/logout`, `/signout`, `/delete`,
+  `/reset-password`, `/unsubscribe`) for that target only; an empty
+  list means no default exclusions. Absent the field, the built-ins
+  stand. An invalid value (non-array, or an entry that is not an
+  absolute path) fails `normalizeTarget` loudly with no silent
+  fallback; `scope add` of such a target fails with
+  `SCOPE_TARGET_INVALID` and writes nothing. The decision object is
+  unchanged; the `--explain` trail now cites the right source for a
+  default-list denial (built-in vs. `target file:
+  <file> (default_excluded_paths)`) and the suggestion names the
+  override instead of the round-52 "cannot be un-excluded" wording
+  (one round-52 test expectation was updated for the intentional
+  policy change). `policies/scope-policy.md` section 4 records the
+  override. Open items from round 53 are now both closed; what
+  remains for Phase 3 is the Meta-side ceiling, not reachable by
+  rounds.
+
+### Scope target management (round 53, 2026-11-26)
+
+- `sentinel scope add <target.json> [--state-dir <path>]` and
+  `sentinel scope remove <target-id> [--state-dir <path>]` manage the
+  persistent store `<state-dir>/scope-targets.json` (`{schema_version:
+  1, targets: [...]}`; the store lives in the state directory, not
+  the skill directory, so it survives reinstalls). Entries are the raw
+  target objects as supplied and are re-validated with
+  `normalizeTarget` on every load, so a damaged entry fails loudly
+  instead of silently changing scope. The parent directory is created
+  private (`0700`), the file is written `0600` with planted symlinks
+  refused, and mutations run under an exclusive lock file
+  (`scope-targets.json.lock`, 5 s timeout, 60 s stale reaper).
+  Successful mutations write an audit record (`SCOPE_TARGET_ADDED` /
+  `SCOPE_TARGET_REMOVED`); a mutation whose audit append fails exits
+  4. Adding an already-present `target_id` is an idempotent no-op
+  (exit 0, `added: false, alreadyPresent: true`, no rewrite, no audit
+  record). Both commands refuse while the kill-switch is armed
+  (`SCOPE_CHANGE_REFUSED_KILL_SWITCH_ACTIVE`, exit 1, JSON result).
+  `sentinel check-scope --store <scope-targets.json> --target-id <id>
+  --url <url> [--explain] [--json]` resolves a stored target and
+  evaluates it with the unchanged decision logic (`--store` and
+  `--target` are mutually exclusive). Named errors:
+  `SCOPE_TARGET_INVALID`, `SCOPE_TARGET_NOT_FOUND`,
+  `SCOPE_STORE_CORRUPT`, `SCOPE_STORE_UNSUPPORTED_SCHEMA`,
+  `SCOPE_STORE_SYMLINK_REFUSED`, `SCOPE_STORE_LOCKED`. The decision
+  logic is unchanged and the plain `--target` path is byte-identical.
+  Open items: no `scope list` yet; the built-in default excluded
+  paths still cannot be overridden from the target file.
+
+### Scope-decision explainability (round 52, 2026-11-26)
+
+- `sentinel check-scope --target <target.json> --url <url> [--explain]
+  [--json]` explains a scope decision: the ordered rule trail (which rule
+  matched, from which policy source), the deciding rule, and a one-line
+  suggestion for what would change the outcome. `--explain` prints a
+  human-readable trail; `--explain --json` carries the same trail as
+  structured data under `explanation` (rules with `evaluated` / `matched`
+  / `outcome` / `source` / `detail` / `note`, `decidingRule`,
+  `suggestion`, `source.targetFile`). Plain (non-explain) output is
+  byte-identical to before this round. The six rules are evaluated in a
+  fixed order (`TARGET_REGISTERED`, `URL_VALID`, `EXCLUDED_DOMAIN`,
+  `ALLOWED_DOMAIN`, `EXCLUDED_PATH`, `IN_SCOPE`); the first rule whose
+  condition holds decides and the rest are honestly marked
+  `not evaluated`. Excluded-path matches cite the target file
+  (`excluded_paths`) or the built-in default
+  (`DEFAULT_EXCLUDED_PATHS`; `policies/scope-policy.md` section 4) —
+  built-in defaults cannot be un-excluded from the target file, and the
+  suggestion says so. The decision logic itself is unchanged:
+  `explain().decision` is asserted identical to `evaluate()` across the
+  full URL matrix. A corrupt or missing `--target` file fails before any
+  trail is produced (`Invalid JSON in <path>` / `Cannot read <path>`,
+  exit 1). Programmatic use: `TargetRegistry.explain(targetId, url, {
+  targetFile })`, `evaluateTargetRequestWithTrail(target, url, source)`,
+  `renderScopeExplanationText(explanation)`.
+
+### Pluggable detector interface (round 51, 2026-11-26)
+
+- The detector contract is defined (`src/detection/detector.js`):
+  a SYNCHRONOUS function `detector(input, defaults) -> {
+  findings, skipped, errors }` where `input` is a raw
+  detector-input record (the shape `normalizeRawFinding()`
+  accepts) or a batch record `{ tool, results: [...] }`, and the
+  envelope carries normalized finding records (each re-normalized
+  on validation, so a non-conformant finding is refused, not
+  repaired), a non-negative integer `skipped` count, and an
+  `errors` array of strings. A detector must not make network
+  requests, write outside its return value, or invent data; a
+  Promise return is refused (`DETECTOR_INVALID_RESULT`). The
+  built-in stub detector is the reference implementation (it
+  normalizes its input and nothing else; batch `tool` forced as
+  `discovery_tool`; bad records counted in `skipped`). The shared
+  batch normalizer `runDetectorOnRecords` is now used by both the
+  stub detector and `runStubDetector` (round 31, behavior
+  unchanged — verified by test). `loadDetector` loads a custom
+  module only from inside the skill directory (same safety rules
+  as the round-50 verifier loader: no symlinks, realpath inside
+  the real skill root, export a function or an object with a
+  `detect` function), with named refusals
+  (`DETECTOR_NOT_FOUND`, `DETECTOR_SYMLINK_REFUSED`,
+  `DETECTOR_PATH_OUTSIDE_SKILL`, `DETECTOR_INVALID_MODULE`,
+  `DETECTOR_LOAD_FAILED`). `runDetector` runs against a defensive
+  copy and records a throwing or invalid detector as an error
+  envelope, never a crash. `sentinel detect [--detector
+  stub|<path>] --input <record.json> [--session-id <id>]
+  [--target-id <id>] [--asset-id <id>] [--out <findings.json>]`
+  prints the findings as JSON (or writes them mode `0600`,
+  symlink-refusing); a bad detector path fails cleanly with no
+  output file. The output findings are directly consumable by the
+  validator (detect → validate → dedupe → report proven end to
+  end by test). NO real detector is built; which detectors to
+  build, whether detection should ever run automatically, and
+  whether detectors may be asynchronous remain open user
+  decisions.
+
+### Pluggable AI-verdict interface, advisory only (round 50, 2026-11-26)
+
+- The verifier contract is defined (`src/analysis/ai-verdict.js`):
+  a SYNCHRONOUS function `verifier(finding) -> { verdict,
+  confidence, reasons }` with verdict one of `valid` /
+  `false_positive` / `needs_evidence`, confidence a finite number
+  in `[0, 1]`, and reasons an array of strings; the verifier
+  receives a defensive copy of the finding and cannot mutate it. A
+  verifier that returns a Promise is refused as an invalid result
+  (the validator and generator are synchronous and deterministic).
+  The built-in stub verifier is the default: it always returns
+  `needs_evidence` with confidence 0 and the reason "no AI model
+  configured", and never claims a finding valid or false_positive.
+  `loadVerifier` loads a custom module only from inside the skill
+  directory (absolute paths must resolve inside the skill root;
+  relative paths resolve under it; the file must not be a symlink
+  and its realpath must stay inside the real skill root; the export
+  must be a function or an object with a `verify` function), with
+  named refusals (`AI_VERDICT_NOT_FOUND`,
+  `AI_VERDICT_SYMLINK_REFUSED`, `AI_VERDICT_PATH_OUTSIDE_SKILL`,
+  `AI_VERDICT_INVALID_MODULE`, `AI_VERDICT_LOAD_FAILED`).
+  `validateFinding(finding, { verifier })` computes the rule
+  verdict first, unchanged, then records `aiVerdict` +
+  `aiVerdictSource` — the rule verdict NEVER changes because of
+  the AI verdict (tested both directions). `sentinel report
+  --verifier stub|<path>` attaches `ai_verdict` +
+  `ai_verdict_source` to every finding and renders it distinctly,
+  labelled advisory, in Markdown, HTML, and JSON; platform
+  templates do not render it in Markdown (fixed sections) but
+  their JSON form still carries it. A verifier that throws or
+  returns an invalid result is recorded as a `needs_evidence`
+  error, never a crash. When no verifier is configured, no
+  `ai_verdict` is attached and the report is byte-identical to the
+  pre-round-50 output (the round-44 golden hashes still pass). NO
+  model is plugged in; choosing the model, and whether the AI
+  verdict should ever override the rule verdict, remain open user
+  decisions.
+
+### Mixed-target reports with explicit opt-in (round 49, 2026-11-26)
+
+- A report covering more than one distinct `target_id` is now
+  refused by default (`REPORT_MIXED_TARGETS_REFUSED`, naming the
+  target count and every target, and pointing at the opt-in flag) —
+  the pre-round-49 generator rendered mixed input silently and put
+  only the first finding's `target_id` into JSON `target_id`,
+  dropping the rest (verified by probe before the change). With
+  `--allow-mixed-targets` (generator option `allowMixedTargets`)
+  the report groups by target first, then by asset within each
+  target (reusing `groupFindingsByAsset`), in deterministic order
+  (target ascending, asset ascending, severity, finding id), with
+  the finding number global across targets, and states the full
+  target list in its header in all three formats (Markdown sentence
+  + `## Target:` sections with `### Asset:` subsections; HTML
+  paragraph + `<h2>Target:` / `<h3>Asset:`; JSON `target_ids`
+  sorted array + `mixed_targets: true` + `target_id` per group,
+  while top-level `target_id` holds the first target in sorted
+  order, as `schemas/report.schema.json` still requires it).
+  Platform templates render one finding per report, so they can
+  never be mixed-target; the mixed-target check runs before the
+  template branch. Single-target output is byte-identical to
+  before (the round-44 golden hashes still pass). No automatic
+  splitting into one report per target; whether mixed-target
+  reports should ever be the default remains a user decision.
+
+### Conservative semantic dedup v1 (round 48, 2026-11-26)
+
+- Second dedup pass after the exact-key dedup (`semanticDedupeFindings`
+  in `src/analysis/validator.js`, run over the exact pass's
+  representatives): two findings merge ONLY when all four hold — same
+  normalized `vulnerability_type`, same `asset_id` (exact), same CVSS
+  base vector AND same severity (or, when neither carries a vector,
+  the same severity band), and at least one shared evidence entry
+  (same entry value; an empty `{}` entry never counts). The
+  same-severity requirement in the vector branch is a deliberate
+  tightening beyond the brief's minimum (identical base vectors
+  imply identical computed scores, so a pair that differs there is
+  mislabelled input). The merged finding keeps the union of
+  evidence, steps, and references, the highest effective base score
+  (with a shared vector, the score the vector computes — never a
+  declared score that would disagree with it), and `merged_from`,
+  the list of all member ids including the representative's (also
+  declared as an optional property in `schemas/finding.schema.json`).
+  Grouping is greedy on the representative, not transitive-closure.
+  The generator renders `merged_from` in Markdown, JSON, and HTML;
+  singletons render exactly as before (the golden hashes in
+  `tests/report-html.test.js` still pass unchanged). Fuzzy text
+  similarity and same type + asset without shared evidence are
+  deliberately out of scope — looser matching is an open policy
+  question for the user. Suite 341 → 356 tests. See
+  `docs/semantic-dedup-v1.md`.
+
+### Pending-promise audit (round 47, 2026-11-26)
+
+- Audited every unawaited async call in `src/` and `bin/` (all
+  `async` functions enumerated, every call site checked for
+  `await` / `return` / `.catch()` / both-handled `.then()`; also
+  `fs` promises, `new Promise(async ...)` executors, async timer
+  callbacks, and async event handlers). Four real risks fixed:
+  (1) the HTTP adapter's `cleanup()` called the async
+  `unregister()` fire-and-forget — `get()` could resolve before
+  the worker record was removed, and a write rejection became an
+  unhandled rejection; `finishRun` now awaits cleanup and never
+  rejects (a cleanup failure resolves with the real result plus
+  `unregisterFailed: true`); (2) the controlled wrapper's
+  timeout callback let a throwing `terminate()` hang the run
+  forever and escape unhandled — the run now always settles by
+  `timeoutMs`, reporting `terminationFailed: true`, and the kill
+  poller's catch-path `terminate()` is guarded the same way;
+  (3) the adapter poller's `catch { await cancel(); }` is
+  guarded with a nested `try/catch`; (4) lock close/unlink
+  ordering: a throwing `close()` used to skip the lock removal
+  (stale lock for up to 60 s) — new shared helper
+  `src/policy/lock-file.js` `closeAndRemoveLock` removes the
+  lock file even when `close()` throws, used by the audit log
+  and the CLI token-rotation lock. A regression guard runs on
+  every `npm test` (`tests/pending-promise-guard.test.js` +
+  `tests/pending-promise-allowlist.json`): it flags bare
+  `unregister()`, unallowlisted `.then(` and async timers, bare
+  `finishRun(`, and `new Promise(async`. The guard caught two
+  adapter `finishRun` sites the manual audit had missed before
+  the commit. Full audit, benign-site list, and guard limits in
+  `docs/pending-promise-audit-v1.md`.
+
+### Test hygiene and Python-not-required (round 46, 2026-11-26)
+
+- Test temp dirs are now owned by a shared helper,
+  `tests/helpers/temp-dir.js` (`makeTempDir(t, prefix)` registers
+  removal with `t.after()`, which runs even when the test fails):
+  90 async `fs.mkdtemp` sites across 12 test files migrated, plus
+  the `tempDir`/`tempStateDir` helpers in the CLI-security and
+  drill tests and the round-45 local helper (now the shared one).
+  The 8 sync `mkdtempSync` sites were left alone — they already
+  clean up in `try...finally`. The migration exposed one real
+  bug: the drill test called the async `unregister()` without
+  awaiting it, so its state write raced the new removal
+  (`ENOTEMPTY`); the test now awaits it. A new
+  `tests/temp-dir-helper.test.js` proves cleanup after a passing
+  test and after a failing test (the child `node --test` run
+  needs `NODE_TEST_CONTEXT`/`NODE_TEST_WORKER_ID` scrubbed from
+  its env, or the runner refuses the recursive run). Before this
+  round `/tmp` held 1,698 leaked test dirs (123M); a full green
+  suite now leaves zero new ones, and the accumulated debris was
+  removed (`/tmp` 39M after). Suite 327 → 330 tests.
+- Python is not a requirement: no component invokes a Python
+  interpreter (no `.py` files, nothing spawns `python`, README
+  lists only Node.js 18+). The `check-env` Python probe and the
+  `python_based_tools` disabled-feature entry are removed;
+  `checkFirstAvailableCommand` stays as a tested utility for
+  future first-available probes. `docs/check-env-audit-v1.md`
+  and README.md record the decision, closing the last
+  round-41 gap that was fixable without Meta. See the round-46
+  capability report.
+
+### State-file permissions audit and repair (round 45, 2026-11-26)
+
+- New permission standard for the state directory (files `0600`,
+  directories `0700`, no symlinks), enforced and verified in
+  `src/policy/state-permissions.js`: `sentinel verify-install`
+  gained a seventh check (`state-permissions`, reporting each
+  violation by path with actual vs expected mode), and
+  `sentinel verify-install --fix` tightens loose modes inside the
+  state dir only, refusing symlinks (`STATE_PERMISSION_SYMLINK_REFUSED`).
+  Writers now guarantee the state directory itself is `0700` even
+  when it already exists (`ensurePrivateDir` — `mkdir({ recursive,
+  mode })` alone never chmods an existing directory, which is how
+  the live state dir stayed `2770`). The live install's audit
+  found exactly three violations (state dir `2770`, two legacy
+  `0660` files from Nov 18) and `--fix` repaired all three; the
+  install now passes 7/7. A chmod that fails with `EACCES`/`EPERM`
+  inside `ensurePrivateDir` is swallowed so the caller's next
+  operation surfaces the properly classified permission error —
+  throwing the raw `EPERM` regressed the round-27 EACCES probes
+  (fixed here, and the probes now mirror the repo layout to load
+  the new dependency). Fresh writes stay `0600`/`0700` under
+  umask `022` (tested). Suite 316 → 327 tests. See
+  `docs/state-permissions-v1.md`.
+
