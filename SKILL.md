@@ -74,6 +74,15 @@ Measured state at r377:
   identity + AI clarification/risk decision + PayPal-vs-IBAN payout
   route + hunting word all pending; denominator 8 groups 0 tested,
   not honestly-empty, no checkmark.
+  Abusix audit r384 (`docs/abusix-audit-r384.md`): policy
+  re-verified (manual only, under 5 req/s, `X-Abusix-Research`
+  header, `+abusixtest` accounts, explicit safe harbor, Critical
+  $500–1,000); no operator account yet, manual unauthenticated
+  checks negative (WorkOS redirect, returnPathname sanitized,
+  XARF no-key 403), denominator 8 groups 2 tested-negative /
+  6 unreachable authenticated, 0 candidates, not honestly-empty,
+  no checkmark; resumes after operator creates two free test
+  accounts.
 - Standing authorizations (operator, recorded in operator
   memory, restated here so a fresh session does not re-ask):
   clone + sweep of public audit source runs automatically
