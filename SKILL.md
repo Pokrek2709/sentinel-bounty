@@ -68,6 +68,12 @@ Measured state at r377:
   watchlist top, router no-go pending operator GObugfree
   account + AI clarification/risk decision + hunting word;
   GObugfree platform 36 and Socket 35 borderline watchlist.
+  advact preparation r383 (`docs/advact-prep-r383.md`): public
+  GObugfree surface names and advact self-hosted policy verified,
+  logged-in engagement terms still unverified, operator level-2
+  identity + AI clarification/risk decision + PayPal-vs-IBAN payout
+  route + hunting word all pending; denominator 8 groups 0 tested,
+  not honestly-empty, no checkmark.
 - Standing authorizations (operator, recorded in operator
   memory, restated here so a fresh session does not re-ask):
   clone + sweep of public audit source runs automatically
