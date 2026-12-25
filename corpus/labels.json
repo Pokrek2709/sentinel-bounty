@@ -1879,5 +1879,77 @@
     "label-source": "Synthetic labeled fixture written for round 375 (five mobile subshapes r371 named field-unmeasured, canonical shapes, not copied target code; all secrets are fixture strings); negatives in corpus/mobile-subshapes-r375/negative/, manifest corpus/mobile-subshapes-r375/manifest.json",
     "note": "Fixture-proven only: field recall for these five subshapes stays unmeasured (no quotable field case in r371); reachability/manifest merging/runtime not proven.",
     "source": "synthetic-mobile"
+  },
+  {
+    "cwe": "CWE-89",
+    "detector-expected": "go-unsafe-patterns",
+    "family": "go",
+    "file": "go-field-r431/positive/go-sql-xfunc-param-01.go",
+    "flaw": "formatted query passed to a helper parameter that reaches db.Query",
+    "function": "runReport",
+    "id": "go-go-sql-xfunc-param-01",
+    "label-source": "Synthetic labeled fixture written for round 431 (narrow shapes closing three r370 Go field misses, not copied target code); negatives in corpus/go-field-r431/negative/, manifest corpus/go-field-r431/manifest.json",
+    "note": "Fixture-proven only: shape proven on synthetic fixtures plus the r370 advisory excerpt it closes; reachability/runtime not proven.",
+    "source": "synthetic-go"
+  },
+  {
+    "cwe": "CWE-89",
+    "detector-expected": "go-unsafe-patterns",
+    "family": "go",
+    "file": "go-field-r431/positive/go-sql-xfunc-builder-02.go",
+    "flaw": "strings.Builder query with concatenated keyword passed to a helper that reaches db.Exec",
+    "function": "execStatement",
+    "id": "go-go-sql-xfunc-builder-02",
+    "label-source": "Synthetic labeled fixture written for round 431 (narrow shapes closing three r370 Go field misses, not copied target code); negatives in corpus/go-field-r431/negative/, manifest corpus/go-field-r431/manifest.json",
+    "note": "Fixture-proven only: shape proven on synthetic fixtures plus the r370 advisory excerpt it closes; reachability/runtime not proven.",
+    "source": "synthetic-go"
+  },
+  {
+    "cwe": "CWE-362",
+    "detector-expected": "go-race-patterns",
+    "family": "go",
+    "file": "go-field-r431/positive/go-race-counter-toctou-01.go",
+    "flaw": "quota limit checked under RLock, released, counter incremented after serving without recheck",
+    "function": "download",
+    "id": "go-go-race-counter-toctou-01",
+    "label-source": "Synthetic labeled fixture written for round 431 (narrow shapes closing three r370 Go field misses, not copied target code); negatives in corpus/go-field-r431/negative/, manifest corpus/go-field-r431/manifest.json",
+    "note": "Fixture-proven only: shape proven on synthetic fixtures plus the r370 advisory excerpt it closes; reachability/runtime not proven.",
+    "source": "synthetic-go"
+  },
+  {
+    "cwe": "CWE-362",
+    "detector-expected": "go-race-patterns",
+    "family": "go",
+    "file": "go-field-r431/positive/go-race-counter-toctou-02.go",
+    "flaw": "seat limit checked under Mutex, released, counter incremented after charging without recheck",
+    "function": "book",
+    "id": "go-go-race-counter-toctou-02",
+    "label-source": "Synthetic labeled fixture written for round 431 (narrow shapes closing three r370 Go field misses, not copied target code); negatives in corpus/go-field-r431/negative/, manifest corpus/go-field-r431/manifest.json",
+    "note": "Fixture-proven only: shape proven on synthetic fixtures plus the r370 advisory excerpt it closes; reachability/runtime not proven.",
+    "source": "synthetic-go"
+  },
+  {
+    "cwe": "CWE-362",
+    "detector-expected": "go-race-patterns",
+    "family": "go",
+    "file": "go-field-r431/positive/go-race-loopvar-address-01.go",
+    "flaw": "address of range variable stored in outer variable, loop continues without break",
+    "function": "findRef",
+    "id": "go-go-race-loopvar-address-01",
+    "label-source": "Synthetic labeled fixture written for round 431 (narrow shapes closing three r370 Go field misses, not copied target code); negatives in corpus/go-field-r431/negative/, manifest corpus/go-field-r431/manifest.json",
+    "note": "Fixture-proven only: shape proven on synthetic fixtures plus the r370 advisory excerpt it closes; reachability/runtime not proven.",
+    "source": "synthetic-go"
+  },
+  {
+    "cwe": "CWE-362",
+    "detector-expected": "go-race-patterns",
+    "family": "go",
+    "file": "go-field-r431/positive/go-race-loopvar-address-02.go",
+    "flaw": "address of range variable stored in struct field, loop continues without break",
+    "function": "pick",
+    "id": "go-go-race-loopvar-address-02",
+    "label-source": "Synthetic labeled fixture written for round 431 (narrow shapes closing three r370 Go field misses, not copied target code); negatives in corpus/go-field-r431/negative/, manifest corpus/go-field-r431/manifest.json",
+    "note": "Fixture-proven only: shape proven on synthetic fixtures plus the r370 advisory excerpt it closes; reachability/runtime not proven.",
+    "source": "synthetic-go"
   }
 ]

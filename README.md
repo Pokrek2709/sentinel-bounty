@@ -48,17 +48,17 @@ silently settled.
 | r358 | [evidence pack](docs/evidence-pack-r358.md) | What the selected path must produce before it may be called a finding: redacted request/response (pin recomputed), screenshot/video metadata+hash, dummy account/workspace map, reproduction steps, falsifier with control, timestamps, hash chain. `confirmed` without the pre-draft + receipt + blind-falsifier gate is refused. |
 | r359 | [capability curriculum](docs/capability-curriculum-r359.md) | What Sentinel can actually do per surface class, measured from fixtures, and how disclosed patterns become curriculum (hypothesis + falsifier, never payload). |
 
-### Measured metrics (round 380)
+### Measured metrics (round 431)
 
-- Rounds r376–r380 changed no detector behavior: r376 SimScale
-  parked at the Intigriti account gate, r377 no-account retest
-  (zero in-scope requests), r378 SKILL.md current-state to r377,
-  r379 local main fast-forwarded to r378, r380 docs restructure
-  (changelog archive + detail files). Metrics below are unchanged.
-- Detector recall **154/154** on the labeled corpus
-  (`node scripts/measure-recall.cjs`): Solidity 32, Go 32
+- Round 431 repaired Go field recall (below) and restored the
+  docs cross-reference guard to 8/8 (46 audit/recon docs
+  r385–r430 indexed; drift since r385). Metrics below are
+  re-measured at r431.
+- Detector recall **160/160** on the labeled corpus
+  (`node scripts/measure-recall.cjs`): Solidity 32, Go 38
   (r364 unsafe-pattern + r365 race + r373 cross-function
-  SSRF synthetic fixtures, fixture-proven only), api 24
+  SSRF + r431 field-repair synthetic fixtures, fixture-proven
+  only), api 24
   (r367 synthetic fixtures), npm 24 (r368 synthetic
   fixtures), mobile 30 (r366 fixtures + r375 five-subshape
   fixtures), Rust 6,
@@ -70,13 +70,17 @@ silently settled.
   0/14, fixture 24/24 + 0/24 unchanged; files-field leak and
   exports bypass had no quotable published case, field recall
   still unmeasured there).
-- Go field recall **11/18** on real advisory excerpts (r370,
-  corpus/go-field: 2 cases per pattern for 7 patterns, 1 each
-  race-counter/loopvar, baseline 6/18 before in-pattern fixes,
-  patched-excerpt FP 0/12, fixtures 14/14 + 0/14 and 12/12 +
-  0/12 unchanged; race slot/chanclose/waitgroup had no quotable
-  published case, field recall still unmeasured there; SSRF
-  0/2 cross-function URL taint is the named gap).
+- Go field recall **14/18** on real advisory excerpts (r370
+  dataset, repaired r431, corpus/go-field: 2 cases per pattern
+  for 7 patterns, 1 each race-counter/loopvar, baseline 6/18
+  before r370 in-pattern fixes, 11/18 after r370, 14/18 after
+  r431 narrow shapes — one-hop helper-parameter SQL, quota
+  TOCTOU counter, range-variable address capture —
+  patched-excerpt FP 0/12, fixtures 14/14 + 0/14, 12/12 + 0/12
+  and r431 6/6 + 0/8; race slot/chanclose/waitgroup had no
+  quotable published case, field recall still unmeasured
+  there; SSRF 0/2, vendor path, and API-contract map remain
+  structural excerpt limits, broadenings rejected).
 - Mobile field recall **20/21** on real advisory excerpts
   (r371, corpus/mobile-field: 2 cases per pattern for all 10
   patterns plus a third weak-crypto bare-"AES" case, baseline
@@ -97,10 +101,10 @@ silently settled.
   credentials, and mcp-searxng stack-via-MCP-logging are the
   remaining out-of-shape misses).
 - False positives **12** on the clean-code FP set (re-measured
-  r375: 118 files, 68 detectors, 8,024 invocations, 12 findings;
+  r431: 118 files, 68 detectors, 8,024 invocations, 12 findings;
   the Go/mobile/api/npm detectors skip Solidity files via their
   language gates).
-- Test suite **4,151** (4,146 pass / 0 fail / 5 skipped),
+- Test suite **4,155** (4,150 pass / 0 fail / 5 skipped),
   docs cross-reference guard **8/8**.
 - Per-class capability is scored only from positive + negative
   fixtures with measured recall/FP. **Go is measured

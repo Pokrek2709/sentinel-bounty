@@ -319,3 +319,50 @@ Target-audit round reports (39 files, rounds 129–253) were moved out of this r
 - [target-search-r382](target-search-r382.md) — New-target smell search (round 382, 21 Dec 2026): advact AG adjusted 44.5 watchlist top (GObugfree test environments, router no-go pending operator account + AI clarification/risk decision + hunting word), GObugfree platform 36, Socket 35, Capable/BoursoBank/Teleboy/1Password/Threema skip; fee/deposit/bond programs rejected.
 - [advact-prep-r383](advact-prep-r383.md) — advact AG preparation package (round 383, 21 Dec 2026): GObugfree listing verified publicly (Winnow Insights + Reporter API, Brace Cockpit/Board + simulation pages, detail login-gated) and advact self-hosted policy read in full (network scope, explicit safe harbor, automated traffic >1 req/s prohibited, CHF 100–1,000, PayPal-USD or Swiss-bank payout); GObugfree level-1/level-2 identity and IBAN payout gates mapped, operator-only registration package + unsent AI/rate/payout clarification draft, router no-go for hunting until account + AI decision + payout route + hunting word, denominator 8 groups 0 tested, ten manual own-account hypotheses; no hunting/account/email/submit.
 - [abusix-audit-r384](abusix-audit-r384.md) — Abusix audit (round 384, 21 Dec 2026): policy re-verified (manual only, under 5 req/s, X-Abusix-Research header, +abusixtest accounts, explicit safe harbor, Critical $500–1,000); no operator account yet, so manual unauthenticated checks only — portal redirects to WorkOS, returnPathname open-redirect sanitized, XARF POST without key 403; denominator 8 groups, 2 tested-negative, 6 unreachable authenticated, 0 candidates, not honestly-empty, no checkmark.
+- [brave-audit-r385](brave-audit-r385.md) — Brave small-repo audit — r385 (2026-12-22); index entry added r431 (crossref drift since r385).
+- [brave-audit-r386](brave-audit-r386.md) — Brave small-repo audit, second set — r386 (2026-12-22); index entry added r431 (crossref drift since r385).
+- [brave-audit-r388](brave-audit-r388.md) — Brave small-repo audit, third set — r388 (2026-12-22); index entry added r431 (crossref drift since r385).
+- [brave-audit-r389](brave-audit-r389.md) — Brave small-repo audit, fourth set — r389 (2026-12-22); index entry added r431 (crossref drift since r385).
+- [brave-audit-r390](brave-audit-r390.md) — Brave small-repo audit, fifth set — r390 (2026-12-22); index entry added r431 (crossref drift since r385).
+- [brave-audit-r391](brave-audit-r391.md) — Brave small-repo audit, sixth set — r391 (2026-12-22); index entry added r431 (crossref drift since r385).
+- [brave-audit-r392](brave-audit-r392.md) — Brave small-repo audit, seventh set — r392 (2026-12-22); index entry added r431 (crossref drift since r385).
+- [brave-audit-r393](brave-audit-r393.md) — Brave small-repo audit, eighth set — r393 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r394](brave-audit-r394.md) — Brave small-repo audit, ninth set — r394 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r395](brave-audit-r395.md) — Brave small-repo audit, tenth set — r395 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r396](brave-audit-r396.md) — Brave small-repo audit, eleventh set — r396 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r397](brave-audit-r397.md) — Brave small-repo audit — r397 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r398](brave-audit-r398.md) — Brave small-repo audit — r398 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r399](brave-audit-r399.md) — Brave small-repo audit — r399 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r400](brave-audit-r400.md) — Brave small-repo audit — r400 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r401](brave-audit-r401.md) — Brave small-repo audit — r401 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r402](brave-audit-r402.md) — Brave small-repo audit — r402 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r403](brave-audit-r403.md) — Brave small-repo audit — r403 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r404](brave-audit-r404.md) — Brave small-repo audit — r404 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r405](brave-audit-r405.md) — Brave small-repo audit — r405 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r406](brave-audit-r406.md) — Brave small-repo audit — r406 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r407](brave-audit-r407.md) — Brave small-repo audit — r407 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r408](brave-audit-r408.md) — Brave small-repo audit — r408 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r409](brave-audit-r409.md) — Brave larger-repo audit, first set — r409 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r410](brave-audit-r410.md) — Brave larger-repo audit, second set — r410 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r411](brave-audit-r411.md) — Brave larger-repo audit, third set — r411 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r412](brave-audit-r412.md) — Brave docs/config/list audit — r412 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r413](brave-audit-r413.md) — Brave docs/config/list audit — r413 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r414](brave-audit-r414.md) — Brave docs/config/list audit — r414 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r415](brave-audit-r415.md) — Brave docs/config/list audit — r415 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r416](brave-audit-r416.md) — Brave brave-browser audit — r416 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-audit-r417](brave-audit-r417.md) — Brave brave-core audit — r417 (2026-12-23); index entry added r431 (crossref drift since r385).
+- [brave-store-graphql-r387](brave-store-graphql-r387.md) — Brave store GraphQL reachability — r387 (2026-12-22); index entry added r431 (crossref drift since r385).
+- [conflux-fluent-hub-audit-r423](conflux-fluent-hub-audit-r423.md) — Laporan r423 — Audit Conflux Fluent/Hub (23 Des 2026); index entry added r431 (crossref drift since r385).
+- [conflux-scan-confura-audit-r424](conflux-scan-confura-audit-r424.md) — Laporan r424 — Audit Conflux Scan/Confura (23 Des 2026); index entry added r431 (crossref drift since r385).
+- [conflux-sdk-audit-r422](conflux-sdk-audit-r422.md) — Laporan r422 — Audit Conflux SDK (23 Des 2026); index entry added r431 (crossref drift since r385).
+- [creek-audit-r430](creek-audit-r430.md) — Laporan r430 — Audit source Creek (24 Des 2026); index entry added r431 (crossref drift since r385).
+- [creek-recon-r429](creek-recon-r429.md) — Laporan r429 — Recon Creek (24 Des 2026); index entry added r431 (crossref drift since r385).
+- [gobugfree-recon-r421](gobugfree-recon-r421.md) — Laporan r421 — Recon GObugfree platform (23 Des 2026); index entry added r431 (crossref drift since r385).
+- [goldfish-audit-r420](goldfish-audit-r420.md) — Laporan r420 — Audit Goldfish (GGBR) (23 Des 2026); index entry added r431 (crossref drift since r385).
+- [guardian-defender-recon-r428](guardian-defender-recon-r428.md) — Laporan r428 — Recon Guardian Defender (23 Des 2026); index entry added r431 (crossref drift since r385).
+- [macroscope-recon-r426](macroscope-recon-r426.md) — Laporan r426 — Recon Macroscope (23 Des 2026); index entry added r431 (crossref drift since r385).
+- [skinclub-recon-r418](skinclub-recon-r418.md) — Laporan r418 — Recon Skin.Club (23 Des 2026); index entry added r431 (crossref drift since r385).
+- [socket-recon-r427](socket-recon-r427.md) — Laporan r427 — Recon Socket (23 Des 2026); index entry added r431 (crossref drift since r385).
+- [stakelink-audit-r425](stakelink-audit-r425.md) — Laporan r425 — Audit stake.link (23 Des 2026); index entry added r431 (crossref drift since r385).
+- [sun-protocol-audit-r419](sun-protocol-audit-r419.md) — Laporan r419 — Audit SUN Protocol (23 Des 2026); index entry added r431 (crossref drift since r385).
+- [go-field-recall-r431](go-field-recall-r431.md) — Go field-recall repair (round 431, 26 Dec 2026): three of seven r370 misses closed with narrow shapes (one-hop helper-parameter SQL flow closing SiYuan, quota check-then-act TOCTOU counter closing goshs, range-variable address capture closing goxmldsig), field recall 11/18→14/18 on the same excerpts, patched FP 0/12 unchanged, fixture corpus/go-field-r431 6/6 + 0/8, corpus recall 154/154→160/160, clean-code FP 12 unchanged; four remaining misses structural (SSRF x2 and vendor path without caller/source, API-contract map without goroutine literal), boundary pinned with caller/goroutine context variants, broadenings rejected at r370 stay rejected.

@@ -12,6 +12,12 @@
 // excerpt-level SSRF field recall stays 0/2 honestly; the
 // same helper shape with a request-tainted caller in the
 // same file now hits (tests/go-ssrf-xfunc.test.js).
+// Round 431 adds the same one-hop helper-parameter flow for
+// go-sql-format (a caller passing a formatted/tainted query
+// into a helper whose parameter reaches the SQL sink, plus
+// strings.Builder dynamic writes feeding .String()), which
+// closes the SiYuan r370 excerpt; SSRF/path excerpts without
+// caller/source stay structural misses.
 //
 // Why it exists, measured: the r359 curriculum left the `go`
 // surface class unmeasured (no Go detector, fixture, or corpus
@@ -588,8 +594,12 @@ function scanRecord(record, tool) {
   };
   const taint = taintAt(0);
 
-  const hasPathGuard = /(?:filepath|path)\.Clean\s*\(/.test(text)
-    && /(?:strings\.HasPrefix\s*\(|filepath\.Rel\s*\()/.test(text);
+  // filepath.IsLocal (Go 1.20+) is the Hugo r370 fix shape:
+  // a local-path check anywhere in the file suppresses the
+  // path pattern, same file-level approximation as Clean+Rel.
+  const hasPathGuard = (/(?:filepath|path)\.Clean\s*\(/.test(text)
+    && /(?:strings\.HasPrefix\s*\(|filepath\.Rel\s*\()/.test(text))
+    || /filepath\.IsLocal\s*\(/.test(text);
   const importsMathRand = /"math\/rand(?:\/v2)?"/.test(text);
 
   const hits = []; // { pattern, index, snippet }
@@ -611,6 +621,86 @@ function scanRecord(record, tool) {
         || referencesAny(queryArg, local.formatted)
         || referencesAny(queryArg, local.tainted) || TAINT_SOURCE.test(queryArg))) {
       addHit('go-sql-format', match.index, text.slice(match.index, parsed.end + 1));
+    }
+  }
+
+  // go-sql-format one-hop helper flow (r431): the sink query
+  // argument is (or is built from) a parameter of the enclosing
+  // helper, and a caller in the same file passes a formatted,
+  // request-tainted, or dynamically-built strings.Builder query
+  // for that parameter. A constant/parameterized caller, and a
+  // helper with no dangerous caller in the supplied text, stay
+  // silent — the same broadening rejection as SSRF (r370/r373).
+  {
+    const builderDynamic = (expr, callerIndex) => {
+      const m = expr.trim().match(/^([A-Za-z_][A-Za-z0-9_]*)\.String\s*\(\s*\)$/);
+      if (!m) return false;
+      const callerFn = spans.find((sp) => callerIndex >= sp.start && callerIndex <= sp.end);
+      const scope = callerFn ? text.slice(callerFn.start, callerFn.end + 1) : text;
+      const local = taintAt(callerIndex);
+      for (const w of scope.matchAll(new RegExp(`\\b${m[1]}\\.WriteString\\s*\\(`, 'g'))) {
+        const parsed = callArgs(scope, w.index + w[0].length - 1);
+        if (!parsed || parsed.args.length === 0) continue;
+        const arg = parsed.args[0];
+        if (isFormatExpr(arg) || TAINT_SOURCE.test(arg)
+            || referencesAny(arg, local.tainted)
+            || referencesAny(arg, local.formatted)) return true;
+      }
+      return false;
+    };
+    const dangerousCallerArg = (arg, callerIndex) => {
+      if (arg === undefined || isStringLiteral(arg)) return false;
+      if (/\.ToSql\s*\(/.test(arg)) return false;
+      const local = taintAt(callerIndex);
+      const concatOfBuilderOnly = arg.includes('+')
+        && identifiersIn(arg).every((id) => local.builder.has(id));
+      if (concatOfBuilderOnly) return false;
+      return isFormatExpr(arg) || TAINT_SOURCE.test(arg)
+        || referencesAny(arg, local.formatted)
+        || referencesAny(arg, local.tainted)
+        || builderDynamic(arg, callerIndex);
+    };
+    for (const match of text.matchAll(SQL_SINKS)) {
+      const open = match.index + match[0].length - 1;
+      const parsed = callArgs(text, open);
+      if (!parsed || parsed.args.length === 0) continue;
+      const isContext = /Context/.test(match[0]);
+      const queryArg = parsed.args[isContext ? 1 : 0];
+      if (queryArg === undefined) continue;
+      const fn = spans.find((sp) => match.index >= sp.start && match.index <= sp.end);
+      if (!fn || fn.params.length === 0) continue;
+      const local = taintAt(match.index);
+      // Already a direct hit: no helper evidence needed.
+      if (isFormatExpr(queryArg) || referencesAny(queryArg, local.formatted)
+          || referencesAny(queryArg, local.tainted) || TAINT_SOURCE.test(queryArg)) continue;
+      const queryIds = identifiersIn(queryArg);
+      fn.params.forEach((param, paramIdx) => {
+        // Parameter reaches the sink bare, or via a local
+        // variable derived from it (assignment chain in fn).
+        const derived = new Set([param]);
+        const localAssigns = allAssigns.filter(
+          ({ index }) => index >= fn.start && index <= fn.end);
+        for (let pass = 0; pass < 6; pass += 1) {
+          let changed = false;
+          for (const { name, expr, arity } of localAssigns) {
+            if (!derived.has(name) && arity === 1 && referencesAny(expr, derived)) {
+              derived.add(name); changed = true;
+            }
+          }
+          if (!changed) break;
+        }
+        if (!queryIds.some((id) => derived.has(id))) return;
+        const callRe = new RegExp(`\\b${fn.name}\\s*\\(`, 'g');
+        for (const call of text.matchAll(callRe)) {
+          if (call.index >= fn.declIndex && call.index < fn.start) continue;
+          const callParsed = callArgs(text, call.index + call[0].length - 1);
+          if (!callParsed) continue;
+          if (dangerousCallerArg(callParsed.args[paramIdx], call.index)) {
+            addHit('go-sql-format', match.index, text.slice(match.index, parsed.end + 1));
+            break;
+          }
+        }
+      });
     }
   }
 

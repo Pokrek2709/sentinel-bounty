@@ -4,25 +4,29 @@ Description: Safety-first controlled wrapper, persistent kill switch, scope mana
 
 Status: **verified as a custom local Muse skill installation, not as an official Meta Muse integration.** The source file lives here; a custom-skill installation must place a copy named `SKILL.md` at the installed skill directory's root. This is not evidence of a supported Meta Muse skill manifest. Releases are cut on the v1.x tag line (current release v1.0.0, round 142); see `docs/release-process-v1.md`.
 
-## Current state (round 377, 2026-12-21)
+## Current state (round 431, 2026-12-26)
 
 This section supersedes any older round/state claim elsewhere in
-this file. It was brought current in round 378 (docs only; no
-detector behavior changed) from the round reports r351–r377 and
-the README measured-metrics section. The latest code commit is
-r376 (`a4565df`); r377 was a no-commit round (see parked gates
-below).
+this file. It was brought current in round 431 from the round
+reports and the README measured-metrics section. Rounds
+r385–r430 were audit/recon rounds (Brave 92 repos, Skin.Club,
+SUN, Goldfish, stake.link, Conflux, Macroscope, Socket,
+Guardian Defender, Creek — Creek r430 left 2 Medium candidates
+source-proven, runtime-unconfirmed, PoC package ready);
+r431 repaired Go field recall and restored the docs
+cross-reference guard to 8/8 (46 docs r385–r430 indexed).
 
-Measured state at r377:
+Measured state at r431:
 
-- Corpus recall **154/154**, clean-code false positives **12**,
-  test suite **4,151** (4,146 pass / 0 fail / 5 skipped), docs
+- Corpus recall **160/160**, clean-code false positives **12**,
+  test suite **4,155** (4,150 pass / 0 fail / 5 skipped), docs
   cross-reference guard **8/8**, capability curriculum **8/8
   classes measured** (no unmeasured class remains).
 - Field recall on non-synthetic advisory excerpts: npm
-  **15/20** (r369), Go **11/18** (r370), mobile **20/21**
-  (r371), api **20/23** (r372). Fixture recall is not field
-  recall; both are reported, never blended.
+  **15/20** (r369), Go **14/18** (r370 dataset, repaired
+  r431), mobile **20/21** (r371), api **20/23** (r372).
+  Fixture recall is not field recall; both are reported,
+  never blended.
 - Hunter-methodology modules r351–r359 (principles
   reimplemented locally; no third-party text/code/toolchain):
   r351 target-condition router (fail-closed mode selection:
@@ -52,7 +56,12 @@ Measured state at r377:
   `npm-unsafe-patterns` (r368, 24/24, FP 0/24). r373 added
   one-hop cross-function Go SSRF taint (fixture 6/6, FP 0/7);
   the two r370 advisory excerpts stay 0/2 at snippet level
-  without callers, so Go field recall stays 11/18.
+  without callers. r431 closed three more r370 misses with
+  narrow shapes (one-hop helper-parameter SQL, quota TOCTOU
+  counter, range-variable address capture; fixture 6/6,
+  FP 0/8), taking Go field recall 11/18 → 14/18, patched
+  FP 0/12; SSRF x2, vendor path, and API-contract map remain
+  structural excerpt limits (docs/go-field-recall-r431.md).
 - Parked at operator-account gates, neither honestly-empty,
   no checkmark: **Porkbun** (r374, `docs/porkbun-audit-r374.md`) — passive pipeline
   complete, live signup hit Veriff ID verification; resumes

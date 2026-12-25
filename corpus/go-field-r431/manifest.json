@@ -1,0 +1,22 @@
+{
+  "round": 431,
+  "note": "Synthetic labeled Go fixtures written for r431, closing three r370 field misses with narrow general shapes: one-hop helper-parameter SQL flow (formatted/tainted/strings.Builder caller argument into a helper whose parameter reaches the SQL sink), quota check-then-act TOCTOU (limit comparison released before increment, no recheck under write lock), and range-variable address capture escaping the loop (no break, no shadow). Positives also in corpus/labels.json; negatives must stay silent. The four remaining r370 misses (SSRF x2, vendor path, API-contract map) are structural excerpt limits, pinned in tests/go-field-r431.test.js with caller/goroutine context variants.",
+  "positive": [
+    { "file": "positive/go-sql-xfunc-param-01.go", "pattern": "go-sql-format", "shape": "helper-param-formatted-caller" },
+    { "file": "positive/go-sql-xfunc-builder-02.go", "pattern": "go-sql-format", "shape": "helper-param-builder-caller" },
+    { "file": "positive/go-race-counter-toctou-01.go", "pattern": "go-race-counter", "shape": "quota-toctou-rwmutex" },
+    { "file": "positive/go-race-counter-toctou-02.go", "pattern": "go-race-counter", "shape": "quota-toctou-mutex-relock" },
+    { "file": "positive/go-race-loopvar-address-01.go", "pattern": "go-race-loopvar", "shape": "address-capture-outer-var" },
+    { "file": "positive/go-race-loopvar-address-02.go", "pattern": "go-race-loopvar", "shape": "address-capture-field" }
+  ],
+  "negative": [
+    { "file": "negative/go-sql-xfunc-constant-01.go", "pattern": "go-sql-format", "shape": "constant-caller" },
+    { "file": "negative/go-sql-xfunc-parameterized-02.go", "pattern": "go-sql-format", "shape": "parameterized-caller" },
+    { "file": "negative/go-sql-xfunc-no-caller-03.go", "pattern": "go-sql-format", "shape": "helper-no-caller" },
+    { "file": "negative/go-race-counter-reservation-01.go", "pattern": "go-race-counter", "shape": "reservation-under-lock" },
+    { "file": "negative/go-race-counter-recheck-02.go", "pattern": "go-race-counter", "shape": "recheck-under-write-lock" },
+    { "file": "negative/go-race-loopvar-index-01.go", "pattern": "go-race-loopvar", "shape": "index-address" },
+    { "file": "negative/go-race-loopvar-shadow-02.go", "pattern": "go-race-loopvar", "shape": "per-iteration-shadow" },
+    { "file": "negative/go-race-loopvar-break-03.go", "pattern": "go-race-loopvar", "shape": "store-then-break" }
+  ]
+}

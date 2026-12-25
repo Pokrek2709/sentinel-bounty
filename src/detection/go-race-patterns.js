@@ -3,10 +3,15 @@
 // (corpus/go-field): baseline 0/4, 1/4 after errgroup
 // .Go(func(){}) literals + loop fan-out count as goroutine
 // spans for map writes (Gotenberg); slot/chanclose/waitgroup
-// had no quotable published advisory case (field-unmeasured),
-// counter TOCTOU-under-mutex, API-contract map sharing and
-// loop-var address capture without a goroutine stay named
-// out-of-shape misses.
+// had no quotable published advisory case (field-unmeasured).
+// Round 431 adds two narrow shapes from the r370 misses:
+// quota check-then-act TOCTOU (limit comparison released
+// before the increment, no recheck under the write lock —
+// goshs) and range-variable address capture escaping the
+// loop without break/shadow (goxmldsig). API-contract map
+// sharing without a goroutine literal (OpenTelemetry) stays
+// a named out-of-shape miss: broadening every cross-method
+// map write/read was rejected at r370 for FP risk.
 //
 // Why it exists, measured: r364 declared goroutine shared-state
 // race unmeasured (no fixture, no detector). On the r365
@@ -34,11 +39,20 @@
 //                       no mutex/sync.Map in file (CWE-362)
 //   go-race-counter     shared numeric package var / struct
 //                       field incremented inside a `go func()`
-//                       literal, no atomic/mutex in file
-//                       (CWE-362)
+//                       literal, no atomic/mutex in file; or
+//                       quota TOCTOU: field compared against a
+//                       limit/max/quota operand, lock released,
+//                       field incremented later in the same
+//                       function with no recheck under the
+//                       write lock (r431) (CWE-362)
 //   go-race-loopvar     loop variable captured by a `go func()`
 //                       literal without parameter passing or
-//                       per-iteration shadowing. A race only
+//                       per-iteration shadowing; or address of
+//                       a range variable stored outside the
+//                       loop (&item assigned to an outer var /
+//                       field / slice element, no break after,
+//                       no per-iteration shadow — r431, the
+//                       pre-Go-1.22 aliasing shape). A race only
 //                       under pre-Go-1.22 semantics (or
 //                       GOEXPERIMENT=noloopvar); the detector
 //                       cannot see the module go directive, so
@@ -346,6 +360,89 @@ function scanRecord(record, tool) {
       if (captured.length > 0) {
         addHit('go-race-loopvar', goFn.declIndex,
           `go func() captures loop variable ${captured.join(', ')}`);
+      }
+    }
+  }
+
+  // go-race-counter quota TOCTOU (r431): a shared counter
+  // field is compared against a limit/max/quota operand, the
+  // lock is released, and the same field is incremented later
+  // in the same function without rechecking under the write
+  // lock — concurrent callers all pass the check before any
+  // increment lands (goshs shape). Check+increment inside one
+  // lock section (the patched reservation form), a recheck
+  // after the final Lock, and atomic counters stay silent.
+  if (!hasAtomic) {
+    for (const [name, decl] of shared) {
+      if (decl.kind !== 'counter') continue;
+      const cmpRe = new RegExp(
+        `(?:${IDENT}\\.)?${name}\\s*(?:<|<=|>|>=)\\s*(?:${IDENT}\\.)?(${IDENT})`
+        + `|(?:${IDENT}\\.)?(${IDENT})\\s*(?:<|<=|>|>=)\\s*(?:${IDENT}\\.)?${name}\\b`, 'g');
+      const incRe = new RegExp(
+        `(?:${IDENT}\\.)?${name}\\s*(?:\\+\\+|\\+=\\s*1\\b)`, 'g');
+      for (const fn of fns) {
+        const body = text.slice(fn.start, fn.end + 1);
+        const comparisons = [...body.matchAll(cmpRe)]
+          .filter((m) => /limit|max|quota|cap/i.test(m[1] || m[2] || ''));
+        if (comparisons.length === 0) continue;
+        for (const inc of body.matchAll(incRe)) {
+          const before = comparisons.filter((m) => m.index < inc.index);
+          if (before.length === 0) continue;
+          const check = before[before.length - 1];
+          const between = body.slice(check.index, inc.index);
+          // The check must actually be released before the
+          // increment: an RUnlock, or an Unlock followed by a
+          // fresh Lock. An Unlock inside the early-return
+          // branch of a check held under Lock (patched
+          // reservation) is neither.
+          const released = /\.RUnlock\s*\(/.test(between)
+            || /\.Unlock\s*\([\s\S]*\.Lock\s*\(/.test(between);
+          if (!released) continue;
+          // Recheck guard: a fresh comparison of the field
+          // after the last Lock before the increment closes
+          // the window (reservation under write lock).
+          const lastLock = Math.max(
+            between.lastIndexOf('.Lock('), between.lastIndexOf('.Lock ('));
+          const tail = lastLock === -1 ? between : between.slice(lastLock);
+          const recheck = new RegExp(
+            `(?:${IDENT}\\.)?${name}\\s*(?:<|<=|>|>=|==|!=)`);
+          if (lastLock !== -1 && recheck.test(tail)) continue;
+          addHit('go-race-counter', fn.start + inc.index,
+            text.slice(fn.start + inc.index, fn.start + inc.index + inc[0].length)
+            + ' after released limit check');
+          break;
+        }
+      }
+    }
+  }
+
+  // go-race-loopvar address capture (r431): &rangeVar stored
+  // into an outer variable/field/slice element inside the
+  // loop, loop keeps running (no break after the store) and
+  // no per-iteration shadow — pre-Go-1.22 every store aliases
+  // the one loop variable, so the escaped pointer ends up
+  // naming the final iteration (goxmldsig shape). &slice[i]
+  // (patched form), shadowed copies, immediate in-iteration
+  // use, and store-then-break stay silent.
+  for (const m of text.matchAll(loopRe)) {
+    const vars = (m[1] || m[2] || '').split(',').map((v) => v.trim()).filter((v) => v && v !== '_');
+    if (vars.length === 0) continue;
+    const brace = text.indexOf('{', m.index);
+    if (brace === -1) continue;
+    const loopSpan = braceSpan(text, brace);
+    if (!loopSpan) continue;
+    const body = text.slice(loopSpan.start, loopSpan.end + 1);
+    for (const v of vars) {
+      if (new RegExp(`\\b${v}\\s*:=\\s*${v}\\b`).test(body)) continue;
+      const storeRe = new RegExp(
+        `(?:^|[\n;{}])\\s*(${IDENT}(?:\\.${IDENT})?(?:\\[[^\\]]*\\])?)\\s*=(?!=)\\s*&${v}\\b`, 'g');
+      for (const store of body.matchAll(storeRe)) {
+        if (store[1] === v) continue;
+        const after = body.slice(store.index + store[0].length);
+        if (/\bbreak\b/.test(after)) continue;
+        addHit('go-race-loopvar', loopSpan.start + store.index,
+          `&${v} stored outside loop iteration`);
+        break;
       }
     }
   }

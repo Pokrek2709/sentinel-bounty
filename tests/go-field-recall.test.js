@@ -12,6 +12,13 @@
 // Baseline before r370 fixes: field recall 6/18, patched FP
 // 1/12. After in-pattern fixes: 11/18, patched FP 0/12,
 // fixture corpora unchanged 14/14 + 0/14 and 12/12 + 0/12.
+// Round 431 closes three of the seven r370 misses with narrow
+// shapes (one-hop helper-parameter SQL, quota TOCTOU counter,
+// range-variable address capture): field recall 14/18,
+// patched FP still 0/12; the four remaining misses are
+// structural excerpt limits (SSRF x2 and vendor path without
+// caller/source, API-contract map without goroutine literal),
+// pinned with context variants in tests/go-field-r431.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -43,7 +50,7 @@ test('field cases are pinned: advisory, versions, source, sha256', () => {
   }
 });
 
-test('field recall 11/18 after r370 fixes, per pattern', () => {
+test('field recall 14/18 after r370+r431 fixes, per pattern', () => {
   const byPattern = {};
   let hits = 0;
   for (const c of data.cases) {
@@ -52,9 +59,9 @@ test('field recall 11/18 after r370 fixes, per pattern', () => {
     byPattern[c.pattern][1] += 1;
     if (ok) { byPattern[c.pattern][0] += 1; hits += 1; }
   }
-  assert.equal(hits, 11);
+  assert.equal(hits, 14);
   assert.deepEqual(byPattern, {
-    'go-sql-format': [1, 2],
+    'go-sql-format': [2, 2],
     'go-command-exec': [2, 2],
     'go-path-traversal': [1, 2],
     'go-ssrf': [0, 2],
@@ -62,8 +69,8 @@ test('field recall 11/18 after r370 fixes, per pattern', () => {
     'go-insecure-tls': [2, 2],
     'go-weak-rand': [2, 2],
     'go-race-map': [1, 2],
-    'go-race-counter': [0, 1],
-    'go-race-loopvar': [0, 1],
+    'go-race-counter': [1, 1],
+    'go-race-loopvar': [1, 1],
   });
 });
 
@@ -77,14 +84,13 @@ test('patched excerpts stay silent: field FP 0/12', () => {
   assert.equal(patched, 12);
 });
 
-test('remaining misses are the seven named out-of-shape cases', () => {
+test('remaining misses are the four named structural cases', () => {
   const misses = data.cases
     .filter((c) => !patterns(c, c.vulnerable).includes(c.pattern))
     .map((c) => c.id)
     .sort();
   assert.deepEqual(misses, [
-    'gitea-ssrf', 'goshs-counter-race', 'goxmldsig-loopvar',
-    'hugo-vendor-path', 'otel-map-race', 'siyuan-sql',
+    'gitea-ssrf', 'hugo-vendor-path', 'otel-map-race',
     'zitadel-ssrf',
   ]);
 });
