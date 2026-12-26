@@ -432,7 +432,10 @@ function scanRecord(record, tool) {
     // spans without a backreference and backreferences
     // without a lazy any-char span stay silent; the span
     // cannot cross a / so separate literals do not join.
-    for (const m of text.matchAll(/(?:\[\\s\\S\]|\.)[*+]\?(?:[^/\n]|\\\/){0,80}?\\[1-9]/g)) {
+    // r438 highlight.js sweep: a lazy dot span (.+? ... \1)
+    // is line-bounded and scaled linearly (asciidoc heading
+    // grammar), so only the any-char [\s\S] form counts.
+    for (const m of text.matchAll(/\[\\s\\S\][*+]\?(?:[^/\n]|\\\/){0,80}?\\[1-9]/g)) {
       addHit('npm-redos', m.index, text.slice(m.index, m.index + 60));
     }
 

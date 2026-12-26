@@ -100,7 +100,13 @@ Measured state at r436:
   added 0 removed 0, no new-shape FP, no detector change;
   six exact-shape api.* first-segment sites stay outside
   fetch/http.get/axios.* scope (named recall gap,
-  broadening rejected as FP).
+  broadening rejected as FP). r438
+  (docs/js-precision-sweep-r438.md) swept highlight.js
+  (294 files, regex-dense): added 5, erlang triple-quote
+  lazy-backreference 2 sites shape-true superlinear
+  (below candidate gate), 3 linear FPs; narrow fix
+  requires any-char [\s\S] lazy span, re-sweep added 4,
+  field recall unchanged.
 - Parked at operator-account gates, neither honestly-empty,
   no checkmark: **Porkbun** (r374, `docs/porkbun-audit-r374.md`) — passive pipeline
   complete, live signup hit Veriff ID verification; resumes
