@@ -75,7 +75,13 @@ Measured state at r433:
   r434 (docs/go-precision-r434.md) swept quota-dense Tyk:
   added 0, TOCTOU 0 hits third sweep (4,428 files) with
   structural cause (Redis atomic increment-then-check),
-  no detector change.
+  no detector change. r435
+  (docs/go-precision-r435.md) swept small self-hosted Gokapi: added 1 (loopvar
+  address-capture FP on go 1.27.4 module, declared
+  known-FP class), TOCTOU 0 hits fourth sweep (4,543
+  files) with structural cause (per-file apimutex across
+  recheck+decrement, atomic SQL decrement); TOCTOU sweep
+  line recommended closed, no detector change.
 - Parked at operator-account gates, neither honestly-empty,
   no checkmark: **Porkbun** (r374, `docs/porkbun-audit-r374.md`) — passive pipeline
   complete, live signup hit Veriff ID verification; resumes
