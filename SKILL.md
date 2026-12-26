@@ -7,7 +7,7 @@ Status: **verified as a custom local Muse skill installation, not as an official
 ## Current state (round 432, 2026-12-26)
 
 This section supersedes any older round/state claim elsewhere in
-this file. It was brought current in round 432 from the round
+this file. It was brought current in round 433 from the round
 reports and the README measured-metrics section. Rounds
 r385–r430 were audit/recon rounds (Brave 92 repos, Skin.Club,
 SUN, Goldfish, stake.link, Conflux, Macroscope, Socket,
@@ -17,12 +17,15 @@ r431 repaired Go field recall and restored the docs
 cross-reference guard to 8/8 (46 docs r385–r430 indexed);
 r432 swept the three r431 shapes for precision on Mattermost
 (1,603 Go files: 6 added hits, 5 FP, 1 shape-true test-only,
-TOCTOU 0 hits; narrow fixes, added 6→1, 0 added FP).
+TOCTOU 0 hits; narrow fixes, added 6→1, 0 added FP);
+r433 swept a second codebase, Gitea (2,201 Go files:
+1 added hit, xorm builder.Eq/Like SQL-helper FP, loopvar
+0 added, TOCTOU 0 hits again; narrow fix, added 1→0).
 
-Measured state at r432:
+Measured state at r433:
 
 - Corpus recall **160/160**, clean-code false positives **12**,
-  test suite **4,156** (4,151 pass / 0 fail / 5 skipped), docs
+  test suite **4,157** (4,152 pass / 0 fail / 5 skipped), docs
   cross-reference guard **8/8**, capability curriculum **8/8
   classes measured** (no unmeasured class remains).
 - Field recall on non-synthetic advisory excerpts: npm
@@ -67,7 +70,8 @@ Measured state at r432:
   structural excerpt limits (docs/go-field-recall-r431.md).
   r432 precision sweep (docs/go-precision-r432.md) narrowed
   loopvar to direct &rangeVar and skips squirrel builder
-  predicates in SQL helper flow; field recall unchanged.
+  predicates in SQL helper flow; r433 (docs/go-precision-r433.md) extended the predicate skip to xorm builder.*
+  after the Gitea sweep; field recall unchanged both rounds.
 - Parked at operator-account gates, neither honestly-empty,
   no checkmark: **Porkbun** (r374, `docs/porkbun-audit-r374.md`) — passive pipeline
   complete, live signup hit Veriff ID verification; resumes
