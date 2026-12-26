@@ -72,6 +72,10 @@ Measured state at r433:
   loopvar to direct &rangeVar and skips squirrel builder
   predicates in SQL helper flow; r433 (docs/go-precision-r433.md) extended the predicate skip to xorm builder.*
   after the Gitea sweep; field recall unchanged both rounds.
+  r434 (docs/go-precision-r434.md) swept quota-dense Tyk:
+  added 0, TOCTOU 0 hits third sweep (4,428 files) with
+  structural cause (Redis atomic increment-then-check),
+  no detector change.
 - Parked at operator-account gates, neither honestly-empty,
   no checkmark: **Porkbun** (r374, `docs/porkbun-audit-r374.md`) — passive pipeline
   complete, live signup hit Veriff ID verification; resumes
