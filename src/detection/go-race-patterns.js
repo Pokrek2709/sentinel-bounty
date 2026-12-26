@@ -423,7 +423,12 @@ function scanRecord(record, tool) {
   // the one loop variable, so the escaped pointer ends up
   // naming the final iteration (goxmldsig shape). &slice[i]
   // (patched form), shadowed copies, immediate in-iteration
-  // use, and store-then-break stay silent.
+  // use, and store-then-break stay silent. Only the direct
+  // &rangeVar form counts: &rangeVar.Field is excluded (r432
+  // Mattermost sweep: 3/3 such hits were field addresses
+  // through pointer elements, pointing into the heap object,
+  // not the loop variable; a value-struct field alias is
+  // indistinguishable textually and stays a named miss).
   for (const m of text.matchAll(loopRe)) {
     const vars = (m[1] || m[2] || '').split(',').map((v) => v.trim()).filter((v) => v && v !== '_');
     if (vars.length === 0) continue;
@@ -435,7 +440,7 @@ function scanRecord(record, tool) {
     for (const v of vars) {
       if (new RegExp(`\\b${v}\\s*:=\\s*${v}\\b`).test(body)) continue;
       const storeRe = new RegExp(
-        `(?:^|[\n;{}])\\s*(${IDENT}(?:\\.${IDENT})?(?:\\[[^\\]]*\\])?)\\s*=(?!=)\\s*&${v}\\b`, 'g');
+        `(?:^|[\\n;{}])\\s*(${IDENT}(?:\\.${IDENT})?(?:\\[[^\\]]*\\])?)\\s*=(?!=)\\s*&${v}(?![\\w.])`, 'g');
       for (const store of body.matchAll(storeRe)) {
         if (store[1] === v) continue;
         const after = body.slice(store.index + store[0].length);

@@ -4,22 +4,25 @@ Description: Safety-first controlled wrapper, persistent kill switch, scope mana
 
 Status: **verified as a custom local Muse skill installation, not as an official Meta Muse integration.** The source file lives here; a custom-skill installation must place a copy named `SKILL.md` at the installed skill directory's root. This is not evidence of a supported Meta Muse skill manifest. Releases are cut on the v1.x tag line (current release v1.0.0, round 142); see `docs/release-process-v1.md`.
 
-## Current state (round 431, 2026-12-26)
+## Current state (round 432, 2026-12-26)
 
 This section supersedes any older round/state claim elsewhere in
-this file. It was brought current in round 431 from the round
+this file. It was brought current in round 432 from the round
 reports and the README measured-metrics section. Rounds
 r385–r430 were audit/recon rounds (Brave 92 repos, Skin.Club,
 SUN, Goldfish, stake.link, Conflux, Macroscope, Socket,
 Guardian Defender, Creek — Creek r430 left 2 Medium candidates
 source-proven, runtime-unconfirmed, PoC package ready);
 r431 repaired Go field recall and restored the docs
-cross-reference guard to 8/8 (46 docs r385–r430 indexed).
+cross-reference guard to 8/8 (46 docs r385–r430 indexed);
+r432 swept the three r431 shapes for precision on Mattermost
+(1,603 Go files: 6 added hits, 5 FP, 1 shape-true test-only,
+TOCTOU 0 hits; narrow fixes, added 6→1, 0 added FP).
 
-Measured state at r431:
+Measured state at r432:
 
 - Corpus recall **160/160**, clean-code false positives **12**,
-  test suite **4,155** (4,150 pass / 0 fail / 5 skipped), docs
+  test suite **4,156** (4,151 pass / 0 fail / 5 skipped), docs
   cross-reference guard **8/8**, capability curriculum **8/8
   classes measured** (no unmeasured class remains).
 - Field recall on non-synthetic advisory excerpts: npm
@@ -62,6 +65,9 @@ Measured state at r431:
   FP 0/8), taking Go field recall 11/18 → 14/18, patched
   FP 0/12; SSRF x2, vendor path, and API-contract map remain
   structural excerpt limits (docs/go-field-recall-r431.md).
+  r432 precision sweep (docs/go-precision-r432.md) narrowed
+  loopvar to direct &rangeVar and skips squirrel builder
+  predicates in SQL helper flow; field recall unchanged.
 - Parked at operator-account gates, neither honestly-empty,
   no checkmark: **Porkbun** (r374, `docs/porkbun-audit-r374.md`) — passive pipeline
   complete, live signup hit Veriff ID verification; resumes

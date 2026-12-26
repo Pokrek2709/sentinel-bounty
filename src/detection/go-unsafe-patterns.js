@@ -673,6 +673,12 @@ function scanRecord(record, tool) {
       // Already a direct hit: no helper evidence needed.
       if (isFormatExpr(queryArg) || referencesAny(queryArg, local.formatted)
           || referencesAny(queryArg, local.tainted) || TAINT_SOURCE.test(queryArg)) continue;
+      // Squirrel-style builder predicates (Where(sq.Eq{...}))
+      // are parameterized by construction, not string queries:
+      // the r432 Mattermost sweep hit two such helpers via
+      // same-name Get(...) caller collisions. Skip map/composite
+      // builder arguments in the helper flow.
+      if (/^\s*(?:sq|squirrel)\.(?:Eq|NotEq|Lt|LtOrEq|Gt|GtOrEq|Like|NotLike|ILike)\s*\{/.test(queryArg)) continue;
       const queryIds = identifiersIn(queryArg);
       fn.params.forEach((param, paramIdx) => {
         // Parameter reaches the sink bare, or via a local
