@@ -1951,5 +1951,41 @@
     "label-source": "Synthetic labeled fixture written for round 431 (narrow shapes closing three r370 Go field misses, not copied target code); negatives in corpus/go-field-r431/negative/, manifest corpus/go-field-r431/manifest.json",
     "note": "Fixture-proven only: shape proven on synthetic fixtures plus the r370 advisory excerpt it closes; reachability/runtime not proven.",
     "source": "synthetic-go"
+  },
+  {
+    "cwe": "CWE-1333",
+    "detector-expected": "npm-unsafe-patterns",
+    "family": "npm",
+    "file": "npm-field-r436/positive/npm-redos-empty-separator-01.js",
+    "flaw": "empty-able class followed by empty-able separator group (ansi-regex shape)",
+    "function": null,
+    "id": "npm-redos-empty-separator-01",
+    "label-source": "Synthetic labeled fixture written for round 436 (narrow shapes closing three r369 npm field misses, not copied target code); negatives in corpus/npm-field-r436/negative/, manifest corpus/npm-field-r436/manifest.json",
+    "note": "Fixture-proven only: shape proven on synthetic fixtures plus the r369 advisory excerpt it closes; field precision of the new shapes not yet swept.",
+    "source": "synthetic-npm"
+  },
+  {
+    "cwe": "CWE-1333",
+    "detector-expected": "npm-unsafe-patterns",
+    "family": "npm",
+    "file": "npm-field-r436/positive/npm-redos-lazy-backref-01.js",
+    "flaw": "lazy any-char span closed by backreference (@peculiar/utils shape)",
+    "function": null,
+    "id": "npm-redos-lazy-backref-01",
+    "label-source": "Synthetic labeled fixture written for round 436 (narrow shapes closing three r369 npm field misses, not copied target code); negatives in corpus/npm-field-r436/negative/, manifest corpus/npm-field-r436/manifest.json",
+    "note": "Fixture-proven only: shape proven on synthetic fixtures plus the r369 advisory excerpt it closes; field precision of the new shapes not yet swept.",
+    "source": "synthetic-npm"
+  },
+  {
+    "cwe": "CWE-918",
+    "detector-expected": "npm-unsafe-patterns",
+    "family": "npm",
+    "file": "npm-field-r436/positive/npm-ssrf-protocol-relative-01.js",
+    "flaw": "first-segment interpolated request template, protocol-relative escape (axios shape)",
+    "function": null,
+    "id": "npm-ssrf-protocol-relative-01",
+    "label-source": "Synthetic labeled fixture written for round 436 (narrow shapes closing three r369 npm field misses, not copied target code); negatives in corpus/npm-field-r436/negative/, manifest corpus/npm-field-r436/manifest.json",
+    "note": "Fixture-proven only: shape proven on synthetic fixtures plus the r369 advisory excerpt it closes; field precision of the new shapes not yet swept.",
+    "source": "synthetic-npm"
   }
 ]

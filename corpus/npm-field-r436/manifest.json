@@ -1,0 +1,18 @@
+{
+  "round": 436,
+  "note": "Narrow shapes closing three of five r369 npm field misses: empty-able class + empty-able separator group ReDoS (ansi-regex CVE-2021-3807), lazy any-char span + backreference ReDoS (@peculiar/utils GHSA-r5p3-rj5x-c7cc), protocol-relative first-segment template SSRF (axios CVE-2024-39338). Negatives pin the patched/anchored/encoded/baseURL forms that must stay silent. decompress (usage-only excerpt) and event-stream (dependency payload, no install script) stay structural misses; files-field leak and exports bypass stay field-unmeasured (no quotable published case found r436).",
+  "positive": [
+    { "file": "positive/npm-redos-empty-separator-01.js", "pattern": "npm-redos", "shape": "empty-able-class-empty-separator-group" },
+    { "file": "positive/npm-redos-lazy-backref-01.js", "pattern": "npm-redos", "shape": "lazy-any-char-backreference" },
+    { "file": "positive/npm-ssrf-protocol-relative-01.js", "pattern": "npm-ssrf", "shape": "protocol-relative-first-segment-template" }
+  ],
+  "negative": [
+    { "file": "negative/npm-redos-anchored-separator-01.js", "pattern": "npm-redos", "shape": "anchored-class-empty-separator-group" },
+    { "file": "negative/npm-redos-nonempty-inner-02.js", "pattern": "npm-redos", "shape": "empty-class-nonempty-separator-group" },
+    { "file": "negative/npm-redos-lazy-no-backref-03.js", "pattern": "npm-redos", "shape": "lazy-any-char-fixed-close" },
+    { "file": "negative/npm-redos-backref-no-lazy-04.js", "pattern": "npm-redos", "shape": "backreference-no-lazy-span" },
+    { "file": "negative/npm-ssrf-fixed-segment-05.js", "pattern": "npm-ssrf", "shape": "fixed-first-segment-template" },
+    { "file": "negative/npm-ssrf-encoded-segment-06.js", "pattern": "npm-ssrf", "shape": "encoded-first-segment-template" },
+    { "file": "negative/npm-ssrf-baseurl-07.js", "pattern": "npm-ssrf", "shape": "baseurl-configured-template" }
+  ]
+}

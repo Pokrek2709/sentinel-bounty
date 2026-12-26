@@ -7,8 +7,12 @@
 // npm-exports-bypass had no quotable published advisory case
 // this round (0 cases, honestly unmeasured in the field).
 // Baseline before r369 fixes: field recall 5/20, patched FP
-// 0/14. After in-pattern fixes: 15/20, patched FP 0/14,
-// fixture corpus unchanged 24/24 recall, 0/24 FP.
+// 0/14. After r369 in-pattern fixes: 15/20, patched FP 0/14,
+// fixture corpus unchanged 24/24 recall, 0/24 FP. r436
+// closes three of the five remaining misses with narrow
+// shapes (ansi-regex, @peculiar/utils, axios): 18/20,
+// patched FP still 0/14; decompress and event-stream stay
+// structural misses.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -37,7 +41,7 @@ test('field cases are pinned: advisory, versions, source, sha256', () => {
   }
 });
 
-test('field recall 15/20 after r369 fixes, per pattern', () => {
+test('field recall 18/20 after r369+r436 fixes, per pattern', () => {
   const byPattern = {};
   let hits = 0;
   for (const c of data.cases) {
@@ -46,13 +50,13 @@ test('field recall 15/20 after r369 fixes, per pattern', () => {
     byPattern[c.pattern][1] += 1;
     if (ok) { byPattern[c.pattern][0] += 1; hits += 1; }
   }
-  assert.equal(hits, 15);
+  assert.equal(hits, 18);
   assert.deepEqual(byPattern, {
     'npm-prototype-pollution': [2, 2],
-    'npm-redos': [0, 2],
+    'npm-redos': [2, 2],
     'npm-path-traversal': [1, 2],
     'npm-command-injection': [2, 2],
-    'npm-ssrf': [1, 2],
+    'npm-ssrf': [2, 2],
     'npm-unsafe-deserialization': [2, 2],
     'npm-postinstall-dangerous': [1, 2],
     'npm-typosquat-dependency-confusion': [2, 2],
@@ -71,13 +75,12 @@ test('patched excerpts stay silent: field FP 0/14', () => {
   assert.equal(patched, 14);
 });
 
-test('remaining misses are the five named out-of-shape cases', () => {
+test('remaining misses are the two named structural cases', () => {
   const misses = data.cases
     .filter((c) => !patterns(c.vulnerable, c.filename).includes(c.pattern))
     .map((c) => c.id)
     .sort();
   assert.deepEqual(misses, [
-    'ansi-regex-redos', 'axios-ssrf', 'decompress-zipslip',
-    'event-stream-dep', 'peculiar-utils-redos',
+    'decompress-zipslip', 'event-stream-dep',
   ]);
 });

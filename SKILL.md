@@ -4,10 +4,10 @@ Description: Safety-first controlled wrapper, persistent kill switch, scope mana
 
 Status: **verified as a custom local Muse skill installation, not as an official Meta Muse integration.** The source file lives here; a custom-skill installation must place a copy named `SKILL.md` at the installed skill directory's root. This is not evidence of a supported Meta Muse skill manifest. Releases are cut on the v1.x tag line (current release v1.0.0, round 142); see `docs/release-process-v1.md`.
 
-## Current state (round 432, 2026-12-26)
+## Current state (round 436, 2026-12-26)
 
 This section supersedes any older round/state claim elsewhere in
-this file. It was brought current in round 433 from the round
+this file. It was brought current in round 436 from the round
 reports and the README measured-metrics section. Rounds
 r385–r430 were audit/recon rounds (Brave 92 repos, Skin.Club,
 SUN, Goldfish, stake.link, Conflux, Macroscope, Socket,
@@ -20,16 +20,23 @@ r432 swept the three r431 shapes for precision on Mattermost
 TOCTOU 0 hits; narrow fixes, added 6→1, 0 added FP);
 r433 swept a second codebase, Gitea (2,201 Go files:
 1 added hit, xorm builder.Eq/Like SQL-helper FP, loopvar
-0 added, TOCTOU 0 hits again; narrow fix, added 1→0).
+0 added, TOCTOU 0 hits again; narrow fix, added 1→0);
+r434 swept quota-dense Tyk and r435 small self-hosted
+Gokapi (TOCTOU 0 hits in all four sweeps, 4,543 files,
+sweep line recommended closed, no detector change);
+r436 repaired npm field recall 15/20→18/20 with three
+narrow shapes (empty-able separator-group and lazy
+any-char + backreference ReDoS, protocol-relative
+first-segment template SSRF).
 
-Measured state at r433:
+Measured state at r436:
 
-- Corpus recall **160/160**, clean-code false positives **12**,
-  test suite **4,157** (4,152 pass / 0 fail / 5 skipped), docs
+- Corpus recall **163/163**, clean-code false positives **12**,
+  test suite **4,159** (4,154 pass / 0 fail / 5 skipped), docs
   cross-reference guard **8/8**, capability curriculum **8/8
   classes measured** (no unmeasured class remains).
 - Field recall on non-synthetic advisory excerpts: npm
-  **15/20** (r369), Go **14/18** (r370 dataset, repaired
+  **18/20** (r369 dataset, repaired r436), Go **14/18** (r370 dataset, repaired
   r431), mobile **20/21** (r371), api **20/23** (r372).
   Fixture recall is not field recall; both are reported,
   never blended.
@@ -81,7 +88,14 @@ Measured state at r433:
   known-FP class), TOCTOU 0 hits fourth sweep (4,543
   files) with structural cause (per-file apimutex across
   recheck+decrement, atomic SQL decrement); TOCTOU sweep
-  line recommended closed, no detector change.
+  line recommended closed, no detector change. r436
+  (docs/npm-field-recall-r436.md) closed three of five
+  r369 npm misses with narrow shapes (empty-able
+  separator-group and lazy any-char + backreference
+  ReDoS, protocol-relative first-segment template SSRF);
+  npm field recall 15/20→18/20, patched FP 0/14,
+  decompress/event-stream structural, files/exports
+  field-unmeasured.
 - Parked at operator-account gates, neither honestly-empty,
   no checkmark: **Porkbun** (r374, `docs/porkbun-audit-r374.md`) — passive pipeline
   complete, live signup hit Veriff ID verification; resumes

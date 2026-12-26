@@ -58,23 +58,31 @@ silently settled.
   TOCTOU 0 hits again (3,804 files across both sweeps, no
   field evidence either way); narrow fix brought added
   hits 1→0 with 0 added FP (docs/go-precision-r433.md).
-  Metrics below are re-measured at r433.
-- Detector recall **160/160** on the labeled corpus
+  Metrics below are re-measured at r436 (r434 Tyk and
+  r435 Gokapi sweeps: TOCTOU 0 hits in four sweeps, 4,543
+  files, sweep line recommended closed; r436 npm
+  field-recall repair, docs/npm-field-recall-r436.md).
+- Detector recall **163/163** on the labeled corpus
   (`node scripts/measure-recall.cjs`): Solidity 32, Go 38
   (r364 unsafe-pattern + r365 race + r373 cross-function
   SSRF + r431 field-repair synthetic fixtures, fixture-proven
   only), api 24
-  (r367 synthetic fixtures), npm 24 (r368 synthetic
-  fixtures), mobile 30 (r366 fixtures + r375 five-subshape
+  (r367 synthetic fixtures), npm 27 (r368 synthetic
+  fixtures + r436 field-repair fixtures), mobile 30 (r366 fixtures + r375 five-subshape
   fixtures), Rust 6,
   tainted-dataflow 4, TypeScript async-race 2; 7 further labels
   have no detector and are counted apart, never as misses.
-- npm field recall **15/20** on real advisory excerpts (r369,
-  corpus/npm-field: 2 cases per pattern for 10/12 patterns,
-  baseline 5/20 before in-pattern fixes, patched-excerpt FP
-  0/14, fixture 24/24 + 0/24 unchanged; files-field leak and
-  exports bypass had no quotable published case, field recall
-  still unmeasured there).
+- npm field recall **18/20** on real advisory excerpts (r369
+  dataset, repaired r436, corpus/npm-field: 2 cases per
+  pattern for 10/12 patterns, baseline 5/20 before r369
+  in-pattern fixes, 15/20 after r369, 18/20 after r436
+  narrow shapes — empty-able separator-group and lazy
+  any-char + backreference ReDoS, protocol-relative
+  first-segment template SSRF — patched-excerpt FP 0/14,
+  fixtures 24/24 + 0/24 and r436 3/3 + 0/7; decompress and
+  event-stream remain structural excerpt limits; files-field
+  leak and exports bypass had no quotable published case,
+  field recall still unmeasured there).
 - Go field recall **14/18** on real advisory excerpts (r370
   dataset, repaired r431, corpus/go-field: 2 cases per pattern
   for 7 patterns, 1 each race-counter/loopvar, baseline 6/18
@@ -106,10 +114,10 @@ silently settled.
   credentials, and mcp-searxng stack-via-MCP-logging are the
   remaining out-of-shape misses).
 - False positives **12** on the clean-code FP set (re-measured
-  r433: 118 files, 68 detectors, 8,024 invocations, 12 findings;
+  r436: 118 files, 68 detectors, 8,024 invocations, 12 findings;
   the Go/mobile/api/npm detectors skip Solidity files via their
   language gates).
-- Test suite **4,157** (4,152 pass / 0 fail / 5 skipped),
+- Test suite **4,159** (4,154 pass / 0 fail / 5 skipped),
   docs cross-reference guard **8/8**.
 - Per-class capability is scored only from positive + negative
   fixtures with measured recall/FP. **Go is measured

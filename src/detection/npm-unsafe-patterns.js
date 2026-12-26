@@ -83,8 +83,14 @@
 // subshape ((a|aa)+); field recall beyond the r369 sample
 // (20 real advisory excerpts, 10/12 patterns, recall 15/20
 // after in-pattern fixes, patched FP 0/14 — corpus/npm-field;
-// files-field leak and exports bypass had no quotable
-// published case and stay field-unmeasured).
+// r436 closes three of the five remaining misses with narrow
+// shapes — empty-able class + empty-able separator group and
+// lazy any-char + backreference ReDoS, protocol-relative
+// first-segment template SSRF — recall 18/20, patched FP
+// still 0/14; decompress usage-only excerpt and event-stream
+// dependency payload stay structural misses; files-field
+// leak and exports bypass had no quotable published case
+// and stay field-unmeasured).
 //
 // Guards are file-level approximations, honestly: any
 // __proto__/containment/allowlist/schema/codeGeneration/
@@ -409,6 +415,26 @@ function scanRecord(record, tool) {
       if (/\\[./-]/.test(m[0])) continue;
       addHit('npm-redos', m.index, text.slice(m.index, m.index + 60));
     }
+    // r436 field case ansi-regex CVE-2021-3807: an empty-able
+    // class immediately followed by a separator group whose
+    // inner class is also empty-able ([...]*(?:;[...]*)*) —
+    // the separator run partitions ambiguously. The patched
+    // form anchors one side with + ([...]+(?:;[...]*)* or
+    // (?:;[...]+)*), so requiring * on both sides keeps the
+    // patched excerpt and separator-anchored slugs silent.
+    for (const m of text.matchAll(/\[[^\]\n]*\]\*\(\?:[^A-Za-z0-9\s()[\]{}*+?|\\]\[[^\]\n]*\]\*\)\*/g)) {
+      addHit('npm-redos', m.index, text.slice(m.index, m.index + 60));
+    }
+    // r436 field case @peculiar/utils GHSA-r5p3-rj5x-c7cc:
+    // lazy any-char span closed by a backreference
+    // ([\s\S]*? ... \1) retries the closing delimiter at
+    // every position — quadratic on near-miss input. Lazy
+    // spans without a backreference and backreferences
+    // without a lazy any-char span stay silent; the span
+    // cannot cross a / so separate literals do not join.
+    for (const m of text.matchAll(/(?:\[\\s\\S\]|\.)[*+]\?(?:[^/\n]|\\\/){0,80}?\\[1-9]/g)) {
+      addHit('npm-redos', m.index, text.slice(m.index, m.index + 60));
+    }
 
     // npm-path-traversal.
     if (!/startsWith|path\.relative|isAbsolute|realpath/.test(text)) {
@@ -443,6 +469,18 @@ function scanRecord(record, tool) {
       for (const m of text.matchAll(/\b(?:fetch|https?\.get|axios\.(?:get|post|request))\s*\(\s*(?:[A-Za-z_$][\w$]*\s*\(\s*)?([A-Za-z_$][\w$]*)\s*[,)]/g)) {
         if (/url|uri|endpoint|target|host/i.test(m[1])
             && !/^[A-Z][A-Z0-9_]+$/.test(m[1])) {
+          addHit('npm-ssrf', m.index, text.slice(m.index, m.index + 60));
+        }
+      }
+      // r436 field case axios CVE-2024-39338: a request
+      // template whose first path segment is interpolated
+      // (`/${userId}`) turns a value starting with / into a
+      // protocol-relative URL (//host) that escapes the
+      // intended origin. A fixed first segment
+      // (/users/${id}), an encodeURIComponent-wrapped value,
+      // or a configured baseURL in the file stays silent.
+      if (!/baseURL|baseUrl/.test(text)) {
+        for (const m of text.matchAll(/\b(?:fetch|https?\.get|(?:[\w$.]+\.)?axios\.(?:get|post|request))\s*\(\s*`\/\$\{(?!encodeURIComponent\b)/g)) {
           addHit('npm-ssrf', m.index, text.slice(m.index, m.index + 60));
         }
       }
