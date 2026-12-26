@@ -95,7 +95,12 @@ Measured state at r436:
   ReDoS, protocol-relative first-segment template SSRF);
   npm field recall 15/20→18/20, patched FP 0/14,
   decompress/event-stream structural, files/exports
-  field-unmeasured.
+  field-unmeasured. r437 (docs/js-precision-sweep-r437.md)
+  swept the three r436 shapes over Directus (2,300 files):
+  added 0 removed 0, no new-shape FP, no detector change;
+  six exact-shape api.* first-segment sites stay outside
+  fetch/http.get/axios.* scope (named recall gap,
+  broadening rejected as FP).
 - Parked at operator-account gates, neither honestly-empty,
   no checkmark: **Porkbun** (r374, `docs/porkbun-audit-r374.md`) — passive pipeline
   complete, live signup hit Veriff ID verification; resumes
