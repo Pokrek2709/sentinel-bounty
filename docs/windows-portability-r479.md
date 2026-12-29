@@ -20,5 +20,10 @@ portabilitas Windows terparkir". Annotation windows-test #432
    `\n`→CRLF sehingga sha draft berubah. Perbaikan tes:
    `newline="\n"` eksplisit; asersi byte-identical tidak dilemahkan.
 
+5. Freeze gate (sisa 1 tes sesudah putaran pertama): 
+   `require.main.filename.endsWith('/'+name)` tidak pernah cocok
+   path Windows backslash — gate diam-diam tidak pernah menyala di
+   Windows. Perbaikan: terima kedua separator.
+
 Tanpa tes dilemahkan/dihapus. Verifikasi akhir: Actions
 windows-test + ci-guards pada commit r479.

@@ -25,7 +25,10 @@ function freezeGate(scriptName) {
   // process.exit there would kill the host. Direct execution
   // (node scripts/<name>) is the tool-call path being frozen.
   const main = require.main && require.main.filename;
-  if (!main || !main.endsWith(`/${scriptName}`)) return;
+  // r479: Windows require.main.filename uses backslashes, so a
+  // '/'-only suffix never matched and the gate silently never
+  // fired on Windows. Accept either separator.
+  if (!main || !(main.endsWith(`/${scriptName}`) || main.endsWith(`\\${scriptName}`))) return;
   const stateDir = resolveFreezeStateDir(process.argv.slice(2));
   const gate = assertNotFrozenSync(stateDir, `script:${scriptName}`);
   if (!gate.allowed) {
