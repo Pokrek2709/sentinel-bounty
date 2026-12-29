@@ -34,7 +34,7 @@ const MODULES = [
 
 for (const mod of MODULES) {
   test(`python unittest ${mod} passes offline`, () => {
-    const res = spawnSync('python3', ['-m', 'unittest', mod, '-v'], {
+    const res = spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['-m', 'unittest', mod, '-v'], {
       cwd: REPO,
       encoding: 'utf8',
       timeout: 120000,

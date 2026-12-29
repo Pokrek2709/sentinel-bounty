@@ -220,7 +220,7 @@ test('validateForkConfig collects multiple errors at once', () => {
 test('buildAnvilCommand: fork node on localhost only, latest block, allowlisted RPC', () => {
   const { config } = validateForkConfig({ env: envWithProxy(PROXY_PLAIN), port: 8545 });
   const cmd = buildAnvilCommand(config);
-  assert.equal(cmd[0].endsWith('/.foundry/bin/anvil'), true);
+  assert.equal(cmd[0].replace(/\\/g, '/').endsWith('/.foundry/bin/anvil'), true);
   assert.deepEqual(cmd.slice(1), [
     '--fork-url', 'https://ethereum.publicnode.com',
     '--port', '8545',
@@ -240,7 +240,7 @@ test('buildForgeTestCommand: tests hit the LOCAL fork node, never the public RPC
     matchTest: 'testAttack',
   });
   const cmd = buildForgeTestCommand(config);
-  assert.equal(cmd[0].endsWith('/.foundry/bin/forge'), true);
+  assert.equal(cmd[0].replace(/\\/g, '/').endsWith('/.foundry/bin/forge'), true);
   assert.deepEqual(cmd.slice(1), [
     'test',
     '--fork-url', 'http://127.0.0.1:9545',

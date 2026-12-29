@@ -360,7 +360,7 @@ function reconstructFileSet(fetchedRoot, options = {}) {
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
       fail(`target ssv: reconstructed file missing on disk: ${abs}.`);
     }
-    return { rel: path.relative(ssvDir, abs), abs };
+    return { rel: path.relative(ssvDir, abs).split(path.sep).join('/'), abs };
   });
   if (ssvFiles.length !== EXPECTED_COUNTS.ssv) {
     fail(`target ssv: reconstructed ${ssvFiles.length} files, expected ${EXPECTED_COUNTS.ssv}.`);

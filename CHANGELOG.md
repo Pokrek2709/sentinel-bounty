@@ -18,6 +18,10 @@ current state in `SKILL.md` wins on any conflict.
 
 Atas kata user "Perbaiki workflow Sentinel yang gagal". Diagnosis: ci-guards + windows-test failure beruntun di step `npm test`; reproduksi lokal worktree bersih origin/main `dbce48b`: suite 4.160, 2 fail, keduanya tests/docs-crossref.test.js — 37 doc ronde r439–r475 tidak terindeks di docs/README.md dan tanpa SKILL.md anchor/allowlist (drift sejak r439, pola sama r431/r345). Perbaikan minimal: 37 entri indeks docs/README.md (judul dari H1 tiap doc) + 37 entri allowlist NO_SKILL_ANCHOR beralasan; tanpa perubahan detektor/kode. Crossref 8/8 pulih. Doc: `docs/ci-crossref-repair-r476.md`.
 
+## r476b/c — windows-test annotations + guard (29 Dec 2026)
+
+windows-test menampilkan nama tes gagal sebagai annotation; guard ci-guards disesuaikan. Diagnosis Windows: 8 tes gagal spesifik Windows (path separator/python3/dll), merah sejak 2 Des 2026.
+
 ## r438 — Sweep presisi JS bentuk r436: highlight.js (26 Dec 2026)
 
 Atas kata user "Sweep JS codebase kedua". Tiga bentuk r436 disweep di highlight.js (pin 23ca096, grammar padat regex, lab lokal teks saja): 294 file JS own-code non-test, 294 invokasi per set, 2.336 situs begin/match dan 12 situs backreference di src/. Detektor pra-r436 11 hit vs r436 16 hit, added 5 removed 0, kelimanya npm-redos, diklasifikasi manual + uji scaling adversarial: erlang triple-quote 2 situs bentuk-benar superlinear (kuadratik run quote, 9,2 detik @64.000; di bawah gerbang kandidat, duplikat belum dicek), asciidoc dot-lazy heading FP linear, c.js empty-able separator di fraksi opsional unanchored FP linear, oxygene raw-string idiom delimiter FP linear; SSRF protocol-relative 0 added (tanpa permukaan HTTP client). Perbaikan sempit: bentuk lazy-backreference mewajibkan span any-char `[\s\S]`, membuang dot terikat baris; fixture negatif corpus/npm-field-r438 0/1; sweep ulang added 5→4. Field recall npm tetap 18/20, FP patched 0/14; recall korpus 163/163; FP clean-code 12 tetap; suite 4.160 (4.155 pass/0 fail/5 skipped, +1 tes); crossref 8/8. Batas: satu codebase satu pin, denominator tipis, hit lama 11 tidak diklasifikasi ulang. Doc: `docs/js-precision-sweep-r438.md`.
