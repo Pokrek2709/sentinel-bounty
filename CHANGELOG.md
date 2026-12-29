@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r478 — Adaptasi metodologi JS ke Sentinel (29 Dec 2026)
+
+Atas kata user "Adaptasi metodologi JS ini ke Sentinel" + "Tetap lanjutkan adaptasi JS terparkir". Subset offline prinsip hidden-chunks/source-map/leaked-secrets/workflow JS diimplementasikan ulang lokal di bundle-artifact-miner: kategori chunk (registry webpack/Next, orphan .map nama saja, klasifikasi fitur, diffChunkSnapshots), source-map dalam (penanda server-only/env/todo/internal-host, hash-only), crypto-sink sink-backward (literal ke HMAC/sign/cipher/pbkdf2/importKey/Authorization/token-issuer tersimpan, hash-only), dom-sink dinamis + postMessage tanpa origin. Ditolak: crawling, probing .map live, verifikasi secret live, toolchain pihak ketiga. 4 tes baru, bentuk bersih FP 0. Doc: `docs/js-methodology-r478.md`.
+
 ## r476 — Perbaikan workflow CI: crossref drift r439–r475 (29 Dec 2026)
 
 Atas kata user "Perbaiki workflow Sentinel yang gagal". Diagnosis: ci-guards + windows-test failure beruntun di step `npm test`; reproduksi lokal worktree bersih origin/main `dbce48b`: suite 4.160, 2 fail, keduanya tests/docs-crossref.test.js — 37 doc ronde r439–r475 tidak terindeks di docs/README.md dan tanpa SKILL.md anchor/allowlist (drift sejak r439, pola sama r431/r345). Perbaikan minimal: 37 entri indeks docs/README.md (judul dari H1 tiap doc) + 37 entri allowlist NO_SKILL_ANCHOR beralasan; tanpa perubahan detektor/kode. Crossref 8/8 pulih. Doc: `docs/ci-crossref-repair-r476.md`.

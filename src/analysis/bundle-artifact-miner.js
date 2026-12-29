@@ -42,6 +42,8 @@ const MAX_DETAIL_CONTEXTS = 25;
 const CATEGORIES = Object.freeze([
   'route', 'parameter', 'role', 'feature-flag', 'graphql',
   'websocket', 'api-base', 'secret-like',
+  // r478 JS-methodology adoption (offline subset only).
+  'chunk', 'source-map', 'dom-sink', 'crypto-sink',
 ]);
 const SCOPES = Object.freeze(['in', 'unknown', 'out']);
 // Passive acquisition only. Anything that touched a live target
@@ -101,6 +103,25 @@ const NEXT_CHECK = Object.freeze({
     'verify from vendor docs whether this key class is publishable or '
     + 'privileged; if privileged, treat as exposed and report the '
     + 'redacted hash only, never the value',
+  'hidden-or-privileged-chunk':
+    'read pinned docs/source for the server-side guard behind this '
+    + 'chunk feature; the chunk name alone proves no access, and the '
+    + 'orphan .map candidate is inventory only, never fetched',
+  'source-map-server-only-marker':
+    'confirm from pinned source whether this module is server-only '
+    + 'code shipped to the client; report marker names/counts and '
+    + 'hashes only, never sourcesContent',
+  'logic-defined-exposure':
+    'verify from vendor docs/source whether this literal is a '
+    + 'publishable identifier or a real signing/encryption key; '
+    + 'report the redacted hash only, never the value',
+  'dangerous-dom-sink':
+    'trace the dynamic source reaching this sink in pinned source '
+    + 'and look for a sanitizer on every sibling path (r353)',
+  'postmessage-no-origin-check':
+    'read the handler in pinned source for an origin allowlist '
+    + 'before any state change; a wildcard targetOrigin sibling is '
+    + 'the falsifier to chase',
 });
 
 function fail(msg) { throw new Error(`bundle-artifact-miner: ${msg}`); }
@@ -300,6 +321,235 @@ function extractSecrets(content, add) {
   for (const m of content.matchAll(/-----BEGIN [A-Z ]*PRIVATE KEY-----/g)) {
     // Marker only: the key body is never captured or hashed.
     record('private-key-marker', m[0], 'private-key');
+  }
+}
+
+
+// --- r478 JS methodology (offline subset) ------------------------
+// Adapted principles only, reimplemented locally: hidden webpack/
+// Next chunks, deep source-map inventory, sink-backward literal
+// exposure, dangerous DOM sinks, postMessage origin checks. No
+// crawling, no live .map probing, no secret verification, no
+// third-party toolchain. Everything stays a hypothesis.
+
+const CHUNK_FEATURES = [
+  ['admin', /(?:admin|backoffice|superadmin|staff|internal|debug)/i],
+  ['billing', /(?:billing|payment|checkout|invoice|pricing)/i],
+  ['auth', /(?:auth|login|signup|oauth|sso|session)/i],
+  ['account', /(?:account|settings|profile)/i],
+];
+function chunkFeatures(name) {
+  return CHUNK_FEATURES.filter(([, re]) => re.test(name))
+    .map(([f]) => f);
+}
+
+function extractChunks(content, add) {
+  const seen = new Set();
+  const record = (name, detail) => {
+    const clean = name.replace(/^\.?\//, '').slice(0, 200);
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    const features = chunkFeatures(clean);
+    add('chunk', clean, {
+      features,
+      orphanMapCandidate: clean.endsWith('.js')
+        ? `${clean}.map` : null,
+      ...detail,
+    }, `chunk:${clean}`);
+  };
+  // Explicit chunk file references (Next/webpack static chunks).
+  for (const m of content.matchAll(
+    /["'`]([^"'`\s]*(?:static\/chunks|chunks)\/[^"'`\s]+\.(?:js|mjs))["'`]/g)) {
+    record(m[1], { kinds: ['file'] });
+  }
+  // Registry id -> hash maps, only inside a chunk-aware artifact
+  // so generic id:hex objects elsewhere stay silent.
+  if (/webpack|__next|buildManifest|chunk/i.test(content)) {
+    for (const m of content.matchAll(
+      /["']?([A-Za-z0-9][A-Za-z0-9_-]{0,60})["']?\s*:\s*["']([0-9a-f]{8,32})["']/g)) {
+      if (/^(?:version|hash|buildId)$/i.test(m[1])) continue;
+      record(m[1], { kinds: ['registry'], hashes: [m[2]] });
+    }
+    // Runtime filename templates: "static/chunks/" + id + ".js"
+    for (const m of content.matchAll(
+      /["'`]([^"'`]*chunks\/)["'`]\s*\+/g)) {
+      record(`${m[1]}:chunkId.js`, { kinds: ['runtime-template'] });
+    }
+  }
+}
+
+// Pure diff of two pinned chunk snapshots: [{name, hash}] or
+// {name: hash}. Names/hashes only; nothing is fetched.
+function diffChunkSnapshots(before, after) {
+  const norm = (v) => {
+    const out = new Map();
+    if (Array.isArray(v)) {
+      for (const e of v) {
+        if (e && typeof e.name === 'string') {
+          out.set(e.name, e.hash || null);
+        }
+      }
+    } else if (isObj(v)) {
+      for (const [k, val] of Object.entries(v)) out.set(k, val || null);
+    } else fail('chunk snapshot must be an array or object');
+    return out;
+  };
+  const b = norm(before); const a = norm(after);
+  const added = [...a.keys()].filter((k) => !b.has(k)).sort();
+  const removed = [...b.keys()].filter((k) => !a.has(k)).sort();
+  const changed = [...a.keys()]
+    .filter((k) => b.has(k) && b.get(k) !== a.get(k)).sort()
+    .map((k) => ({ name: k, before: b.get(k), after: a.get(k) }));
+  return { added, removed, changed };
+}
+
+function extractSourceMap(artifact, add) {
+  const { content } = artifact;
+  // sourceMappingURL reference in a bundle: name only, never fetched.
+  for (const m of content.matchAll(
+    /sourceMappingURL=([^\s"'*]+\.map)/g)) {
+    const name = m[1].split('/').pop().slice(0, 200);
+    add('source-map', name, { kinds: ['reference'] },
+      `source-map:${name}`);
+  }
+  if (artifact.kind !== 'source-map') return;
+  let parsed = null;
+  try { parsed = JSON.parse(content); } catch { /* marker scan below */ }
+  const sources = parsed && Array.isArray(parsed.sources)
+    ? parsed.sources.filter((x) => typeof x === 'string') : [];
+  const contents = parsed && Array.isArray(parsed.sourcesContent)
+    ? parsed.sourcesContent : [];
+  sources.forEach((src, i) => {
+    const clean = src.replace(/^webpack:\/\//, '')
+      .replace(/^\.\//, '').slice(0, 200);
+    const body = typeof contents[i] === 'string' ? contents[i] : '';
+    const envNames = [...new Set(
+      [...body.matchAll(/process\.env\.([A-Z][A-Z0-9_]*)/g)]
+        .map((m) => m[1]))].sort();
+    const markers = [];
+    if (/(?:^|\/)(?:server|private|internal)(?:\/|$)/i.test(clean)) {
+      markers.push('server-only-path');
+    }
+    if (envNames.length > 0) markers.push('process-env');
+    if (/\b(?:TODO|FIXME|XXX|HACK)\b/.test(body)) {
+      markers.push('todo-fixme');
+    }
+    if (/https?:\/\/[a-z0-9.-]*(?:internal|intranet|corp|local)\b/i
+      .test(body)) markers.push('internal-hostname');
+    add('source-map', clean, {
+      kinds: ['source'],
+      markers,
+      envNames,
+      hasSourcesContent: body.length > 0,
+      // Hash only: sourcesContent itself is never echoed.
+      contentSha256: body
+        ? sha256Hex(body).slice(0, 16) : null,
+    }, `source-map:${clean}`);
+  });
+  if (sources.length === 0) {
+    add('source-map', artifact.id, {
+      kinds: ['unparsed'], markers: [], envNames: [],
+      hasSourcesContent: false, contentSha256: null,
+    }, `source-map:${artifact.id}`);
+  }
+}
+
+const CRYPTO_SINKS = [
+  'createHmac', 'createSign', 'createCipheriv', 'createDecipheriv',
+  'pbkdf2', 'pbkdf2Sync', 'scrypt', 'scryptSync', 'importKey',
+  'jwt.sign', 'sign',
+];
+function extractCryptoSinks(content, add) {
+  const seen = new Set();
+  const record = (sink, value, binding) => {
+    if (!value || value.length < 8 || PLACEHOLDER.test(value)) return;
+    if (value.includes('${') || value.includes('process.env')) return;
+    const key = `${sink}:${sha256Hex(value)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    add('crypto-sink', '[redacted]', {
+      sinks: [sink],
+      bindings: binding ? [binding] : [],
+      valueSha256: sha256Hex(value).slice(0, 16),
+      valueLength: value.length,
+    }, `crypto-sink:${key}`);
+  };
+  // Direct literal argument: createHmac('sha256', 'literal') etc.
+  const direct = new RegExp(
+    '\\b(' + CRYPTO_SINKS.map((x) => x.replace('.', '\\.')).join('|')
+    + ')\\s*\\(([^)]{0,300})\\)', 'g');
+  const literals = new Map();
+  for (const m of content.matchAll(
+    /\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*["'`]([^"'`\s]{8,})["'`]/g)) {
+    literals.set(m[1], m[2]);
+  }
+  for (const m of content.matchAll(direct)) {
+    const sink = m[1];
+    const args = m[2];
+    for (const lit of args.matchAll(/["'`]([^"'`\s]{8,})["'`]/g)) {
+      // Algorithm names are not key material.
+      if (/^(?:sha\d+|md5|aes[-a-z0-9]*|HS\d+|RS\d+|ES\d+|raw|jwk|pkcs8|spki)$/i
+        .test(lit[1])) continue;
+      record(sink, lit[1], null);
+    }
+    for (const id of args.matchAll(/\b([A-Za-z_$][A-Za-z0-9_$]*)\b/g)) {
+      if (literals.has(id[1])) record(sink, literals.get(id[1]), id[1]);
+    }
+  }
+  // Authorization header built from a literal/binding.
+  for (const m of content.matchAll(
+    /Authorization["'`]?\s*[:=]\s*(?:["'`](?:Bearer|Basic)\s+([^"'`\s]{8,})["'`]|["'`](?:Bearer|Basic)\s+["'`]\s*\+\s*([A-Za-z_$][A-Za-z0-9_$]*))/g)) {
+    if (m[1]) record('authorization-header', m[1], null);
+    else if (m[2] && literals.has(m[2])) {
+      record('authorization-header', literals.get(m[2]), m[2]);
+    }
+  }
+  // Token-issuer endpoint whose response is stored as a credential.
+  const issuer = content.match(
+    /["'`](\/(?:api\/)?(?:auth|oauth|token)[^"'`\s]*)["'`]/i);
+  if (issuer && /(?:localStorage|sessionStorage)\s*\.\s*setItem\s*\(\s*["'`](?:access_?token|auth_?token|token|jwt)["'`]/i
+    .test(content)) {
+    const { path } = normalizePath(issuer[1]);
+    add('crypto-sink', path, {
+      sinks: ['token-issuer-stored'], bindings: [],
+      valueSha256: null, valueLength: null,
+    }, `crypto-sink:token-issuer:${path}`);
+  }
+}
+
+function extractDomSinks(content, add) {
+  const record = (sink, dynamic) => {
+    add('dom-sink', sink, { dynamic: [dynamic] },
+      `dom-sink:${sink}:${dynamic}`);
+  };
+  for (const m of content.matchAll(
+    /\.\s*(innerHTML|outerHTML)\s*\+?=\s*([^;\n]{0,200})/g)) {
+    const rhs = m[2].trim();
+    const dynamic = !/^["'`][^"'`]*["'`]$/.test(rhs);
+    record(m[1], dynamic);
+  }
+  for (const m of content.matchAll(
+    /\b(insertAdjacentHTML|document\.write|eval)\s*\(\s*([^)\n]{0,200})/g)) {
+    const arg = m[2].trim();
+    const dynamic = !/^["'`][^"'`]*["'`](?:\s*,.*)?$/.test(arg);
+    record(m[1], dynamic);
+  }
+  if (/dangerouslySetInnerHTML/.test(content)) {
+    const dynamic = /dangerouslySetInnerHTML\s*=\s*\{\{\s*__html\s*:\s*(?!["'`])/
+      .test(content);
+    record('dangerouslySetInnerHTML', dynamic);
+  }
+  if (/\bv-html\s*=/.test(content)) record('v-html', true);
+  // postMessage handler without an origin check nearby.
+  for (const m of content.matchAll(
+    /addEventListener\s*\(\s*["'`]message["'`]/g)) {
+    const window_ = content.slice(m.index, m.index + 800);
+    const checked = /\.origin\b/.test(window_);
+    record('postMessage-handler', !checked);
+    if (!checked) {
+      add('dom-sink', 'postMessage-no-origin', { dynamic: [true] },
+        'dom-sink:postMessage-no-origin:true');
+    }
   }
 }
 
@@ -548,6 +798,10 @@ function extractFromArtifact(artifact, add) {
   }
 
   extractSecrets(content, add);
+  extractChunks(content, add);
+  extractSourceMap(artifact, add);
+  extractCryptoSinks(content, add);
+  extractDomSinks(content, add);
 }
 
 // --- merge + hypothesis classification ----------------------------
@@ -624,6 +878,28 @@ function hypothesisReasons(item) {
   } else if (item.category === 'secret-like') {
     if (d.classification === 'secret-like') {
       reasons.push({ kind: 'embedded-secret-like-material', priority: 'high' });
+    }
+  } else if (item.category === 'chunk') {
+    const features = d.features || [];
+    if (features.some((f) => f === 'admin' || f === 'billing')) {
+      reasons.push({ kind: 'hidden-or-privileged-chunk', priority: 'high' });
+    } else if (features.length > 0) {
+      reasons.push({ kind: 'hidden-or-privileged-chunk', priority: 'normal' });
+    }
+  } else if (item.category === 'source-map') {
+    if ((d.markers || []).length > 0) {
+      reasons.push({
+        kind: 'source-map-server-only-marker', priority: 'normal',
+      });
+    }
+  } else if (item.category === 'crypto-sink') {
+    reasons.push({ kind: 'logic-defined-exposure', priority: 'high' });
+  } else if (item.category === 'dom-sink') {
+    if (v === 'postMessage-no-origin') {
+      reasons.push({ kind: 'postmessage-no-origin-check', priority: 'high' });
+    } else if ((d.dynamic || []).includes(true)
+      && v !== 'postMessage-handler') {
+      reasons.push({ kind: 'dangerous-dom-sink', priority: 'normal' });
     }
   }
   return reasons;
@@ -860,7 +1136,7 @@ function buildBundleArtifactMining(input) {
 }
 
 module.exports = {
-  buildBundleArtifactMining,
+  buildBundleArtifactMining, diffChunkSnapshots,
   ARTIFACT_KINDS, DEFAULT_EXPECTED_KINDS, CATEGORIES, SOURCES,
   ACTIVE_SOURCES, MAX_CONTENT_CHARS, MAX_PROVENANCE_IDS, sha256Hex,
 };

@@ -58,6 +58,7 @@ test('mixed bundle extracts every category', () => {
   assert.deepEqual(r.summary.byCategory, {
     route: 6, parameter: 4, role: 3, 'feature-flag': 4, graphql: 2,
     websocket: 3, 'api-base': 2, 'secret-like': 2,
+    chunk: 0, 'source-map': 0, 'dom-sink': 0, 'crypto-sink': 0,
   });
   assert.deepEqual(r.artifactKindsPresent,
     ['html', 'js-bundle', 'json-config', 'openapi']);
@@ -283,4 +284,83 @@ test('CLI exit codes: hypotheses 0, clean 1, invalid 2, no secret leak', () => {
   assert.throws(
     () => execFileSync(process.execPath, [cli], { encoding: 'utf8' }),
     (e) => e.status === 2);
+});
+
+// --- r478 JS methodology subset -----------------------------------
+const {
+  diffChunkSnapshots,
+} = require('../src/analysis/bundle-artifact-miner');
+const mine = (content, extra) => buildBundleArtifactMining({
+  target: 'fixture', artifacts: [artifact(content, extra)],
+  expectedArtifactKinds: ['js-bundle'],
+});
+const kindsOf = (r) => r.hypotheses.flatMap((h) => h.kinds);
+
+test('r478 chunk registry: features, orphan map name, diff', () => {
+  const r = mine(
+    'const m={"admin-panel":"a1b2c3d4e5","main":"0011223344"};'
+    + 'load("static/chunks/billing-checkout.9f8e7d.js");'
+    + 'x="static/chunks/"+id+".js";/* webpack */');
+  const chunks = r.items.filter((i) => i.category === 'chunk');
+  assert.ok(chunks.some((c) => c.value === 'admin-panel'
+    && c.detail.features.includes('admin')));
+  assert.ok(chunks.some((c) => c.value.includes('billing-checkout')
+    && c.detail.orphanMapCandidate.endsWith('.js.map')));
+  assert.ok(kindsOf(r).includes('hidden-or-privileged-chunk'));
+  assert.deepEqual(diffChunkSnapshots(
+    [{ name: 'a', hash: '1' }, { name: 'b', hash: '2' }],
+    { b: '3', c: '4' }),
+  { added: ['c'], removed: ['a'],
+    changed: [{ name: 'b', before: '2', after: '3' }] });
+});
+
+test('r478 source-map deep: markers hash-only, content never echoed', () => {
+  const body = 'const k=process.env.STRIPE_SECRET_KEY; // TODO rotate'
+    + ' fetch("https://billing.internal.example/x")';
+  const content = JSON.stringify({
+    version: 3,
+    sources: ['webpack:///./src/server/billing.ts', './src/ui/app.tsx'],
+    sourcesContent: [body, 'export const x=1;'],
+  });
+  const r = buildBundleArtifactMining({
+    artifacts: [artifact(content, { kind: 'source-map' })],
+    expectedArtifactKinds: ['source-map'],
+  });
+  const sm = r.items.filter((i) => i.category === 'source-map');
+  assert.equal(sm.length, 2);
+  const srv = sm.find((i) => i.value.includes('server/billing'));
+  assert.ok(srv.detail.markers.includes('server-only-path'));
+  assert.ok(srv.detail.envNames.includes('STRIPE_SECRET_KEY'));
+  assert.ok(srv.detail.contentSha256);
+  assert.ok(!JSON.stringify(r).includes('STRIPE_SECRET_KEY;'));
+  assert.ok(!JSON.stringify(r).includes('billing.internal.example'));
+  assert.ok(kindsOf(r).includes('source-map-server-only-marker'));
+});
+
+test('r478 sink-backward literal exposure is hash-only', () => {
+  const secret = 's3cr3t-signing-value-123456';
+  const r = mine(
+    `const K="${secret}";createHmac("sha256",K);`
+    + 'fetch("/api/auth/token").then(t=>'
+    + 'localStorage.setItem("access_token",t));');
+  assert.ok(kindsOf(r).includes('logic-defined-exposure'));
+  assert.ok(!JSON.stringify(r).includes(secret));
+  const cs = r.items.filter((i) => i.category === 'crypto-sink');
+  assert.ok(cs.some((i) => i.detail.sinks.includes('createHmac')));
+  assert.ok(cs.some((i) => i.detail.sinks
+    .includes('token-issuer-stored')));
+});
+
+test('r478 dom sinks + postMessage; clean shapes stay inventory', () => {
+  const dirty = mine(
+    'el.innerHTML=userInput;'
+    + 'window.addEventListener("message",e=>{apply(e.data)});');
+  assert.ok(kindsOf(dirty).includes('dangerous-dom-sink'));
+  assert.ok(kindsOf(dirty).includes('postmessage-no-origin-check'));
+  const clean = mine(
+    'el.innerHTML="<b>static</b>";'
+    + 'window.addEventListener("message",e=>{'
+    + 'if(e.origin!=="https://app.example.com")return;apply(e.data)});'
+    + 'const m={"main":"0011223344"};load("static/chunks/main.1.js");');
+  assert.deepEqual(kindsOf(clean), []);
 });
