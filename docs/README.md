@@ -373,3 +373,41 @@ Target-audit round reports (39 files, rounds 129–253) were moved out of this r
 - [go-field-recall-r431](go-field-recall-r431.md) — Go field-recall repair (round 431, 26 Dec 2026): three of seven r370 misses closed with narrow shapes (one-hop helper-parameter SQL flow closing SiYuan, quota check-then-act TOCTOU counter closing goshs, range-variable address capture closing goxmldsig), field recall 11/18→14/18 on the same excerpts, patched FP 0/12 unchanged, fixture corpus/go-field-r431 6/6 + 0/8, corpus recall 154/154→160/160, clean-code FP 12 unchanged; four remaining misses structural (SSRF x2 and vendor path without caller/source, API-contract map without goroutine literal), boundary pinned with caller/goroutine context variants, broadenings rejected at r370 stay rejected.
 - [js-precision-sweep-r437](js-precision-sweep-r437.md) — JS precision sweep of the r436 shapes (round 437, 26 Dec 2026): the three new r436 shapes swept over Directus (2,300 own-code non-test JS/TS files, pin 7ef2531, 2,300 invocations per set); added 0 removed 0 vs pre-r436 detectors — both ReDoS shapes absent, protocol-relative SSRF 0 added (45 fixed-first-segment templates correctly silent; six exact-shape `api.patch(\`/${collection}\`)` sites outside detector scope fetch/http.get/axios.*, a named recall gap, broadening to generic instances rejected as FP); no detector change, field recall npm stays 18/20, corpus recall 163/163, clean-code FP 12 unchanged.
 - [js-precision-sweep-r438](js-precision-sweep-r438.md) — JS precision sweep of the r436 shapes, second codebase (round 438, 26 Dec 2026): highlight.js (294 own-code non-test JS files, pin 23ca096, regex-dense grammars); added 5 removed 0 vs pre-r436 detectors, all npm-redos — erlang triple-quote lazy any-char + backreference 2 sites shape-true superlinear (quadratic quote run, 9.2s at 64k quotes, below candidate gate), asciidoc dot-lazy/c.js unanchored empty-separator/oxygene delimiter idiom linear FPs; narrow fix requires the any-char [\s\S] lazy span, re-sweep added 5→4, field recall npm stays 18/20, corpus recall 163/163, clean-code FP 12 unchanged.
+- [avala-recon-r463](avala-recon-r463.md) — Recon Avala — r463 (28 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [birdeye-recon-r455](birdeye-recon-r455.md) — Recon Birdeye — r455 (28 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [bloomsbury-recon-r441](bloomsbury-recon-r441.md) — Bloomsbury Health recon r441 (26 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [boss-stash-hunting-r446](boss-stash-hunting-r446.md) — Laporan r446 — Hunting Boss Stash permukaan unauthenticated (27 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [boss-stash-recon-r445](boss-stash-recon-r445.md) — Boss Stash recon r445 — verifikasi program + peta permukaan (27 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [crypto-craft-hunt-r475](crypto-craft-hunt-r475.md) — Hunting Crypto Craft — r475 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [crypto-craft-recon-r474](crypto-craft-recon-r474.md) — Recon Crypto Craft / Metals Mine — r474 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [dangerzone-audit-r451](dangerzone-audit-r451.md) — Laporan r451 — Audit Dangerzone sanitasi (27 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [dangerzone-uji-r452](dangerzone-uji-r452.md) — Laporan r452 — Uji Dangerzone terparkir (28 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [derive-v3-audit-r448](derive-v3-audit-r448.md) — Laporan r448 — Audit source Derive v3 (27 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [derive-v3-audit-r449](derive-v3-audit-r449.md) — Laporan r449 — Audit sisa scope Derive v3 (27 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [dzmm-hunting-r444](dzmm-hunting-r444.md) — DZMM hunting r444 — permukaan publik unauthenticated (26 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [enzyme-onyx-recon-r459](enzyme-onyx-recon-r459.md) — Recon Enzyme Onyx — r459 (28 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [finchippay-recon-r462](finchippay-recon-r462.md) — Recon Finchippay — r462 (28 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [furlpay-recon-r457](furlpay-recon-r457.md) — Recon Furlpay — r457 (28 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [furlpay-sandbox-hunt-r458](furlpay-sandbox-hunt-r458.md) — Hunting sandbox Furlpay — r458 (28 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [furlpay-sandbox-hunt-r461](furlpay-sandbox-hunt-r461.md) — Hunting sandbox Furlpay — r461 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [gladia-recon-r450](gladia-recon-r450.md) — Laporan r450 — Recon Gladia (27 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [grovex-recon-r464](grovex-recon-r464.md) — Recon GroveX — r464 (28 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [highlightjs-erlang-redos-draft-r439](highlightjs-erlang-redos-draft-r439.md) — DRAFT (belum dikirim) — ReDoS erlang triple-quote highlight.js; index entry added r476 (crossref drift since r439, CI red).
+- [highlightjs-erlang-redos-r439](highlightjs-erlang-redos-r439.md) — Cek duplikat erlang triple-quote highlight.js — r439; index entry added r476 (crossref drift since r439, CI red).
+- [lead-x-lima-program-r469](lead-x-lima-program-r469.md) — Verifikasi resmi lima program lead X — r469 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [loox-recon-r442](loox-recon-r442.md) — Loox recon r442 (26 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [moveright-recon-r454](moveright-recon-r454.md) — Recon MoveRight — r454 (28 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [orca-scan-hunting-r465](orca-scan-hunting-r465.md) — Hunting Orca Scan dua akun — r465 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [orca-scan-hunting-r466](orca-scan-hunting-r466.md) — Hunting Orca Scan dua akun — r466 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [orca-scan-idor-r467](orca-scan-idor-r467.md) — IDOR Orca Scan dua akun — r467 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [plyra-audit-r447](plyra-audit-r447.md) — Laporan r447 — Audit source Plyra (27 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [stakedao-recon-r440](stakedao-recon-r440.md) — Recon Stake DAO — r440 (26 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [target-search-r443](target-search-r443.md) — Pencarian target baru skor bau tinggi — r443 (26 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [target-search-r453](target-search-r453.md) — Pencarian target baru skor bau tinggi — r453 (28 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [target-search-r456](target-search-r456.md) — Pencarian target baru skor bau tinggi — r456 (28 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [target-search-r460](target-search-r460.md) — Laporan r460 — Cari target baru skor bau tinggi (28 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [trezor-closure-r473](trezor-closure-r473.md) — Penutupan Trezor — r473 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [trezor-recon-r470](trezor-recon-r470.md) — Recon Trezor — r470 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [trezor-suite-audit-r471](trezor-suite-audit-r471.md) — Audit Suite Trezor penuh — r471 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [trezor-suite-audit-r472](trezor-suite-audit-r472.md) — Audit Suite Trezor penuh — r472 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
+- [ci-crossref-repair-r476](ci-crossref-repair-r476.md) — Perbaikan workflow CI — r476 (29 Des 2026); index entry added r476.
