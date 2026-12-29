@@ -18,6 +18,10 @@ current state in `SKILL.md` wins on any conflict.
 
 Atas kata user "Tetap lanjutkan ronde portabilitas Windows terparkir". Annotation #432: 5 pin corpus/PHP variant-search (backslash path.relative vs pin slash — normalizePinFile), 2 log archiver (unzip absen PATH Windows — extractor tar bsdtar di Windows asli, unzip Unix/sim), freeze-gated (python3 stub Store — launcher python win32), python annotate (CRLF sha — newline eksplisit). Tanpa tes dilemahkan. Doc: `docs/windows-portability-r479.md`.
 
+## r479b — Freeze gate menyala di Windows (29 Dec 2026)
+
+Sisa 1 tes windows-test sesudah r479: `endsWith('/'+name)` tidak pernah cocok path backslash Windows sehingga freeze gate diam-diam mati di Windows; terima kedua separator. windows-test #434 SUCCESS pertama sesudah merah sejak 2 Des.
+
 ## r478 — Adaptasi metodologi JS ke Sentinel (29 Dec 2026)
 
 Atas kata user "Adaptasi metodologi JS ini ke Sentinel" + "Tetap lanjutkan adaptasi JS terparkir". Subset offline prinsip hidden-chunks/source-map/leaked-secrets/workflow JS diimplementasikan ulang lokal di bundle-artifact-miner: kategori chunk (registry webpack/Next, orphan .map nama saja, klasifikasi fitur, diffChunkSnapshots), source-map dalam (penanda server-only/env/todo/internal-host, hash-only), crypto-sink sink-backward (literal ke HMAC/sign/cipher/pbkdf2/importKey/Authorization/token-issuer tersimpan, hash-only), dom-sink dinamis + postMessage tanpa origin. Ditolak: crawling, probing .map live, verifikasi secret live, toolchain pihak ketiga. 4 tes baru, bentuk bersih FP 0. Doc: `docs/js-methodology-r478.md`.
