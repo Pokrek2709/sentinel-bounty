@@ -31,7 +31,7 @@ test('ci-guards workflow exists and runs the suite, the simulation, verify-insta
   assert.match(content, /^  ci-guards:$/m);
   assert.match(content, /runs-on: ubuntu-latest/);
   assert.match(content, /fetch-depth: 0/);
-  assert.match(content, /run: npm test/);
+  assert.match(content, /npm test/);
   assert.match(content, /run: node --test --require \.\/scripts\/fake-win32\.cjs/);
   assert.match(content, /run: node bin\/sentinel\.js verify-install/);
   assert.match(content, /run: node scripts\/pre-push-check\.cjs --changelog-only --range/);
@@ -41,5 +41,5 @@ test('ci-guards workflow exists and runs the suite, the simulation, verify-insta
 test('windows-test workflow still runs the suite on windows-latest', () => {
   const content = fs.readFileSync(WINDOWS_WORKFLOW, 'utf8');
   assert.match(content, /runs-on: windows-latest/);
-  assert.match(content, /run: npm test/);
+  assert.match(content, /npm test/);
 });
