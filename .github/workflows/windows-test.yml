@@ -2,6 +2,8 @@
 # Added in round 28 because error.code injection alone does not prove
 # Windows filesystem behaviour (no local Windows machine, wine, or docker
 # exists on the lab VM).
+# r476: on failure, surface the failing test names as annotations so the
+# cause is visible without log access.
 name: windows-test
 
 on:
@@ -18,4 +20,12 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
-      - run: npm test
+      - name: Run npm test
+        shell: pwsh
+        run: |
+          npm test 2>&1 | Tee-Object -FilePath test.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Get-Content test.log | Select-String -Pattern '✖|not ok|failing tests' | Select-Object -First 20 | ForEach-Object { Write-Host "::error::$($_.Line.Trim())" }
+          }
+          exit $code
