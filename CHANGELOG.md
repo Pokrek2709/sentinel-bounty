@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r479 — Portabilitas Windows: 9 tes gagal windows-test (29 Dec 2026)
+
+Atas kata user "Tetap lanjutkan ronde portabilitas Windows terparkir". Annotation #432: 5 pin corpus/PHP variant-search (backslash path.relative vs pin slash — normalizePinFile), 2 log archiver (unzip absen PATH Windows — extractor tar bsdtar di Windows asli, unzip Unix/sim), freeze-gated (python3 stub Store — launcher python win32), python annotate (CRLF sha — newline eksplisit). Tanpa tes dilemahkan. Doc: `docs/windows-portability-r479.md`.
+
 ## r478 — Adaptasi metodologi JS ke Sentinel (29 Dec 2026)
 
 Atas kata user "Adaptasi metodologi JS ini ke Sentinel" + "Tetap lanjutkan adaptasi JS terparkir". Subset offline prinsip hidden-chunks/source-map/leaked-secrets/workflow JS diimplementasikan ulang lokal di bundle-artifact-miner: kategori chunk (registry webpack/Next, orphan .map nama saja, klasifikasi fitur, diffChunkSnapshots), source-map dalam (penanda server-only/env/todo/internal-host, hash-only), crypto-sink sink-backward (literal ke HMAC/sign/cipher/pbkdf2/importKey/Authorization/token-issuer tersimpan, hash-only), dom-sink dinamis + postMessage tanpa origin. Ditolak: crawling, probing .map live, verifikasi secret live, toolchain pihak ketiga. 4 tes baru, bentuk bersih FP 0. Doc: `docs/js-methodology-r478.md`.

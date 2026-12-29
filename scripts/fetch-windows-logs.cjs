@@ -19,7 +19,9 @@ require('./freeze-gate.cjs').freezeGate('fetch-windows-logs.cjs'); // r324 emerg
 // both hit it); set GITHUB_TOKEN (or --token-env <name>) for the
 // 5,000/hour authenticated quota. The script never pushes, never
 // commits, and never touches the repo — it only writes the archive
-// folder. Extraction shells out to `unzip`, which must be installed.
+// folder. Extraction shells out to `tar` (bsdtar ships with Windows 10+ and
+// every Unix; r479 — `unzip` is NOT on the windows-latest PATH for
+// node execFile, which failed every archiver test before the API).
 //
 // Flags:
 //   --run-id <n>       workflow run id (required)
@@ -106,12 +108,17 @@ async function downloadLogsZip(url, token) {
   return Buffer.from(await response.arrayBuffer());
 }
 
+// bsdtar (Windows 10+ System32) extracts zip; GNU tar does not, and
+// `unzip` is absent from the windows-latest PATH (r479). So the
+// extractor is platform-branched, error codes keep their names.
+const EXTRACT_CMD = process.platform === 'win32' && !process.env.SENTINEL_WIN32_SIM ? 'tar' : 'unzip'; // sim kernel is Linux: GNU tar cannot unzip
+
 async function assertUnzipAvailable() {
   try {
-    await execFileAsync('unzip', ['-v'], { timeout: 10_000 });
+    await execFileAsync(EXTRACT_CMD, EXTRACT_CMD === 'tar' ? ['--version'] : ['-v'], { timeout: 10_000 });
   } catch (error) {
-    if (error.code === 'ENOENT') throw fail('UNZIP_MISSING', 'the `unzip` command is not installed; install it to extract CI logs');
-    throw fail('UNZIP_FAILED', `could not run \`unzip\`: ${error.message}`);
+    if (error.code === 'ENOENT') throw fail('UNZIP_MISSING', `the \`${EXTRACT_CMD}\` command is not installed; install it to extract CI logs`);
+    throw fail('UNZIP_FAILED', `could not run \`${EXTRACT_CMD}\`: ${error.message}`);
   }
 }
 
@@ -132,7 +139,12 @@ async function downloadAndExtract({ runId, outDir, apiBase = DEFAULT_API_BASE, r
   const tmpZip = path.join(outDir, `.fetch-logs-${runId}-${process.pid}.zip`);
   try {
     await fs.promises.writeFile(tmpZip, zip, { mode: 0o600 });
-    await execFileAsync('unzip', ['-o', '-q', tmpZip, '-d', dest], { timeout: 60_000 });
+    await fs.promises.mkdir(dest, { recursive: true });
+    if (EXTRACT_CMD === 'tar') {
+      await execFileAsync('tar', ['-xf', tmpZip, '-C', dest], { timeout: 60_000 });
+    } else {
+      await execFileAsync('unzip', ['-o', '-q', tmpZip, '-d', dest], { timeout: 60_000 });
+    }
   } finally {
     await fs.promises.unlink(tmpZip).catch(() => {});
   }

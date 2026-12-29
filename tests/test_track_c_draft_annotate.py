@@ -49,7 +49,7 @@ class AnnotateCase(unittest.TestCase):
         self.draft = os.path.join(self.dir, "draft.md")
         self.finding = os.path.join(self.dir, "finding.json")
         self.mock = os.path.join(self.dir, "mock.json")
-        with open(self.draft, "w") as f:
+        with open(self.draft, "w", newline="\n") as f:
             f.write(DRAFT)
         with open(self.finding, "w") as f:
             json.dump(FINDING, f)

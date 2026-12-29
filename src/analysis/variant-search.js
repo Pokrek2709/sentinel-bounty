@@ -439,6 +439,13 @@ function annotateGuard(codeLines, index, guardProfile, guardWindow) {
 // The seed pin itself is excluded unless includeSeed, and is always
 // marked isSeed when included. Candidates are sorted review-first
 // (guard absent / not-applicable) before guard-present, then by pin.
+// Pins are portable identifiers (file:line in reports/labels), so
+// Windows backslash separators normalize to '/' (r479: corpus pins
+// built from path.relative on Windows never matched labelled pins).
+function normalizePinFile(file) {
+  return String(file).replace(/\\/g, '/');
+}
+
 function searchVariants(sources, options = {}) {
   if (!Array.isArray(sources) || sources.length === 0) {
     throw new Error('variant-search: at least one source is required');
@@ -447,11 +454,12 @@ function searchVariants(sources, options = {}) {
   const contextLines = options.contextLines === undefined ? 2 : options.contextLines;
   const guardWindow = options.guardWindow === undefined ? 6 : options.guardWindow;
   const maxCandidates = options.maxCandidates || 500;
-  const seedPin = options.seedPin || null;
+  const seedPin = options.seedPin ? { ...options.seedPin, file: normalizePinFile(options.seedPin.file) } : null;
   const candidates = [];
   let truncated = false;
 
-  for (const source of sources) {
+  for (const rawSource of sources) {
+    const source = { ...rawSource, file: normalizePinFile(rawSource.file) };
     const language = languageOf(source.file, source.language);
     const rawLines = String(source.content).split('\n');
     const codeLines = stripComments(source.content, language);
@@ -518,7 +526,7 @@ function searchVariants(sources, options = {}) {
 // or 'noise' (same shape, unrelated/intended). Precision is over
 // returned candidates; recall is over expected true siblings.
 function scoreCandidates(result, expected) {
-  const byPin = new Map(expected.map((e) => [`${e.file}:${e.line}`, e.label]));
+  const byPin = new Map(expected.map((e) => [`${normalizePinFile(e.file)}:${e.line}`, e.label]));
   const counts = { trueSibling: 0, safeSibling: 0, noise: 0, unlabelled: 0 };
   for (const candidate of result.candidates) {
     const label = byPin.get(candidate.pin);
@@ -529,7 +537,7 @@ function scoreCandidates(result, expected) {
   }
   const expectedTrue = expected.filter((e) => e.label === 'true-sibling');
   const foundTrue = expectedTrue.filter(
-    (e) => result.candidates.some((c) => c.pin === `${e.file}:${e.line}`)).length;
+    (e) => result.candidates.some((c) => c.pin === `${normalizePinFile(e.file)}:${e.line}`)).length;
   const total = result.candidates.length;
   return {
     ...counts,

@@ -241,7 +241,7 @@ test('every standalone script is freeze-gated; exemptions are named and ungated'
     assert.equal(result.status, 1, name);
   }
   for (const name of ['nim_draft.py', 'track_c_draft_annotate.py']) {
-    const result = spawnSync('python3', [path.join(ROOT, 'scripts', name)], {
+    const result = spawnSync(process.platform === 'win32' ? 'python' : 'python3', [path.join(ROOT, 'scripts', name)], {
       encoding: 'utf8',
       env: { ...process.env, SENTINEL_STATE_DIR: stateDir },
       timeout: 30_000,

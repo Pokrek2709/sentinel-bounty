@@ -133,7 +133,7 @@ test('log archiver: an unreachable API base fails with NETWORK_ERROR (round 118,
   assert.equal(code, 1);
 });
 
-test('log archiver: a broken unzip fails with UNZIP_FAILED, a missing one with UNZIP_MISSING (round 118, F8 tail)', async (t) => {
+test('log archiver: a broken tar fails with UNZIP_FAILED, a missing one with UNZIP_MISSING (round 118, F8 tail; tar since r479)', async (t) => {
   // Round 118: the unzip-availability branches had no test — the
   // archiver must name the failure instead of crashing on a raw
   // exec error, and it must check before touching the API.
@@ -154,8 +154,11 @@ test('log archiver: a broken unzip fails with UNZIP_FAILED, a missing one with U
   const outDir = await makeTempDir(t, 'sentinel-logs-');
   const binDir = path.join(outDir, 'fake-bin');
   fs.mkdirSync(binDir, { recursive: true });
+  fs.writeFileSync(path.join(binDir, 'tar'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   fs.writeFileSync(path.join(binDir, 'unzip'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   fs.writeFileSync(path.join(binDir, 'unzip.cmd'), '@echo off\r\nexit /b 1\r\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(binDir, 'unzip.exe'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(binDir, 'tar.cmd'), '@echo off\r\nexit /b 1\r\n', { mode: 0o755 });
   // Round 125: ALSO write `unzip.exe` — deliberately non-PE text
   // (the same shell script). The r124 log (run 46248116260) proved
   // the real-Windows resolver resolves ONLY the `.exe` form: with
@@ -167,7 +170,7 @@ test('log archiver: a broken unzip fails with UNZIP_FAILED, a missing one with U
   // On Linux, execvp still matches the bare `unzip` first, so the
   // `.exe` fake is ignored there; the simulation likewise. Do NOT
   // delete any of the three fakes — each environment picks its own.
-  fs.writeFileSync(path.join(binDir, 'unzip.exe'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(binDir, 'tar.exe'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const originalPath = process.env.PATH;
   try {
     // Round 124: PATH is binDir ALONE — do NOT append originalPath.
