@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r502 — Cari target baru skor bau tinggi (31 Dec 2026)
+
+Atas kata user 02:24 WIB. Read-only publik, tanpa hunting/akun/submit, skip bermodal/berfee. SWARM terverifikasi resmi myswarm.io/security: Critical $5.000–15.000 USDC devnet, safe harbor full, audit eksternal planned, drift cap/placeholder submit, adjusted 62,25 conf 0,55 watchlist, masuk list tanpa ✓. Range 26,5 dan Aikido 29,25 skip tidak masuk list; Corda fee $5 disaring. Kandidat 0. Doc: `docs/target-search-r502.md`.
+
 ## r501 — Penutupan Vulscan (31 Dec 2026)
 
 Atas kata user 02:21 WIB "Tutup Vulscan dengan ✓". Vulscan dipindah ke Sudah dikerjakan dengan ✓ di list, satu baris. Kandidat 0 r498–r500, skor ~38 watchlist rendah. Sisa permukaan terautentikasi/akun test tidak dikejar, subdomain/API out of scope — bukan honestly-empty penuh. Tanpa submit/email. Doc: `docs/vulscan-closure-r501.md`.
