@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r497 — Adaptasi metadata nuclei-templates (31 Dec 2026)
+
+Atas kata user 02:06 WIB "Adaptasi metadata nuclei-templates". Metadata saja pola r478: parser template YAML lokal tanpa dependensi (`src/analysis/nuclei-template-metadata.js`) — id/name/severity/tags/CWE/CVE/CVSS/vendor/product + bentuk matcher statis (tipe/jumlah/negatif/condition/protokol); path/payload/badan matcher dihitung lalu dibuang, tidak disimpan. Korpus field-recall agregat jujur-denominator + sinyal `known-template-exists` gerbang r237, tersambung `buildCveIndex({nuclei})` + CLI `--nuclei-dir`, berkomposisi EPSS/KEV r496 tanpa ubah bobot. Ditolak menjalankan nuclei/template ke target/scanner live/toolchain pihak ketiga. 7 tes baru. Doc: `docs/nuclei-template-metadata-r497.md`.
+
 ## r496 — Adaptasi enrichment EPSS/KEV (31 Dec 2026)
 
 Atas kata user 01:59 WIB "Adaptasi enrichment EPSS/KEV". Skema pocindex diimplementasikan ulang lokal, subset offline pola r478: parser dump EPSS FIRST (CSV/JSON) + katalog KEV CISA dari file lokal saja (tanpa scraping live/API key/MCP) di `src/analysis/cve-enrichment.js`, skor prioritas transparan 0–100 (KEV 35 + EPSS 25× + percentile 5× + CVSS 20×/10 + PoC 15; tanpa sinyal = unknown, sinyal hilang dicantumkan), tersambung `buildCveIndex({epss,kev})` + ranking query r495 + CLI `--epss-file/--kev-file`. Ditolak payload ExploitDB/Metasploit/scanner live/eksekusi PoC. 7 tes baru. Doc: `docs/cve-enrichment-r496.md`.

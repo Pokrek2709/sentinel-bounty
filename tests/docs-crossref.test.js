@@ -232,6 +232,7 @@ const NO_SKILL_ANCHOR = {
   'ci-crossref-repair-r494.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
   'cve-duplicate-index-r495.md': 'round-495 adaptation doc; no SKILL.md paragraph describes the round',
   'cve-enrichment-r496.md': 'round-496 adaptation doc; no SKILL.md paragraph describes the round',
+  'nuclei-template-metadata-r497.md': 'round-497 adaptation doc; no SKILL.md paragraph describes the round',
 };
 
 async function listDocs() {
