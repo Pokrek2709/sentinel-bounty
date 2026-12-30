@@ -303,6 +303,7 @@ Target-audit round reports (39 files, rounds 129–253) were moved out of this r
 - [nuclei-template-metadata-r497](nuclei-template-metadata-r497.md) — Metadata nuclei-templates (r497, 31 Dec 2026): metadata template saja (CVE/severity/tags/CWE) + bentuk matcher statis, payload dibuang, korpus field-recall tersambung indeks r495/r496, offline.
 - [cve-enrichment-r496](cve-enrichment-r496.md) — Enrichment EPSS/KEV (r496, 31 Dec 2026): skema pocindex CVSS+EPSS+KEV+PoC skor prioritas lokal, dump publik file lokal, tersambung indeks r495, offline.
 - [cve-duplicate-index-r495](cve-duplicate-index-r495.md) — Indeks duplicate-check CVE (r495, 31 Dec 2026): parser CVE JSON 5 delta terfilter + metadata PoC-in-GitHub, sinyal duplikat gerbang r237, offline.
+- [vulscan-recon-r498](vulscan-recon-r498.md) — Recon Vulscan (r498, 31 Dec 2026): Critical $1.337 cap, scope hanya www.vulscan.com statis, safe harbor full, kandidat 0, tanpa ✓.
 - [notte-audit-r493](notte-audit-r493.md) — Audit repo Notte lokal (r493, 31 Dec 2026): 4 repo lab lokal, kandidat 0, tanpa ✓.
 - [notte-recon-r492](notte-recon-r492.md) — Recon Notte (r492, 31 Dec 2026): cash $50–500 diskresi, Free $0 tanpa kartu tidak bermodal, kandidat 0, tanpa ✓.
 - [foxycart-closure-r491](foxycart-closure-r491.md) — Penutupan FoxyCart (r491, 31 Dec 2026): ditutup ✓ atas kata user, kandidat 0, sisa akun/store tidak dikejar, bukan honestly-empty penuh.

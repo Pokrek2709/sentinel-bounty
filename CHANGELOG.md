@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r498 — Recon Vulscan (31 Dec 2026)
+
+Atas kata user 02:13 WIB "Recon Vulscan", skip bermodal. Policy terverifikasi ulang live vulscan.com/vdp: Critical $1.337/High $733/Medium $337/Low $137 minimum cap $1.337, submit contact@vulscan.com, scope hanya www.vulscan.com (content/learn out), disclosure minimal 90 hari, safe harbor full eksplisit, tes hanya akun test sendiri, automated/AI/fee/deposit/KYC/modal tidak dinyatakan. Homepage nyaris kosong (logo + contact + PGP), tanpa form/akun publik. Kandidat 0, bukan honestly-empty, tanpa ✓, skor ~38 watchlist rendah. Tanpa hunting/akun/scanner/submit. Doc: `docs/vulscan-recon-r498.md`.
+
 ## r497 — Adaptasi metadata nuclei-templates (31 Dec 2026)
 
 Atas kata user 02:06 WIB "Adaptasi metadata nuclei-templates". Metadata saja pola r478: parser template YAML lokal tanpa dependensi (`src/analysis/nuclei-template-metadata.js`) — id/name/severity/tags/CWE/CVE/CVSS/vendor/product + bentuk matcher statis (tipe/jumlah/negatif/condition/protokol); path/payload/badan matcher dihitung lalu dibuang, tidak disimpan. Korpus field-recall agregat jujur-denominator + sinyal `known-template-exists` gerbang r237, tersambung `buildCveIndex({nuclei})` + CLI `--nuclei-dir`, berkomposisi EPSS/KEV r496 tanpa ubah bobot. Ditolak menjalankan nuclei/template ke target/scanner live/toolchain pihak ketiga. 7 tes baru. Doc: `docs/nuclei-template-metadata-r497.md`.
