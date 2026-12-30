@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r480 — Recon GitHub bug bounty (30 Dec 2026)
+
+Atas kata user "Recon github". Policy resmi bounty.github.com + HackerOne terverifikasi ulang: reward publik flat Critical $10.000/High $5.000/Medium $2.000/Low $250 guideline bukan jaminan, VIP invite-only lebih tinggi, scope 8 domain, safe harbor legal eksplisit, automated boleh tidak excessive, AI tidak dinyatakan. Kunci: kerentanan repo open-source kebanyakan out of scope, jadi clone+sweep github/* bukan permukaan terbayar; nilai hanya hunting hidup dua akun sendiri di program sangat mateng. Kandidat 0, adjusted ~28 skip, tanpa hunting/akun/submit, tanpa ✓. Doc: `docs/github-recon-r480.md`.
+
 ## r479 — Portabilitas Windows: 9 tes gagal windows-test (29 Dec 2026)
 
 Atas kata user "Tetap lanjutkan ronde portabilitas Windows terparkir". Annotation #432: 5 pin corpus/PHP variant-search (backslash path.relative vs pin slash — normalizePinFile), 2 log archiver (unzip absen PATH Windows — extractor tar bsdtar di Windows asli, unzip Unix/sim), freeze-gated (python3 stub Store — launcher python win32), python annotate (CRLF sha — newline eksplisit). Tanpa tes dilemahkan. Doc: `docs/windows-portability-r479.md`.
