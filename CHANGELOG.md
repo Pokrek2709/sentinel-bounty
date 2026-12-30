@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r496 — Adaptasi enrichment EPSS/KEV (31 Dec 2026)
+
+Atas kata user 01:59 WIB "Adaptasi enrichment EPSS/KEV". Skema pocindex diimplementasikan ulang lokal, subset offline pola r478: parser dump EPSS FIRST (CSV/JSON) + katalog KEV CISA dari file lokal saja (tanpa scraping live/API key/MCP) di `src/analysis/cve-enrichment.js`, skor prioritas transparan 0–100 (KEV 35 + EPSS 25× + percentile 5× + CVSS 20×/10 + PoC 15; tanpa sinyal = unknown, sinyal hilang dicantumkan), tersambung `buildCveIndex({epss,kev})` + ranking query r495 + CLI `--epss-file/--kev-file`. Ditolak payload ExploitDB/Metasploit/scanner live/eksekusi PoC. 7 tes baru. Doc: `docs/cve-enrichment-r496.md`.
+
 ## r495 — Adaptasi indeks duplicate-check CVE (31 Dec 2026)
 
 Atas kata user 01:51 WIB "Adaptasi indeks duplicate-check CVE". Subset offline pola r478: parser CVE JSON 5 cvelistV5 sebagai delta terfilter/per-record lokal (mirror penuh tidak di-clone) + metadata PoC-in-GitHub saja (URL+tanggal, PoC tidak di-clone/dijalankan) di `src/analysis/cve-duplicate-index.js` + CLI freeze-gated, sinyal duplikat untuk gerbang r237 (`known-cve-with-poc` s/d `no-match-in-index`; no-match bukan bukti bersih). Ditolak scanner live/MCP pihak ketiga/eksekusi PoC. 7 tes baru. Doc: `docs/cve-duplicate-index-r495.md`.
