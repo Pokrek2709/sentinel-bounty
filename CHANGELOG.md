@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r485 — Hunting UUPAY (31 Dec 2026)
+
+Atas kata user 00:16 WIB "Hunting UUPAY, terima risiko AI". Policy resmi terverifikasi ulang, hunting manual unauthenticated kandidat 0 (api 403, reflected negatif), gerbang akun test user + keputusan KYC/modal, tanpa ✓. Tanpa submit/email. Doc: `docs/uupay-hunting-r485.md`.
+
 ## r484 — Penutupan GitHub (30 Dec 2026)
 
 Atas kata user 23:15 WIB "Tutup GitHub dengan ✓". GitHub dipindah ke Sudah dikerjakan dengan ✓ di bugbounty-list.md. Kandidat 0 r480–r483, skor ~28 skip, sisa OAuth flow aktif/API token B/repo privat penanda A tidak dikejar, bukan honestly-empty penuh. Tanpa submit/email. Doc: `docs/github-closure-r484.md`.
