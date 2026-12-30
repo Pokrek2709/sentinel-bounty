@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r495 — Adaptasi indeks duplicate-check CVE (31 Dec 2026)
+
+Atas kata user 01:51 WIB "Adaptasi indeks duplicate-check CVE". Subset offline pola r478: parser CVE JSON 5 cvelistV5 sebagai delta terfilter/per-record lokal (mirror penuh tidak di-clone) + metadata PoC-in-GitHub saja (URL+tanggal, PoC tidak di-clone/dijalankan) di `src/analysis/cve-duplicate-index.js` + CLI freeze-gated, sinyal duplikat untuk gerbang r237 (`known-cve-with-poc` s/d `no-match-in-index`; no-match bukan bukti bersih). Ditolak scanner live/MCP pihak ketiga/eksekusi PoC. 7 tes baru. Doc: `docs/cve-duplicate-index-r495.md`.
+
 ## r494 — Perbaikan workflow windows-test: crossref drift r480–r492 (31 Dec 2026)
 
 Diagnosis: windows-test run 52814487226 (adb19a2) gagal di tests/docs-crossref.test.js; reproduksi lokal worktree bersih: 2 doc belum terindeks di docs/README.md dan 11 doc r480–r492 tanpa SKILL.md anchor/allowlist. Perbaikan pola r476: 2 entri indeks + 12 entri allowlist beralasan; tanpa perubahan detektor/kode. Doc: `docs/ci-crossref-repair-r494.md`.

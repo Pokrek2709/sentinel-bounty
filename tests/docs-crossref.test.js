@@ -230,6 +230,7 @@ const NO_SKILL_ANCHOR = {
   'threatdefence-hunting-r486.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
   'uupay-hunting-r485.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
   'ci-crossref-repair-r494.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'cve-duplicate-index-r495.md': 'round-495 adaptation doc; no SKILL.md paragraph describes the round',
 };
 
 async function listDocs() {
