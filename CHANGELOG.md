@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r499 — Hunting Vulscan (31 Dec 2026)
+
+Atas kata user 02:14 WIB "Hunting Vulscan, terima risiko AI". Manual unauthenticated, scope hanya www.vulscan.com, tanpa scanner/akun/submit/email. Policy terverifikasi ulang live vulscan.com/vdp: Critical $1.337/High $733/Medium $337/Low $137 minimum cap $1.337, submit contact@vulscan.com, safe harbor full, disclosure minimal 90 hari, tes hanya akun test sendiri; automated/AI tidak dinyatakan, risiko AI diterima user. Homepage logo+contact+PGP saja, security.txt valid, robots tanpa path tersembunyi, reflected marker tidak terpantul, sitemap/path acak 404 generik. Kandidat 0, bukan honestly-empty penuh, tanpa ✓, skor ~38 watchlist rendah. Doc: `docs/vulscan-hunting-r499.md`.
+
 ## r498 — Recon Vulscan (31 Dec 2026)
 
 Atas kata user 02:13 WIB "Recon Vulscan", skip bermodal. Policy terverifikasi ulang live vulscan.com/vdp: Critical $1.337/High $733/Medium $337/Low $137 minimum cap $1.337, submit contact@vulscan.com, scope hanya www.vulscan.com (content/learn out), disclosure minimal 90 hari, safe harbor full eksplisit, tes hanya akun test sendiri, automated/AI/fee/deposit/KYC/modal tidak dinyatakan. Homepage nyaris kosong (logo + contact + PGP), tanpa form/akun publik. Kandidat 0, bukan honestly-empty, tanpa ✓, skor ~38 watchlist rendah. Tanpa hunting/akun/scanner/submit. Doc: `docs/vulscan-recon-r498.md`.
