@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r491 — Penutupan FoxyCart (31 Dec 2026)
+
+Atas kata user 01:33 WIB "Foxy ceklis saja". FoxyCart dipindah ke Sudah dikerjakan dengan ✓ di bugbounty-list.md. Kandidat 0 r487–r488, skor ~42 watchlist, sisa akun/store test sendiri (dua store lintas-merchant) tidak dikejar, bukan honestly-empty penuh. Tanpa submit/email. Doc: `docs/foxycart-closure-r491.md`.
+
 ## r486 — Hunting ThreatDefence (31 Dec 2026)
 
 Atas kata user 00:58 WIB "Hunting Threatdefence" (risiko AI tidak dinyatakan eksplisit). Policy resmi terverifikasi ulang, hunting manual unauthenticated kandidat 0 (reflected negatif, security.txt valid), gerbang akun platform user, tanpa ✓. Tanpa submit/email. Doc: `docs/threatdefence-hunting-r486.md`.
