@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r481 — Hunting GitHub bug bounty (30 Dec 2026)
+
+Atas kata user "Hunting GitHub, terima risiko AI/Signal", akun HackerOne ada. Manual unauthenticated aset sendiri Pokrek2709: profil/repo publik 200 kontrol, actions/secrets 401, hooks 401, gists 403 rate limit tidak diulang. Kandidat 0, bukan honestly-empty, tanpa ✓, skor ~28 skip. Terauntentikasi + IDOR lintas akun belum teruji menunggu akun B sendiri + browser live. Doc: `docs/github-hunting-r481.md`.
+
 ## r480 — Recon GitHub bug bounty (30 Dec 2026)
 
 Atas kata user "Recon github". Policy resmi bounty.github.com + HackerOne terverifikasi ulang: reward publik flat Critical $10.000/High $5.000/Medium $2.000/Low $250 guideline bukan jaminan, VIP invite-only lebih tinggi, scope 8 domain, safe harbor legal eksplisit, automated boleh tidak excessive, AI tidak dinyatakan. Kunci: kerentanan repo open-source kebanyakan out of scope, jadi clone+sweep github/* bukan permukaan terbayar; nilai hanya hunting hidup dua akun sendiri di program sangat mateng. Kandidat 0, adjusted ~28 skip, tanpa hunting/akun/submit, tanpa ✓. Doc: `docs/github-recon-r480.md`.
