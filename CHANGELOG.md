@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r505 — Audit SWARM (31 Dec 2026)
+
+Atas kata user 02:29 WIB "Audit SWARM, terima risiko submit" + "Lanjutkan proses clone r505". Read-only, tanpa tx/submit/email. SDK @swarm-protocol/agent-sdk, CLI swarm-agent, Python swarm-agent-sdk semuanya 404 registry, belum terbit; repo resmi tidak tertaut. Program PoAW devnet terkonfirmasi executable via RPC read-only. Kandidat 0, bukan honestly-empty (source tidak publik terjangkau), tanpa ✓. Doc: `docs/swarm-audit-r505.md`, terindeks + allowlist crossref.
+
 ## r504 — Recon wajib sebelum hunting (31 Dec 2026)
 
 Atas kata user 02:29 WIB + "Lanjutkan r504 terparkir". Aturan baru di SKILL.md: sebelum hunting wajib recon dulu (detail, scope, reward, submit, safe harbor, automated/AI, fee/KYC/modal, permukaan), lalu kirim detail kebutuhan hunting (akun jumlah/jenis, store/workspace, wallet testnet, KYC/modal, link daftar, risiko) agar hunting bisa keseluruhan; kekurangan kebutuhan = gerbang, bukan honestly-empty. Doc: `docs/recon-before-hunting-r504.md`, terindeks + allowlist crossref.
