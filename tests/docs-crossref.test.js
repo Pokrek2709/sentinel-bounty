@@ -226,6 +226,7 @@ const NO_SKILL_ANCHOR = {
   'github-hunting-r482.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
   'github-hunting-r483.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
   'github-recon-r480.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'vulscan-closure-r501.md': 'round doc; no SKILL.md paragraph describes the round',
   'vulscan-audit-r500.md': 'round doc; no SKILL.md paragraph describes the round',
   'vulscan-hunting-r499.md': 'round doc; no SKILL.md paragraph describes the round',
   'vulscan-recon-r498.md': 'round doc; no SKILL.md paragraph describes the round',
