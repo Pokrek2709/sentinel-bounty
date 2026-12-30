@@ -303,6 +303,7 @@ Target-audit round reports (39 files, rounds 129–253) were moved out of this r
 - [nuclei-template-metadata-r497](nuclei-template-metadata-r497.md) — Metadata nuclei-templates (r497, 31 Dec 2026): metadata template saja (CVE/severity/tags/CWE) + bentuk matcher statis, payload dibuang, korpus field-recall tersambung indeks r495/r496, offline.
 - [cve-enrichment-r496](cve-enrichment-r496.md) — Enrichment EPSS/KEV (r496, 31 Dec 2026): skema pocindex CVSS+EPSS+KEV+PoC skor prioritas lokal, dump publik file lokal, tersambung indeks r495, offline.
 - [cve-duplicate-index-r495](cve-duplicate-index-r495.md) — Indeks duplicate-check CVE (r495, 31 Dec 2026): parser CVE JSON 5 delta terfilter + metadata PoC-in-GitHub, sinyal duplikat gerbang r237, offline.
+- [target-search-r506](target-search-r506.md) — Cari target baru (r506, 31 Dec 2026): OrbChain adjusted ~58,25 + TxFlow ~46,75 watchlist masuk list tanpa ✓, Arc/Hive/HyENA skip, Safe/Wormhole bermodal disaring.
 - [swarm-audit-r505](swarm-audit-r505.md) — Audit SWARM (r505, 31 Dec 2026): SDK/CLI/Python 404 registry belum terbit, source tidak tertaut, PoAW devnet executable, kandidat 0, tanpa ✓.
 - [recon-before-hunting-r504](recon-before-hunting-r504.md) — Recon wajib sebelum hunting (r504, 31 Dec 2026): aturan user, recon dulu lalu detail kebutuhan hunting (akun/store/wallet/KYC/modal/link/risiko) sebelum hunting keseluruhan.
 - [swarm-recon-r503](swarm-recon-r503.md) — Recon SWARM (r503, 31 Dec 2026): policy devnet terverifikasi, submit/PGP placeholder, source resmi belum tertaut, kandidat 0, tanpa ✓.
