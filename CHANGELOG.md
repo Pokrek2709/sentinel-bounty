@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r500 — Lanjut audit Vulscan permukaan sisa (31 Dec 2026)
+
+Atas kata user 02:18 WIB "Lanjut audit". Manual unauthenticated scope hanya www.vulscan.com, subdomain/API out tidak disentuh, tanpa scanner/bruteforce/akun/submit/email. Header tanpa Set-Cookie/HSTS/CSP/X-Frame (clickjacking tanpa aksi sensitif + MITM/TLS eksplisit out), HTTP 200 body identik HTTPS tanpa redirect (observasi hardening, eksploitasi MITM out), 0 form, JS hanya GA/FB Pixel inline + Bootstrap CDN, path wajar 200, OPTIONS 405. Kandidat 0, bukan honestly-empty penuh, tanpa ✓, skor ~38 watchlist rendah. Doc: `docs/vulscan-audit-r500.md`.
+
 ## r499 — Hunting Vulscan (31 Dec 2026)
 
 Atas kata user 02:14 WIB "Hunting Vulscan, terima risiko AI". Manual unauthenticated, scope hanya www.vulscan.com, tanpa scanner/akun/submit/email. Policy terverifikasi ulang live vulscan.com/vdp: Critical $1.337/High $733/Medium $337/Low $137 minimum cap $1.337, submit contact@vulscan.com, safe harbor full, disclosure minimal 90 hari, tes hanya akun test sendiri; automated/AI tidak dinyatakan, risiko AI diterima user. Homepage logo+contact+PGP saja, security.txt valid, robots tanpa path tersembunyi, reflected marker tidak terpantul, sitemap/path acak 404 generik. Kandidat 0, bukan honestly-empty penuh, tanpa ✓, skor ~38 watchlist rendah. Doc: `docs/vulscan-hunting-r499.md`.
