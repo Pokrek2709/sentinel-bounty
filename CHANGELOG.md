@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r484 — Penutupan GitHub (30 Dec 2026)
+
+Atas kata user 23:15 WIB "Tutup GitHub dengan ✓". GitHub dipindah ke Sudah dikerjakan dengan ✓ di bugbounty-list.md. Kandidat 0 r480–r483, skor ~28 skip, sisa OAuth flow aktif/API token B/repo privat penanda A tidak dikejar, bukan honestly-empty penuh. Tanpa submit/email. Doc: `docs/github-closure-r484.md`.
+
 ## r483 — Hunting GitHub permukaan sisa (30 Dec 2026)
 
 Browser live 22:59 WIB sebagai B Faizazmi123: Actions A publik 805 runs, run 52486396519 publik no artifacts; gists A 0; org Bugiene 1 repo publik, people no public members, settings 404; B OAuth 0, installations 0, tokens 0. Kandidat 0, tanpa ✓, skor ~28 skip. Tanpa submit/perubahan. Sisa: OAuth flow aktif, API token B dibuat user, repo privat penanda A. Doc: `docs/github-hunting-r483.md`.
