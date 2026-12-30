@@ -303,6 +303,7 @@ Target-audit round reports (39 files, rounds 129–253) were moved out of this r
 - [nuclei-template-metadata-r497](nuclei-template-metadata-r497.md) — Metadata nuclei-templates (r497, 31 Dec 2026): metadata template saja (CVE/severity/tags/CWE) + bentuk matcher statis, payload dibuang, korpus field-recall tersambung indeks r495/r496, offline.
 - [cve-enrichment-r496](cve-enrichment-r496.md) — Enrichment EPSS/KEV (r496, 31 Dec 2026): skema pocindex CVSS+EPSS+KEV+PoC skor prioritas lokal, dump publik file lokal, tersambung indeks r495, offline.
 - [cve-duplicate-index-r495](cve-duplicate-index-r495.md) — Indeks duplicate-check CVE (r495, 31 Dec 2026): parser CVE JSON 5 delta terfilter + metadata PoC-in-GitHub, sinyal duplikat gerbang r237, offline.
+- [swarm-recon-r503](swarm-recon-r503.md) — Recon SWARM (r503, 31 Dec 2026): policy devnet terverifikasi, submit/PGP placeholder, source resmi belum tertaut, kandidat 0, tanpa ✓.
 - [target-search-r502](target-search-r502.md) — Cari target baru (r502, 31 Dec 2026): SWARM adjusted 62,25 watchlist masuk list tanpa ✓, Range/Aikido skip, Corda berfee disaring.
 - [vulscan-closure-r501](vulscan-closure-r501.md) — Penutupan Vulscan (r501, 31 Dec 2026): ditutup ✓ atas kata user, kandidat 0 r498–r500, sisa akun test tidak dikejar, bukan honestly-empty penuh.
 - [vulscan-audit-r500](vulscan-audit-r500.md) — Lanjut audit Vulscan (r500, 31 Dec 2026): header/TLS/cookie/form/JS www saja, subdomain out tidak disentuh, kandidat 0, tanpa ✓.
