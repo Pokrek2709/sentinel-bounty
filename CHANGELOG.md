@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r483 — Hunting GitHub permukaan sisa (30 Dec 2026)
+
+Browser live 22:59 WIB sebagai B Faizazmi123: Actions A publik 805 runs, run 52486396519 publik no artifacts; gists A 0; org Bugiene 1 repo publik, people no public members, settings 404; B OAuth 0, installations 0, tokens 0. Kandidat 0, tanpa ✓, skor ~28 skip. Tanpa submit/perubahan. Sisa: OAuth flow aktif, API token B dibuat user, repo privat penanda A. Doc: `docs/github-hunting-r483.md`.
+
 ## r482 — Hunting GitHub lanjutan akun B (30 Dec 2026)
 
 Browser live 22:56 WIB: user login sendiri akun B Faizazmi123 via takeover (kartu aman gagal di WhatsApp), akun A Pokrek2709. Sebagai B: settings/secrets/hooks/pages/access repo A sentinel-bounty semua 404, profil A type=private 0 results, pembanding B sendiri normal. Kandidat 0, bukan honestly-empty penuh (Actions run/artifacts, gists privat, org, OAuth flow, API token belum), tanpa ✓, skor ~28 skip. Tanpa submit/email/perubahan. Doc: `docs/github-hunting-r482.md`.
