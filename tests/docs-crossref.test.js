@@ -226,6 +226,7 @@ const NO_SKILL_ANCHOR = {
   'github-hunting-r482.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
   'github-hunting-r483.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
   'github-recon-r480.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'recon-before-hunting-r504.md': 'round-504 rule doc; SKILL.md section Recon wajib sebelum hunting describes it',
   'swarm-recon-r503.md': 'round doc; no SKILL.md paragraph describes the round',
   'target-search-r502.md': 'round doc; no SKILL.md paragraph describes the round',
   'vulscan-closure-r501.md': 'round doc; no SKILL.md paragraph describes the round',

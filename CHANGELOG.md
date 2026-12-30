@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r504 — Recon wajib sebelum hunting (31 Dec 2026)
+
+Atas kata user 02:29 WIB + "Lanjutkan r504 terparkir". Aturan baru di SKILL.md: sebelum hunting wajib recon dulu (detail, scope, reward, submit, safe harbor, automated/AI, fee/KYC/modal, permukaan), lalu kirim detail kebutuhan hunting (akun jumlah/jenis, store/workspace, wallet testnet, KYC/modal, link daftar, risiko) agar hunting bisa keseluruhan; kekurangan kebutuhan = gerbang, bukan honestly-empty. Doc: `docs/recon-before-hunting-r504.md`, terindeks + allowlist crossref.
+
 ## r503 — Recon SWARM (31 Dec 2026)
 
 Atas kata user 02:26 WIB "Recon SWARM". Read-only publik, tanpa hunting/tx/akun/submit/email. Policy terverifikasi ulang live myswarm.io/security: Critical $5.000–15.000 USDC, scope 9 program Solana devnet + SDK + relay-server + website XSS/CSRF, safe harbor full, PoC devnet/local validator wajib, mainnet exploitation dilarang, payout diskresi. Submit security@myswarm.io placeholder + PGP belum terbit, drift cap $15K vs max $5K per critical. Source publik: repo GitHub resmi tidak tertaut dari halaman security/developer-guide; SDK dirujuk npm @swarm-protocol/agent-sdk. Skor adjusted 62,25 conf 0,55 watchlist dipertahankan. Kandidat 0, bukan honestly-empty, tanpa ✓. Doc: `docs/swarm-recon-r503.md`.

@@ -323,6 +323,30 @@ Do not activate reconnaissance, scanning, crawling, DNS resolution, HTTP probing
 
 Until then, refuse execution and offer only non-networked functions such as `check-env`, policy explanation, and configuration review. A GET-only public-target HTTP adapter exists (`src/http/public-http-adapter.js`, round 90 groundwork) behind the same gate, invoked only by `sentinel fetch` (round 93) after registration, preview, and explicit human approval; nothing runs against a real target without all five activation requirements above. See `docs/public-http-adapter-v1.md` and `docs/public-http-invocation-v1.md`.
 
+## Recon wajib sebelum hunting (r504, aturan user 31 Dec 2026)
+
+Sebelum hunting target apa pun, WAJIB recon dulu — tidak ada
+hunting langsung tanpa recon, kecuali recon target itu sudah
+tercatat dan masih segar (policy/scope tidak berubah). Recon
+memverifikasi dari halaman resmi program: detail program, scope
+in/out verbatim, reward per severity, cara submit, safe harbor,
+aturan automated/scanner dan AI, fee/deposit/KYC/enroll, dan
+permukaan yang bisa diuji. Hasil recon dicatat sebagai laporan
+ronde terpisah + baris list diperbarui tanpa tanda selesai.
+
+Setelah recon, SEBELUM hunting, kirim ke user detail kebutuhan
+hunting agar hunting bisa dilakukan secara keseluruhan, bukan
+sepotong: akun yang dibutuhkan (jumlah, jenis/role, dua akun
+untuk IDOR lintas akun bila relevan), store/workspace/org test,
+wallet testnet/devnet, kebutuhan KYC/modal/deposit (target
+bermodal di-skip sesuai aturan user), link daftar resmi, risiko
+yang harus diterima user (AI/automated/safe harbor/submit), dan
+permukaan yang tidak bisa diuji tanpa kebutuhan itu. Hunting
+dimulai setelah kebutuhan itu siap atau user secara eksplisit
+memerintahkan hunting permukaan yang terjangkau saja; kekurangan
+kebutuhan dicatat sebagai gerbang, bukan diklaim honestly-empty.
+Detail: `docs/recon-before-hunting-r504.md`.
+
 ## Non-negotiable safety rules
 
 - Default deny: absent an accepted scope, do not execute against a host, IP, domain, or URL.
