@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r494 — Perbaikan workflow windows-test: crossref drift r480–r492 (31 Dec 2026)
+
+Diagnosis: windows-test run 52814487226 (adb19a2) gagal di tests/docs-crossref.test.js; reproduksi lokal worktree bersih: 2 doc belum terindeks di docs/README.md dan 11 doc r480–r492 tanpa SKILL.md anchor/allowlist. Perbaikan pola r476: 2 entri indeks + 12 entri allowlist beralasan; tanpa perubahan detektor/kode. Doc: `docs/ci-crossref-repair-r494.md`.
+
 ## r493 — Audit repo Notte lokal (31 Dec 2026)
 
 Atas kata eksplisit user 01:38 WIB "Lanjutkan audit Notte terparkir". Clone+sweep+manual lab lokal 4 repo in-scope (notte db6f6d0, notte-cli 2919df6, browser-secret-proxy 68bcbc2, notte-tailscale a477d07): SSRF/auth/sealed/scope secret-proxy, vault+masking, cookie file/decrypt, policy tailscale — semua tergerbang. Kandidat 0, jujur kosong permukaan diaudit, tanpa ✓. Tanpa submit/email. Doc: `docs/notte-audit-r493.md`.

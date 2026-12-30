@@ -423,3 +423,6 @@ Target-audit round reports (39 files, rounds 129–253) were moved out of this r
 - [trezor-suite-audit-r471](trezor-suite-audit-r471.md) — Audit Suite Trezor penuh — r471 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
 - [trezor-suite-audit-r472](trezor-suite-audit-r472.md) — Audit Suite Trezor penuh — r472 (29 Des 2026); index entry added r476 (crossref drift since r439, CI red).
 - [ci-crossref-repair-r476](ci-crossref-repair-r476.md) — Perbaikan workflow CI — r476 (29 Des 2026); index entry added r476.
+- [cryptorio-recon-r490](cryptorio-recon-r490.md) — Laporan r490 — Recon Cryptorio (31 Des 2026); index entry added r494 (crossref drift since r480, windows-test red).
+- [foxycart-recon-r487](foxycart-recon-r487.md) — Laporan r487 — Recon FoxyCart/Foxy (31 Des 2026); index entry added r494 (crossref drift since r480, windows-test red).
+- [ci-crossref-repair-r494](ci-crossref-repair-r494.md) — Perbaikan workflow windows-test — r494 (31 Des 2026); index entry added r494.

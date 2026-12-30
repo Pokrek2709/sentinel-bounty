@@ -217,6 +217,19 @@ const NO_SKILL_ANCHOR = {
   'ci-crossref-repair-r476.md': 'round-476 CI repair doc; no SKILL.md paragraph describes the round',
   'trezor-suite-audit-r472.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r476, crossref drift since r439)',
   'notte-audit-r493.md': 'round-493 audit doc; no SKILL.md paragraph describes the round',
+  // Round-480..492 docs; allowlist restored r494 after windows-test red (run 52814487226).
+  'cryptorio-recon-r490.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'foxycart-closure-r491.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'foxycart-recon-r487.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'github-closure-r484.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'github-hunting-r481.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'github-hunting-r482.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'github-hunting-r483.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'github-recon-r480.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'notte-recon-r492.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'threatdefence-hunting-r486.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'uupay-hunting-r485.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
+  'ci-crossref-repair-r494.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
 };
 
 async function listDocs() {
