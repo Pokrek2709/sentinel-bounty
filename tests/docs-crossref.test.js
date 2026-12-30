@@ -216,6 +216,7 @@ const NO_SKILL_ANCHOR = {
   'trezor-suite-audit-r471.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r476, crossref drift since r439)',
   'ci-crossref-repair-r476.md': 'round-476 CI repair doc; no SKILL.md paragraph describes the round',
   'trezor-suite-audit-r472.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r476, crossref drift since r439)',
+  'notte-audit-r493.md': 'round-493 audit doc; no SKILL.md paragraph describes the round',
 };
 
 async function listDocs() {

@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r493 — Audit repo Notte lokal (31 Dec 2026)
+
+Atas kata eksplisit user 01:38 WIB "Lanjutkan audit Notte terparkir". Clone+sweep+manual lab lokal 4 repo in-scope (notte db6f6d0, notte-cli 2919df6, browser-secret-proxy 68bcbc2, notte-tailscale a477d07): SSRF/auth/sealed/scope secret-proxy, vault+masking, cookie file/decrypt, policy tailscale — semua tergerbang. Kandidat 0, jujur kosong permukaan diaudit, tanpa ✓. Tanpa submit/email. Doc: `docs/notte-audit-r493.md`.
+
 ## r492 — Recon Notte (31 Dec 2026)
 
 Atas kata user 01:35 WIB "Recon Notte", skip yang butuh modal. Policy resmi terverifikasi ulang live notte.cc/security: cash biasanya $50–500 diskresi, minor API credits, scope notte.cc + api + console + 4 repo open-source, safe harbor eksplisit, scanner dilarang. Free $0 kredit $10 tanpa kartu, jadi tidak bermodal. Kandidat 0, skor ~40 watchlist, tanpa ✓. Tanpa hunting/akun/scanner/submit/email. Doc: `docs/notte-recon-r492.md`.
