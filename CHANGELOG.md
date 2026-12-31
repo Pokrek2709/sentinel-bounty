@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r508 — Hunting OrbChain (31 Dec 2026)
+
+Atas kata user 12:50 WIB "Hunting OrbChain, terima risiko AI" + "Lanjutkan proses clone r508 tahap commit". Manual, tanpa akun/submit/email/tx/dana. Unauthenticated dashboard/API 401, CORS origin asing ditolak, header aman, `.env`/`.git` 404, marker XSS tidak terpantul; plugin ZIP WooCommerce/EDD/PMPro audit lokal bersih (HMAC fail-closed, PaidCheck konfirmasi API, dedupe/lock). Kandidat 0, bukan honestly-empty, tanpa ✓. Gerbang: 2 akun merchant test user untuk IDOR/API/webhook. Doc: `docs/orbchain-hunting-r508.md`, terindeks + allowlist crossref.
+
 ## r507 — Recon OrbChain (31 Dec 2026)
 
 Atas kata user 12:18 WIB "Recon OrbChain" + "Lanjutkan proses clone r507 tahap commit". Aturan recon-wajib r504, read-only publik, tanpa hunting/akun/submit/email/tx. Policy terverifikasi resmi orbchain.io/security: private-beta, Critical $2.000–5.000, High $500–2.000, Medium $150–500, submit security@orbchain.io, scope subdomain/API/plugin ZIP source/dashboard//pay, safe harbor eksplisit, signup gratis tanpa KYC/modal. Kebutuhan hunting: kata user + terima risiko AI (tidak dinyatakan), 2 akun merchant test sendiri IDOR lintas merchant (daftar https://orbchain.io/app), API key/webhook secret per akun, endpoint webhook HTTPS publik sendiri, plugin ZIP audit lokal. Skor adjusted ~58,25 dipertahankan. Kandidat 0, bukan honestly-empty, tanpa ✓. Doc: `docs/orbchain-recon-r507.md`, terindeks + allowlist crossref.
