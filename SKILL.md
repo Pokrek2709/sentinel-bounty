@@ -345,7 +345,20 @@ permukaan yang tidak bisa diuji tanpa kebutuhan itu. Hunting
 dimulai setelah kebutuhan itu siap atau user secara eksplisit
 memerintahkan hunting permukaan yang terjangkau saja; kekurangan
 kebutuhan dicatat sebagai gerbang, bukan diklaim honestly-empty.
-Detail: `docs/recon-before-hunting-r504.md`.
+Recon juga WAJIB memverifikasi empat gerbang akses (r511, dari
+celah r510 OrbChain) sebelum hunting terautentikasi dijanjikan:
+(1) rute login aktual (password/OAuth/passkey/captcha-Turnstile)
+dan metode serah sesi yang terbukti jalan (takeover browser vs
+login tersimpan) — akun siap tanpa rute login terverifikasi
+bukan kebutuhan terpenuhi; (2) kedaluwarsa verifikasi email/
+aktivasi akun test dicatat sebagai gerbang bertanggal dan
+diingatkan sebelum hangus; (3) artefak yang diaudit (ZIP/
+plugin/SDK/source) dipin versi + hash, dan re-audit mengecek
+drift versi/hash terhadap pin itu; (4) base API aktual
+dipetakan dari bukti (SPA/OpenAPI/respons), bukan tebakan
+subdomain. Kegagalan salah satu gerbang dicatat sebagai
+gerbang, bukan hasil uji. Detail: `docs/recon-before-hunting-r504.md`,
+`docs/recon-gates-r511.md`.
 
 ## Non-negotiable safety rules
 

@@ -309,6 +309,7 @@ Target-audit round reports (39 files, rounds 129–253) were moved out of this r
 - [orbchain-recon-r507](orbchain-recon-r507.md) — Recon OrbChain (r507, 31 Dec 2026): Critical $2.000–5.000, safe harbor eksplisit, signup gratis tanpa KYC/modal, kebutuhan hunting 2 akun merchant test + terima risiko AI, kandidat 0, tanpa ✓.
 - [target-search-r506](target-search-r506.md) — Cari target baru (r506, 31 Dec 2026): OrbChain adjusted ~58,25 + TxFlow ~46,75 watchlist masuk list tanpa ✓, Arc/Hive/HyENA skip, Safe/Wormhole bermodal disaring.
 - [swarm-audit-r505](swarm-audit-r505.md) — Audit SWARM (r505, 31 Dec 2026): SDK/CLI/Python 404 registry belum terbit, source tidak tertaut, PoAW devnet executable, kandidat 0, tanpa ✓.
+- [recon-gates-r511](recon-gates-r511.md) — Gerbang recon r511 (31 Dec 2026): patch celah r510, recon wajib verifikasi rute login + serah sesi, kedaluwarsa verifikasi email, pin versi/hash artefak + drift, base API aktual.
 - [recon-before-hunting-r504](recon-before-hunting-r504.md) — Recon wajib sebelum hunting (r504, 31 Dec 2026): aturan user, recon dulu lalu detail kebutuhan hunting (akun/store/wallet/KYC/modal/link/risiko) sebelum hunting keseluruhan.
 - [swarm-recon-r503](swarm-recon-r503.md) — Recon SWARM (r503, 31 Dec 2026): policy devnet terverifikasi, submit/PGP placeholder, source resmi belum tertaut, kandidat 0, tanpa ✓.
 - [target-search-r502](target-search-r502.md) — Cari target baru (r502, 31 Dec 2026): SWARM adjusted 62,25 watchlist masuk list tanpa ✓, Range/Aikido skip, Corda berfee disaring.
