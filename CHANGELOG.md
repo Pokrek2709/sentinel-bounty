@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r507 — Recon OrbChain (31 Dec 2026)
+
+Atas kata user 12:18 WIB "Recon OrbChain" + "Lanjutkan proses clone r507 tahap commit". Aturan recon-wajib r504, read-only publik, tanpa hunting/akun/submit/email/tx. Policy terverifikasi resmi orbchain.io/security: private-beta, Critical $2.000–5.000, High $500–2.000, Medium $150–500, submit security@orbchain.io, scope subdomain/API/plugin ZIP source/dashboard//pay, safe harbor eksplisit, signup gratis tanpa KYC/modal. Kebutuhan hunting: kata user + terima risiko AI (tidak dinyatakan), 2 akun merchant test sendiri IDOR lintas merchant (daftar https://orbchain.io/app), API key/webhook secret per akun, endpoint webhook HTTPS publik sendiri, plugin ZIP audit lokal. Skor adjusted ~58,25 dipertahankan. Kandidat 0, bukan honestly-empty, tanpa ✓. Doc: `docs/orbchain-recon-r507.md`, terindeks + allowlist crossref.
+
 ## r506 — Cari target baru skor bau tinggi (31 Dec 2026)
 
 Atas kata user 02:35 WIB + "Lanjutkan proses clone r506 tahap commit". Read-only publik, skip bermodal/berfee, tanpa hunting/akun/submit/email. OrbChain adjusted ~58,25 conf 0,60 watchlist tinggi (Critical $2.000–5.000, scope subdomain/API/plugin ZIP source/dashboard, safe harbor eksplisit, signup gratis tanpa KYC/modal, kebutuhan hunting 2 akun merchant test) dan TxFlow adjusted ~46,75 conf 0,55 watchlist (Critical s/d 150.000 USDC, testnet saja tanpa modal, source tertutup, KYC payout) masuk list tanpa ✓. Arc/Hive Protocol/HyENA skip; Safe/Wormhole bermodal disaring. Kandidat 0. Doc: `docs/target-search-r506.md`, terindeks + allowlist crossref.
