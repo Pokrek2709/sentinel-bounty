@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r509 — Hunting OrbChain terautentikasi (31 Dec 2026)
+
+Atas kata user 19:42 WIB "Dua akun OrbChain siap, lanjut hunting terautentikasi" + "Lanjutkan proses clone r509". Login terautentikasi terblokir: tidak ada login tersimpan orbchain.io dan worker tanpa sesi browser takeover, password tidak diminta lewat chat. IDOR/API key/webhook/stored XSS/CSRF terautentikasi belum teruji. Kandidat 0, bukan honestly-empty, tanpa akun/submit/email, tanpa ✓. Langkah berikut takeover login akun pertama lalu kedua di https://orbchain.io/app. Doc: `docs/orbchain-authenticated-r509.md`, terindeks + allowlist crossref.
+
 ## r508 — Hunting OrbChain (31 Dec 2026)
 
 Atas kata user 12:50 WIB "Hunting OrbChain, terima risiko AI" + "Lanjutkan proses clone r508 tahap commit". Manual, tanpa akun/submit/email/tx/dana. Unauthenticated dashboard/API 401, CORS origin asing ditolak, header aman, `.env`/`.git` 404, marker XSS tidak terpantul; plugin ZIP WooCommerce/EDD/PMPro audit lokal bersih (HMAC fail-closed, PaidCheck konfirmasi API, dedupe/lock). Kandidat 0, bukan honestly-empty, tanpa ✓. Gerbang: 2 akun merchant test user untuk IDOR/API/webhook. Doc: `docs/orbchain-hunting-r508.md`, terindeks + allowlist crossref.
