@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r514 — Hunting TxCore testnet TxFlow: prep + preview (1 Jan 2027)
+
+Atas kata user "Hunting TxCore testnet, terima risiko AI/KYC". Wallet agent khusus testnet dibuat (main 0x05Be…f785, agent 0xAF5b…2D27, key lokal mode 600), read-only perpMeta 94 market BTC index 1/clearinghouseState saldo 0/approvedAgents kosong/l2Book best bid 49372.2 timestamp tertinggal ~4,5 jam (observasi oracle/mark stale, bukan kandidat). Mekanik signing resmi dipetakan (faucet, approveAgent EIP-712 chainId 2511, agent MessagePack). Kandidat 0, tanpa tx/submit/email/mainnet/TxEVM/✓; preview batch pertama faucet+approveAgent+verifikasi+updateLeverage 5x cross+order limit GTC 0.0002 BTC resting 1% bawah best bid cloid sentinel-r515-001+cancelByCloid+verifikasi menunggu konfirmasi eksplisit user. Doc: `docs/txflow-hunting-r514.md`, terindeks + allowlist crossref.
+
 ## r513 — Recon + audit permukaan publik TxFlow (1 Jan 2027)
 
 Atas kata user "Parkir OrbChain dulu, audit target lain". OrbChain diparkir tanpa ✓ (Turnstile gagal lagi takeover manual; hunting 2 akun via API key perangkat user belum diberikan). TxFlow recon resmi: Critical s/d 150.000 USDC, submit security@txflow.com, safe harbor good-faith, AI tidak dinyatakan, KYC/KYB payout, source tertutup, mainnet testing dilarang. Gerbang baru terverifikasi: TxEVM write butuh ≥$100 equity mainnet atau whitelist Discord (bermodal/whitelist), TxCore testnet faucet gratis throwaway key. Audit explorer + source terverifikasi TxFlowSpotERC20 pin hash bersih, TxCore info API read-only 200, TxEVM RPC 403 dari egress VM. Kandidat 0, bukan honestly-empty, tanpa akun/tx/submit/email/✓. Doc: `docs/txflow-recon-audit-r513.md`, terindeks + allowlist crossref.
