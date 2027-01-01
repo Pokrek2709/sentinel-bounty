@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r512 — Full audit OrbChain permukaan terjangkau (1 Jan 2027)
+
+Atas kata user "Coba lagi full audit orbchain" + "Hunting 2 akun". Recon policy tanpa drift, unauthenticated ulang bersih, plugin ZIP 5/5 pin versi+hash (WooCommerce drift 0.2.19→0.2.20), gerbang login r511 dicatat (Turnstile, verifikasi email akun pertama kedaluwarsa ~12:49 WIB). Kandidat 0, bukan honestly-empty, authenticated dua akun belum teruji, tanpa submit/email/✓. Doc: `docs/orbchain-full-audit-r512.md`, terindeks + allowlist crossref.
+
 ## r511 — Patch celah skill r510 (31 Dec 2026)
 
 Atas kata user 22:42 WIB "Terapkan patch celah skill r510". Seksi recon-wajib SKILL.md kini mewajibkan empat gerbang: verifikasi rute login + metode serah sesi, pencatatan kedaluwarsa verifikasi email akun test, pin versi/hash artefak + cek drift saat re-audit, dan pemetaan base API aktual dari bukti. Kegagalan gerbang = gerbang akses, bukan hasil uji/honestly-empty. Doc: `docs/recon-gates-r511.md`, terindeks + allowlist crossref.

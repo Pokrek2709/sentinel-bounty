@@ -228,6 +228,7 @@ const NO_SKILL_ANCHOR = {
   'github-recon-r480.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
   'recon-before-hunting-r504.md': 'round-504 rule doc; SKILL.md section Recon wajib sebelum hunting describes it',
   'recon-gates-r511.md': 'round-511 rule doc; SKILL.md section Recon wajib sebelum hunting describes it',
+  'orbchain-full-audit-r512.md': 'round doc; no SKILL.md paragraph describes the round',
   'orbchain-reaudit-r510.md': 'round doc; no SKILL.md paragraph describes the round',
   'orbchain-authenticated-r509.md': 'round doc; no SKILL.md paragraph describes the round',
   'orbchain-hunting-r508.md': 'round doc; no SKILL.md paragraph describes the round',
