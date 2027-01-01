@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r515 — Eksekusi batch TxCore testnet TxFlow (1 Jan 2027)
+
+Atas kata user "Eksekusi batch TxCore testnet + lanjut commit r514 terparkir". Commit r514 `f840ab4` ter-push crossref 8/8. Signing lokal lolos test vector resmi. Langkah 1 faucet sukses: accountValue 0→999 testnet USDC, book bid 49372.2 timestamp tertinggal ~4,65 jam. Langkah 2 approveAgent tidak terbukti mendarat (VM restart membunuh batch; approvedAgents [] terverifikasi sekali), POST /info+exchange TxCore hang berulang 40–90 detik sesudahnya sementara GET docs/explorer hidup. Langkah 4–7 leverage/order/cancel/verifikasi tidak dieksekusi sesuai aturan berhenti preview. Kandidat 0 (stale book/API hang observasi, gerbang r237 tidak lolos), tanpa submit/email/mainnet/TxEVM/✓. Sisa batch idempoten menunggu API pulih, faucet tidak diulang. Doc: `docs/txflow-hunting-r515.md`, terindeks + allowlist crossref.
+
 ## r514 — Hunting TxCore testnet TxFlow: prep + preview (1 Jan 2027)
 
 Atas kata user "Hunting TxCore testnet, terima risiko AI/KYC". Wallet agent khusus testnet dibuat (main 0x05Be…f785, agent 0xAF5b…2D27, key lokal mode 600), read-only perpMeta 94 market BTC index 1/clearinghouseState saldo 0/approvedAgents kosong/l2Book best bid 49372.2 timestamp tertinggal ~4,5 jam (observasi oracle/mark stale, bukan kandidat). Mekanik signing resmi dipetakan (faucet, approveAgent EIP-712 chainId 2511, agent MessagePack). Kandidat 0, tanpa tx/submit/email/mainnet/TxEVM/✓; preview batch pertama faucet+approveAgent+verifikasi+updateLeverage 5x cross+order limit GTC 0.0002 BTC resting 1% bawah best bid cloid sentinel-r515-001+cancelByCloid+verifikasi menunggu konfirmasi eksplisit user. Doc: `docs/txflow-hunting-r514.md`, terindeks + allowlist crossref.
