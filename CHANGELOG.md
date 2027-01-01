@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r513 — Recon + audit permukaan publik TxFlow (1 Jan 2027)
+
+Atas kata user "Parkir OrbChain dulu, audit target lain". OrbChain diparkir tanpa ✓ (Turnstile gagal lagi takeover manual; hunting 2 akun via API key perangkat user belum diberikan). TxFlow recon resmi: Critical s/d 150.000 USDC, submit security@txflow.com, safe harbor good-faith, AI tidak dinyatakan, KYC/KYB payout, source tertutup, mainnet testing dilarang. Gerbang baru terverifikasi: TxEVM write butuh ≥$100 equity mainnet atau whitelist Discord (bermodal/whitelist), TxCore testnet faucet gratis throwaway key. Audit explorer + source terverifikasi TxFlowSpotERC20 pin hash bersih, TxCore info API read-only 200, TxEVM RPC 403 dari egress VM. Kandidat 0, bukan honestly-empty, tanpa akun/tx/submit/email/✓. Doc: `docs/txflow-recon-audit-r513.md`, terindeks + allowlist crossref.
+
 ## r512 — Full audit OrbChain permukaan terjangkau (1 Jan 2027)
 
 Atas kata user "Coba lagi full audit orbchain" + "Hunting 2 akun". Recon policy tanpa drift, unauthenticated ulang bersih, plugin ZIP 5/5 pin versi+hash (WooCommerce drift 0.2.19→0.2.20), gerbang login r511 dicatat (Turnstile, verifikasi email akun pertama kedaluwarsa ~12:49 WIB). Kandidat 0, bukan honestly-empty, authenticated dua akun belum teruji, tanpa submit/email/✓. Doc: `docs/orbchain-full-audit-r512.md`, terindeks + allowlist crossref.
