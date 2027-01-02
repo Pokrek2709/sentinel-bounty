@@ -14,6 +14,10 @@ current state in `SKILL.md` wins on any conflict.
 - [changelog-archive-part5.md](changelog-archive-part5.md) — Report stats reconciliation (round 77, 2026-11-26) … State-file permissions audit and repair (round 45, 2026-11-26) (912 lines, verbatim).
 - [changelog-archive-part6.md](changelog-archive-part6.md) — Standalone HTML report export (round 44, 2026-11-26) … Known issues (431 lines, verbatim).
 
+## r516 — Coba lagi sisa batch TxCore testnet TxFlow (2 Jan 2027)
+
+Atas kata user "Coba lagi sisa batch TxCore testnet". POST /info pulih sebagian lambat (200 dalam 3,5–8,0 dtk, timeout intermiten 20 dtk): saldo 999 testnet USDC, agents [], posisi/open orders [], book BTC segar bid 46775.9 (stale r514/r515 tidak terulang). Faucet tidak diulang. approveAgent POST /exchange hang >6 menit dan retry hard-deadline 100 dtk juga timeout; agents tetap [] terverifikasi akhir, leverage/order/cancel tidak dieksekusi sesuai aturan berhenti. Kandidat 0 bukan honestly-empty (hang observasi, gerbang r237 tidak lolos), tanpa submit/email/mainnet/TxEVM/tokenSend/✓. Doc: `docs/txflow-hunting-r516.md`, terindeks + allowlist crossref.
+
 ## r515 — Eksekusi batch TxCore testnet TxFlow (1 Jan 2027)
 
 Atas kata user "Eksekusi batch TxCore testnet + lanjut commit r514 terparkir". Commit r514 `f840ab4` ter-push crossref 8/8. Signing lokal lolos test vector resmi. Langkah 1 faucet sukses: accountValue 0→999 testnet USDC, book bid 49372.2 timestamp tertinggal ~4,65 jam. Langkah 2 approveAgent tidak terbukti mendarat (VM restart membunuh batch; approvedAgents [] terverifikasi sekali), POST /info+exchange TxCore hang berulang 40–90 detik sesudahnya sementara GET docs/explorer hidup. Langkah 4–7 leverage/order/cancel/verifikasi tidak dieksekusi sesuai aturan berhenti preview. Kandidat 0 (stale book/API hang observasi, gerbang r237 tidak lolos), tanpa submit/email/mainnet/TxEVM/✓. Sisa batch idempoten menunggu API pulih, faucet tidak diulang. Doc: `docs/txflow-hunting-r515.md`, terindeks + allowlist crossref.

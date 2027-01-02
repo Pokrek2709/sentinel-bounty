@@ -228,6 +228,7 @@ const NO_SKILL_ANCHOR = {
   'github-recon-r480.md': 'round doc; no SKILL.md paragraph describes the round (allowlist restored r494, crossref drift since r480)',
   'recon-before-hunting-r504.md': 'round-504 rule doc; SKILL.md section Recon wajib sebelum hunting describes it',
   'recon-gates-r511.md': 'round-511 rule doc; SKILL.md section Recon wajib sebelum hunting describes it',
+  'txflow-hunting-r516.md': 'round doc; no SKILL.md paragraph describes the round',
   'txflow-hunting-r515.md': 'round doc; no SKILL.md paragraph describes the round',
   'txflow-hunting-r514.md': 'round doc; no SKILL.md paragraph describes the round',
   'txflow-recon-audit-r513.md': 'round doc; no SKILL.md paragraph describes the round',
